@@ -82,6 +82,14 @@ fn main() {
         ("full", "team", WIDE, dark),
         ("full-map", "team", ROOMY, dark),
         ("full-light", "team", WIDE, light),
+        ("handoff", "thread", ROOMY, dark),
+        ("handoff-light", "thread", ROOMY, light),
+        ("handoff-small", "thread", (820., 860.), dark),
+        ("handoff-team", "team", ROOMY, dark),
+        ("handoff-chat", "thread", ROOMY, dark),
+        ("handoff-chat-light", "thread", ROOMY, light),
+        ("handoff-map", "thread", ROOMY, dark),
+        ("handoff-map-light", "thread", ROOMY, light),
         ("full-small", "team", SMALL, dark),
         ("failed", "solo", WIDE, dark),
         ("empty", "solo", WIDE, dark),
@@ -218,6 +226,53 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
             stage.act(|window, cx| window.input("Which test covers that?", cx));
             stage.act(|window, cx| window.press("enter", cx));
         }
+        "handoff" | "handoff-small" => {
+            if size.0 < 1000. {
+                stage.act(|window, cx| window.press("secondary-alt-b", cx));
+            }
+            stage.act(|window, cx| window.click(("helper", 0_usize), cx));
+            stage.advance(Duration::from_millis(300));
+            let task = "Measure the upload on the old laptop, before and after.";
+            stage.act(|window, cx| window.input(task, cx));
+        }
+        "handoff-team" => {
+            stage.act(|window, cx| window.press("alt-2", cx));
+            stage.advance(Duration::from_millis(300));
+            let agents = agents_shown(&mut stage);
+            carry(
+                &mut stage,
+                row(agents[3]),
+                ElementId::Uuid(agents[1].as_uuid()),
+            );
+            stage.act(|window, cx| {
+                let at = window.mouse_position();
+                window.dispatch_event(
+                    MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: at,
+                        click_count: 1,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                )
+            });
+        }
+        "handoff-chat" => {
+            let agents = agents_shown(&mut stage);
+            let face = ElementId::Uuid(agents[3].as_uuid());
+            carry(&mut stage, face, "composer".into());
+        }
+        "handoff-map" => {
+            stage.act(|window, cx| window.press("alt-2", cx));
+            stage.advance(Duration::from_millis(300));
+            let agents = agents_shown(&mut stage);
+            carry(
+                &mut stage,
+                row(agents[3]),
+                ElementId::Uuid(agents[2].as_uuid()),
+            );
+        }
         "thread-title" => stage.act(|window, cx| window.click("thread-title", cx)),
         _ => {}
     }
@@ -226,6 +281,48 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
     std::fs::create_dir_all(out.parent().expect("a folder")).expect("the folder is made");
     stage.save(&out).expect("the picture is written");
     println!("{}", out.display());
+}
+
+fn agents_shown(stage: &mut Stage) -> Vec<AgentId> {
+    stage.read(|cx| {
+        let Route::Thread(thread) = nav::current(cx) else {
+            unreachable!()
+        };
+        cx.fleet().thread_agents(thread).map(|a| a.id).collect()
+    })
+}
+
+/// Its row in the side panel while the map is shown.
+fn row(agent: AgentId) -> ElementId {
+    (ElementId::from("tree"), agent.to_string()).into()
+}
+
+/// Take hold of something and hold it over something else.
+fn carry(stage: &mut Stage, from: ElementId, to: ElementId) {
+    let (from, to) = stage.act(|window, _| {
+        let middle = |id| window.find(id).bounds().center();
+        (middle(from), middle(to))
+    });
+    stage.act(|window, cx| {
+        let down = MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            click_count: 1,
+            ..Default::default()
+        };
+        window.dispatch_event(down.to_platform_input(), cx)
+    });
+    for position in [from + point(px(6.), px(6.)), to, to] {
+        stage.act(|window, cx| {
+            let moved = MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            };
+            window.dispatch_event(moved.to_platform_input(), cx)
+        });
+        stage.advance(Duration::from_millis(50));
+    }
 }
 
 /// Much of everything, with long names.
