@@ -6,8 +6,9 @@ mod common;
 
 use common::Fixture;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Pixels, Point,
-    ScrollDelta, TestAppContext, Window, WindowBounds, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Empty,
+    IntoElement as _, Pixels, Point, ScrollDelta, TestAppContext, Window, WindowBounds,
+    WindowOptions, point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use hush_app::{
@@ -17,7 +18,8 @@ use hush_app::{
     prefs::Prefs,
     probe,
     shell::Shell,
-    ui::fmt,
+    theme::{self, TextSize},
+    ui::{Touch, fmt},
 };
 use hush_core::{
     agent::{Agent, AgentOrigin, AgentStatus},
@@ -32,7 +34,10 @@ use hush_core::{
     usage::{UsageRecord, UsageTotal},
 };
 use hush_store::Store;
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use tokio::runtime::Runtime;
 
 struct Page<'a> {
@@ -1078,6 +1083,120 @@ fn top_of(page: &mut Page, item: ItemId) -> Option<Pixels> {
         let found = window.try_find(of("byline", item))?;
         Some(found.bounds().origin.y)
     })
+}
+
+async fn on_phones(page: &str, cx: &mut TestAppContext, check: fn(&mut Page, f32, &str)) {
+    cx.update(|cx| {
+        cx.set_global(Touch {
+            open_url: Rc::new(|_| {}),
+            text_scale: 1.,
+            notifications: Rc::new(|_| Empty.into_any_element()),
+        });
+    });
+    let mut page = open(page, 360., cx).await;
+    for wide in [320., 360., 411., 480.] {
+        let to = size(px(wide), px(860.));
+        page.cx.simulate_window_resize(page.window, to);
+        for (text, scale) in [
+            (TextSize::Small, 0.85),
+            (TextSize::Normal, 1.),
+            (TextSize::Largest, 1.3),
+            (TextSize::Largest, 2.),
+        ] {
+            page.act(|_, cx| {
+                cx.global_mut::<Touch>().text_scale = scale;
+                theme::set_text_size(text, cx);
+            });
+            check(&mut page, wide, &format!("{wide}, {text:?} x {scale}"));
+        }
+    }
+}
+
+fn busy_line(page: &mut Page) -> [Bounds<Pixels>; 3] {
+    page.act(|window, _| ["busy-names", "busy-words", "typing"].map(|id| window.find(id).bounds()))
+}
+
+#[gpui_kit::test]
+async fn who_is_busy_can_be_read_on_every_phone(cx: &mut TestAppContext) {
+    on_phones("thread", cx, |page, wide, at| {
+        page.press("secondary-alt-down");
+        let label = page.act(|window, _| window.find("typing").label().unwrap().to_string());
+        assert!(label.ends_with(" and 1 more are working"), "{at}: {label}");
+        let [names, words, line] = busy_line(page);
+        for part in [names, words] {
+            assert!(
+                line.left() >= px(0.)
+                    && line.right() <= px(wide)
+                    && part.left() >= line.left()
+                    && part.right() <= line.right(),
+                "{at}: {part:?} in {line:?}"
+            );
+            assert!(
+                part.top() >= line.top() && part.bottom() <= line.bottom(),
+                "{at}"
+            );
+        }
+        assert!(
+            words.top() >= names.bottom() || words.left() >= names.right(),
+            "{at}"
+        );
+        let over = page.act(|window, _| {
+            let over = window.try_find("requests").or(window.try_find("composer"));
+            over.expect("a composer").bounds().top()
+        });
+        assert!(line.bottom() <= over, "{at}: {line:?} under {over:?}");
+    })
+    .await;
+}
+
+#[gpui_kit::test]
+async fn who_is_busy_stands_on_one_line_on_a_desktop(cx: &mut TestAppContext) {
+    let mut page = open("busy", 1320., cx).await;
+    let [names, words, line] = busy_line(&mut page);
+    assert_eq!(names.center().y, words.center().y);
+    assert_eq!(words.left() - names.right(), px(4.));
+    assert_eq!(line.size.height, px(28.));
+}
+
+#[gpui_kit::test]
+async fn the_chosen_agent_is_in_sight_on_every_phone(cx: &mut TestAppContext) {
+    on_phones("thread", cx, |page, _, at| {
+        let thread = page.thread;
+        for agent in page.agents() {
+            page.act(|_, cx| nav::go_to(thread, nav::Spot::Agent(agent.id), cx));
+            page.act(|window, _| {
+                let strip = window.find("agents").bounds();
+                let selected = window.find(face(agent.id));
+                let face = selected.bounds();
+                assert_eq!(selected.selected(), Some(true), "{at}");
+                assert!(
+                    face.left() >= strip.left() && face.right() <= strip.right(),
+                    "{at}: {face:?} in {strip:?}"
+                );
+                let [name, status] = ["strip-name", "agent-status"].map(|id| {
+                    window
+                        .find_all(id)
+                        .into_iter()
+                        .find(|e| e.path().starts_with(selected.path()))
+                        .unwrap()
+                        .bounds()
+                });
+                assert!(
+                    name.top() >= face.top()
+                        && name.bottom() <= status.top()
+                        && status.bottom() <= face.bottom()
+                        && status.right() <= face.right(),
+                    "{at}: {name:?} {status:?} in {face:?}"
+                );
+            });
+        }
+        let by = ScrollDelta::Pixels(point(px(2000.), px(0.)));
+        page.act(|window, cx| window.scroll("agents", by, cx));
+        let everyone = page.act(|window, _| window.find("everyone").bounds());
+        assert!(everyone.left() >= px(0.), "{at}: {everyone:?}");
+        page.click("everyone");
+    })
+    .await;
 }
 
 #[gpui_kit::test]

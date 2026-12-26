@@ -14,7 +14,8 @@ use gpui_kit::{
 use hush_app::{
     fleet::{self, FleetExt as _, Topic},
     shell::{cached, page::Page},
-    sidebar::{archive_thread, delete_thread},
+    sidebar::{archive_thread, delete_thread, is_large_text},
+    theme::ActiveHush as _,
     thread::{Header, StopEverything},
     ui::ForFingers as _,
 };
@@ -56,19 +57,15 @@ impl ThreadScreen {
         was
     }
 
-    fn talk(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn talk(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let back = |_: &mut Window, cx: &mut App| {
+            go_back(cx);
+        };
         let (title, place, running) = {
             let fleet = cx.fleet();
             let Some(thread) = fleet.thread(self.thread) else {
                 drop(fleet);
-                return bar(
-                    "",
-                    |_, cx| {
-                        go_back(cx);
-                    },
-                    [],
-                    cx,
-                );
+                return bar("", back, [], cx);
             };
             let project = fleet.project(thread.project).map(|p| p.name.clone());
             let machine = fleet.machine_of(thread.daemon).map(|m| m.name.clone());
@@ -81,8 +78,24 @@ impl ThreadScreen {
         let words = v_flex()
             .id("about")
             .test_support()
-            .min_w_0()
-            .child(div().truncate().font_semibold().child(title))
+            .role(Role::Button)
+            .aria_label(if place.is_empty() {
+                title.to_string()
+            } else {
+                format!("{title}, {place}")
+            })
+            .for_fingers(cx)
+            .justify_center()
+            .line_height(relative(1.3))
+            .child(
+                div()
+                    .id("title")
+                    .test_support()
+                    .font_semibold()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(title),
+            )
             .child(div().truncate().text_xs().text_color(quiet).child(place))
             .on_click(cx.listener(|this, _, _, cx| this.open_details(cx)));
         let stop = (running > 0).then(|| {
@@ -102,14 +115,16 @@ impl ThreadScreen {
             .on_click(cx.listener(|this, _, _, cx| this.open_details(cx)))
             .into_any_element();
         let actions = stop.into_iter().chain([details]);
-        bar(
-            words,
-            |_, cx| {
-                go_back(cx);
-            },
-            actions,
-            cx,
-        )
+        if !is_large_text(window, cx) {
+            return bar(words, back, actions, cx);
+        }
+        v_flex()
+            .flex_none()
+            .w_full()
+            .border_b_1()
+            .border_color(cx.hush().hairline)
+            .child(bar("", back, actions, cx).border_b_0())
+            .child(words.px(px(16.)).pb(px(8.)))
     }
 
     fn open_details(&mut self, cx: &mut Context<Self>) {
@@ -163,8 +178,59 @@ impl Render for ThreadScreen {
         }
         v_flex()
             .size_full()
-            .child(self.talk(cx))
+            .child(self.talk(window, cx))
             .child(div().flex_1().min_h_0().child(self.page.main.clone()))
             .into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "shots"))]
+mod tests {
+    use gpui_kit::{
+        AppContext as _, Empty, IntoElement as _, TestAppContext, WindowOptions, px, size,
+        test::TestWindowExt as _,
+    };
+    use hush_app::{
+        demo, nav,
+        prefs::Prefs,
+        theme::{self, TextSize},
+        ui::Touch,
+    };
+    use std::rc::Rc;
+
+    #[gpui_kit::test]
+    async fn the_thread_title_has_room_below_the_controls_at_large_sizes(cx: &mut TestAppContext) {
+        let opened = cx.update(|cx| {
+            cx.set_global(Touch {
+                open_url: Rc::new(|_| {}),
+                text_scale: 2.,
+                notifications: Rc::new(|_| Empty.into_any_element()),
+            });
+            hush_app::init(Prefs::default(), cx);
+            demo::install(cx);
+            theme::set_text_size(TextSize::Largest, cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| crate::phone::Phone::new(window, cx))
+            })
+        });
+        let window = opened.await.unwrap().0;
+        cx.update(|cx| nav::go(demo::route("thread", cx).unwrap(), cx));
+        for width in [320., 360.] {
+            cx.simulate_window_resize(window, size(px(width), px(800.)));
+            cx.run_until_parked();
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                let title = window.find("title").bounds();
+                let about = window.find("about");
+                assert!(about.label().unwrap().contains("Stream texture uploads"));
+                assert!(title.size.width >= px(width - 32.));
+                assert!(title.size.height > window.rem_size());
+                assert!(about.bounds().bottom() <= window.find("agents").bounds().top());
+                for control in ["back", "stop", "details"] {
+                    assert!(window.find(control).bounds().bottom() <= title.top());
+                }
+            })
+            .unwrap();
+        }
     }
 }

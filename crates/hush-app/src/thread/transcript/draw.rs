@@ -10,7 +10,7 @@ use crate::{
     theme::ActiveHush as _,
     thread::{agent_strip, page, people, state},
     toast,
-    ui::{AgentAvatar, Ago, AvatarSize, Chip, ForFingers as _, Markdown, fmt},
+    ui::{AgentAvatar, Ago, AvatarSize, Chip, ForFingers as _, Markdown, fmt, is_touch},
 };
 use gpui_kit::{
     assets::IconName,
@@ -165,7 +165,12 @@ impl Paint<'_> {
     /// Below the last row: who is busy, and room for the composer.
     fn end(&self) -> AnyElement {
         let busy = self.this.busy(&self.fleet);
-        let bar = h_flex().h(px(super::END)).px(px(self.this.margin()));
+        let margin = if is_touch(self.cx) {
+            16.
+        } else {
+            self.this.margin()
+        };
+        let bar = h_flex().min_h(px(super::END)).py(px(6.)).px(px(margin));
         div()
             .w_full()
             .pb(self.this.room(self.cx))

@@ -223,18 +223,44 @@ impl<'a> Busy<'a> {
     pub fn line(&self, cx: &App) -> AnyElement {
         let quiet = cx.theme().muted_foreground;
         let names = self.names();
+        let label = format!("{names} {}", self.words);
         let activity = match &self.agents[..] {
             [one] => one.it.activity.clone(),
             _ => None,
         };
+        let status = h_flex()
+            .min_w_0()
+            .flex_wrap()
+            .gap_x_1()
+            .child(
+                div()
+                    .id("busy-names")
+                    .test_support()
+                    .min_w_0()
+                    .font_semibold()
+                    .text_color(cx.theme().foreground)
+                    .child(names),
+            )
+            .child(
+                h_flex()
+                    .id("busy-words")
+                    .test_support()
+                    .min_w_0()
+                    .gap(px(9.))
+                    .child(div().min_w_0().child(self.words.clone()))
+                    .child(dots("dots", quiet)),
+            );
         h_flex()
             .id("typing")
             .test_support()
             .role(Role::Status)
-            .aria_label(format!("{names} {}", self.words))
-            .min_w_0()
-            .gap(px(9.))
+            .aria_label(label)
+            .w_full()
+            .flex_wrap()
+            .gap_x(px(9.))
+            .gap_y_1()
             .text_size(rems(0.8625))
+            .line_height(relative(1.3))
             .text_color(quiet)
             .child(
                 h_flex().flex_none().gap_1().children(
@@ -246,25 +272,21 @@ impl<'a> Busy<'a> {
             )
             .child(
                 h_flex()
-                    .flex_none()
-                    .gap_1()
-                    .child(
-                        div()
-                            .font_semibold()
-                            .text_color(cx.theme().foreground)
-                            .child(names),
-                    )
-                    .child(self.words.clone()),
-            )
-            .child(dots("dots", quiet))
-            .children(activity.map(|activity| {
-                div()
+                    .flex_1()
+                    .flex_basis(rems(8.))
                     .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(cx.hush().faint)
-                    .child(activity)
-            }))
+                    .gap(px(9.))
+                    .child(status)
+                    .children(activity.map(|activity| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(cx.hush().faint)
+                            .child(activity)
+                    })),
+            )
             .into_any_element()
     }
 }

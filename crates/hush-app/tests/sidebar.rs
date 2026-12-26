@@ -2,9 +2,9 @@
 //! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Pixels, Point, Size, TestAppContext,
-    VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
-    test::{ElementSnapshot, TestWindowExt as _},
+    AnyWindowHandle, App, AppContext as _, Bounds, Empty, IntoElement as _, Pixels, Point, Role,
+    Size, TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
+    test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use hush_app::{
     command_palette::rank,
@@ -17,7 +17,12 @@ use hush_app::{
         Shell,
         notify::{self, Note, System, Wanted},
     },
-    sidebar::outline::{Group, Known, Line, Outline, Reach},
+    sidebar::{
+        Sidebar,
+        outline::{Group, Known, Line, Outline, Reach},
+    },
+    theme::{self, TextSize},
+    ui::{FINGER, Touch},
 };
 use hush_core::{
     agent::{Agent, AgentStatus},
@@ -240,6 +245,89 @@ async fn the_layout_and_folded_projects_survive_a_restart(cx: &mut TestAppContex
 }
 
 // The list.
+
+#[gpui_kit::test]
+async fn touch_rows_keep_their_words_and_buttons_apart_at_any_text_size(cx: &mut TestAppContext) {
+    let opened = cx.update(|cx| {
+        cx.set_global(Touch {
+            open_url: Rc::new(|_| {}),
+            text_scale: 1.,
+            notifications: Rc::new(|_| Empty.into_any_element()),
+        });
+        hush_app::init(Prefs::default(), cx);
+        demo::install(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| Sidebar::new(window, cx))
+        })
+    });
+    let window = opened.await.expect("the window opens").0;
+    let mut desk = Desk { window, cx };
+    for width in [320., 360., 411., 480.] {
+        desk.cx
+            .simulate_window_resize(window, size(px(width), px(6000.)));
+        for (text, scale) in [
+            (TextSize::Normal, 1.),
+            (TextSize::Largest, 1.),
+            (TextSize::Largest, 1.3),
+            (TextSize::Largest, 2.),
+        ] {
+            desk.act(|_, cx| {
+                cx.global_mut::<Touch>().text_scale = scale;
+                theme::set_text_size(text, cx);
+            });
+            let at = format!("{width}, {text:?} x {scale}");
+            let (mut rows, titles, states, buttons) = desk.act(|window, _| {
+                let buttons = window.find_all_by_role(Role::Button);
+                let rows: Vec<_> = buttons
+                    .iter()
+                    .filter(|e| {
+                        let id = e.path().last().unwrap().to_string();
+                        id.starts_with("thread-") || id.starts_with("project-")
+                    })
+                    .cloned()
+                    .collect();
+                (
+                    rows,
+                    window.find_all("title"),
+                    window.find_all("state"),
+                    buttons,
+                )
+            });
+            rows.sort_by(|a, b| a.bounds().top().partial_cmp(&b.bounds().top()).unwrap());
+            assert!(titles.len() > 5 && titles.len() == states.len(), "{at}");
+            for pair in rows.windows(2) {
+                assert!(pair[0].bounds().bottom() <= pair[1].bounds().top(), "{at}");
+            }
+            for (title, state) in titles.iter().zip(&states) {
+                let row = rows.iter().find(|row| title.path().starts_with(row.path()));
+                let row = row.expect("a title is in a row").bounds();
+                let (title, state) = (title.bounds(), state.bounds());
+                assert!(title.top() >= row.top(), "{at}: {title:?} in {row:?}");
+                assert!(title.bottom() <= state.top(), "{at}: {title:?} {state:?}");
+                assert!(state.bottom() <= row.bottom(), "{at}: {state:?} in {row:?}");
+                assert!(title.size.width >= px(120.), "{at}: {title:?}");
+            }
+            for row in &rows {
+                let inside = |e: &&ElementSnapshot| {
+                    e.path().starts_with(row.path()) && e.path() != row.path()
+                };
+                for button in buttons.iter().filter(inside) {
+                    let (button, row) = (button.bounds(), row.bounds());
+                    assert!(
+                        button.size.width >= FINGER && button.size.height >= FINGER,
+                        "{at}: {button:?}"
+                    );
+                    assert!(
+                        button.top() >= row.top()
+                            && button.bottom() <= row.bottom()
+                            && button.right() <= px(width),
+                        "{at}: {button:?} in {row:?}"
+                    );
+                }
+            }
+        }
+    }
+}
 
 #[gpui_kit::test]
 async fn rows_stay_under_the_pointer_and_sort_when_it_leaves(cx: &mut TestAppContext) {

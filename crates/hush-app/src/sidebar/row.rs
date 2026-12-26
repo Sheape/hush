@@ -1,7 +1,7 @@
 //! The rows of the list: which there are, and how each looks.
 
 use super::{
-    Folded, Key, SearchThreads, Sidebar, manage,
+    Folded, Key, SearchThreads, Sidebar, is_large_text, manage,
     outline::{Branch, Group, Line, Outline, Place, Reach},
     search::{Hit, Search},
 };
@@ -31,6 +31,11 @@ use gpui_kit::{
 };
 use hush_core::{fleet::Os, project::LinkKind};
 use std::rc::Rc;
+
+const LEADING: f32 = 1.3;
+const NO_THREADS: &str = "No threads yet. Start one";
+const NEEDS_YOU: &str = "Needs you";
+const NOTHING_FOUND: &str = "No thread matches";
 
 /// Places in the outline and the search, cheap to copy while painting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +248,12 @@ fn matches(line: &Line, project: &str, words: &[String]) -> bool {
     })
 }
 
+impl Line {
+    fn has_details(&self) -> bool {
+        self.needs_you() || self.branch.is_some() || self.link.is_some()
+    }
+}
+
 /// The box of everything in the sidebar that can be clicked.
 pub fn frame(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
@@ -260,8 +271,48 @@ pub fn frame(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div
 }
 
 impl Sidebar {
-    pub(super) fn row(&self, row: Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn height(&self, row: Row, width: Pixels, window: &Window, cx: &App) -> Pixels {
+        let usual = row.height(is_touch(cx));
+        if !is_large_text(window, cx) {
+            return usual;
+        }
+        let rem = window.rem_size();
+        let (normal, small) = (rem * 0.875, rem * 0.75);
+        let line = small * LEADING;
+        let width = width - px(16.);
+        let words = |words: &'static str| {
+            line * line_count(&words.into(), small, width - rem, window) as f32 + px(5.)
+        };
+        let wanted = match row {
+            Row::Thread(at, thread) => {
+                let thread = &at.of(&self.outline).threads[thread];
+                let title = (normal * LEADING * 2.).max(FINGER);
+                let below = if thread.has_details() { 2. } else { 1. };
+                title + line * below + px(8.)
+            }
+            Row::Project(_) if self.outline.places.len() > 1 => line * 2.,
+            Row::Hit { first, .. } => line * if first { 3. } else { 2. },
+            Row::NoThreads(_) => {
+                line * line_count(&NO_THREADS.into(), small, width - px(28.), window) as f32
+            }
+            Row::NeedsYou => words(NEEDS_YOU),
+            Row::NothingFound => words(NOTHING_FOUND),
+            Row::Messages => words(self.search.heading(self.rows.len() > 1)),
+            _ => line,
+        };
+        usual.max((wanted + px(4.)).ceil())
+    }
+
+    pub(super) fn row(
+        &self,
+        at: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let row = *self.rows.get(at)?;
+        let height = self.heights.get(at)?.height;
         let touch = is_touch(cx);
+        let large = is_large_text(window, cx);
         let content = match row {
             Row::Projects => projects_heading(cx),
             Row::Folder(at) => self.folder(at, cx),
@@ -272,8 +323,8 @@ impl Sidebar {
                 .text_color(cx.hush().faint)
                 .child("Projects you add show up here.")
                 .into_any_element(),
-            Row::Project(at) => self.project(at, cx),
-            Row::Thread(at, line) if touch => self.thread(at, line, cx),
+            Row::Project(at) => self.project(at, large, cx),
+            Row::Thread(at, line) if touch => self.thread(at, line, large, cx),
             Row::Thread(at, line) => self.line(at, line, cx),
             Row::NoThreads(at) => {
                 let project = at.of(&self.outline).id;
@@ -285,13 +336,13 @@ impl Sidebar {
                     .text_color(cx.hush().faint)
                     .cursor_pointer()
                     .hover(|this| this.text_color(cx.theme().foreground))
-                    .child("No threads yet. Start one")
+                    .child(div().min_w_0().child(NO_THREADS))
                     .on_click(move |_, _, cx| nav::go(Route::NewThreadIn(project), cx))
                     .into_any_element()
             }
-            Row::NeedsYou => quiet("Needs you", cx),
+            Row::NeedsYou => quiet(NEEDS_YOU, cx),
             Row::Archive => self.archive(cx),
-            Row::NothingFound => quiet("No thread matches", cx),
+            Row::NothingFound => quiet(NOTHING_FOUND, cx),
             Row::Messages => quiet(self.search.heading(self.rows.len() > 1), cx),
             Row::Hit { at, first } => self.hit(&self.search.hits[at], first, cx),
         };
@@ -299,9 +350,10 @@ impl Sidebar {
             && self.list.is_focused(window)
             && window.last_input_was_keyboard()
             && row.key(self) == self.cursor;
-        div()
+        let row = div()
             .relative()
-            .h(row.height(touch))
+            .h(height)
+            .when(large, |this| this.line_height(relative(LEADING)))
             .px(px(if touch { 8. } else { 12. }))
             .py(px(1.))
             .child(content)
@@ -317,8 +369,8 @@ impl Sidebar {
                         .border_1()
                         .border_color(cx.theme().ring),
                 )
-            })
-            .into_any_element()
+            });
+        Some(row.into_any_element())
     }
 
     /// A project of the rail.
@@ -470,7 +522,7 @@ impl Sidebar {
         .into_any_element()
     }
 
-    fn project(&self, at: At, cx: &mut Context<Self>) -> AnyElement {
+    fn project(&self, at: At, large: bool, cx: &mut Context<Self>) -> AnyElement {
         let group = at.of(&self.outline);
         let (id, name) = (group.id, group.name.clone());
         let shut = !at.archived && self.words.is_empty() && self.folded.projects.contains(&id);
@@ -486,6 +538,34 @@ impl Sidebar {
                 manage::project_menu(menu, id, name.clone(), whole, cx)
             }
         };
+        let place = place.map(|place| machine(place, cx));
+        let (beside, below) = if large { (None, place) } else { (place, None) };
+        let heading = h_flex()
+            .flex_1()
+            .min_w_0()
+            .when(!large, |this| this.h(px(20.)))
+            .gap(px(5.))
+            .when(!at.archived, |this| {
+                this.child(
+                    Icon::new(match shut {
+                        true => IconName::ChevronRight,
+                        false => IconName::ChevronDown,
+                    })
+                    .size(px(12.))
+                    .flex_none()
+                    .text_color(faint),
+                )
+            })
+            .when(at.archived, |this| this.pl(px(3.)))
+            .child(div().truncate().font_semibold().child(name.clone()))
+            // What goes on inside must not be lost by folding it away.
+            .when(shut && waiting > 0, |this| {
+                this.child(count(waiting, Tone::Waiting, cx))
+            })
+            .when(shut && working > 0, |this| {
+                this.child(count(working, Tone::Working, cx))
+            })
+            .children(beside);
         h_flex()
             .id(hover.clone())
             .test_support()
@@ -506,34 +586,10 @@ impl Sidebar {
                 this.cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.fold(id, None, cx)))
             })
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(20.))
-                    .gap(px(5.))
-                    .when(!at.archived, |this| {
-                        this.child(
-                            Icon::new(match shut {
-                                true => IconName::ChevronRight,
-                                false => IconName::ChevronDown,
-                            })
-                            .size(px(12.))
-                            .flex_none()
-                            .text_color(faint),
-                        )
-                    })
-                    .when(at.archived, |this| this.pl(px(3.)))
-                    .child(div().truncate().font_semibold().child(name.clone()))
-                    // What goes on inside must not be lost by folding it away.
-                    .when(shut && waiting > 0, |this| {
-                        this.child(count(waiting, Tone::Waiting, cx))
-                    })
-                    .when(shut && working > 0, |this| {
-                        this.child(count(working, Tone::Working, cx))
-                    })
-                    .children(place.map(|place| machine(place, cx))),
-            )
+            .map(|this| match below {
+                None => this.child(heading),
+                Some(place) => this.child(v_flex().flex_1().min_w_0().child(heading).child(place)),
+            })
             .child(
                 h_flex()
                     .flex_none()
@@ -544,6 +600,7 @@ impl Sidebar {
                                 .ghost()
                                 .xsmall()
                                 .for_fingers(cx)
+                                .when(large, |this| this.size(FINGER))
                                 .icon(Icon::new(IconName::Plus).text_color(faint))
                                 .accessibility_label(format!("New thread in {name}"))
                                 .tooltip("New thread in this project")
@@ -556,6 +613,7 @@ impl Sidebar {
                     .child(
                         more(format!("More for {name}"), faint)
                             .for_fingers(cx)
+                            .when(large, |this| this.size(FINGER))
                             .dropdown_menu(menu.clone()),
                     ),
             )
@@ -564,7 +622,7 @@ impl Sidebar {
     }
 
     /// A thread on a touch screen.
-    fn thread(&self, at: At, line: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn thread(&self, at: At, line: usize, large: bool, cx: &mut Context<Self>) -> AnyElement {
         let line = &at.of(&self.outline).threads[line];
         let (id, title) = (line.id, line.title.clone());
         let selected = nav::current(cx) == Route::Thread(id);
@@ -585,6 +643,67 @@ impl Sidebar {
                 manage::thread_menu(menu, id, title.clone(), archived, cx)
             }
         };
+        let faces = div()
+            .flex_none()
+            .when(!line.online, |this| this.opacity(0.5))
+            .child(AvatarCluster::new(&line.faces, line.agents, behind));
+        let heading = h_flex()
+            .gap_1()
+            .child(
+                div()
+                    .id("title")
+                    .test_support()
+                    .text_sm()
+                    .flex_1()
+                    .min_w_0()
+                    .map(|this| match large {
+                        true => this.line_clamp(2).text_ellipsis(),
+                        false => this.truncate(),
+                    })
+                    .child(title.clone()),
+            )
+            .when(line.needs_you(), |this| {
+                this.child(
+                    div()
+                        .size(px(7.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(cx.hush().waiting),
+                )
+            });
+        let quiet_line = || {
+            h_flex()
+                .gap(px(7.))
+                .overflow_hidden()
+                .text_xs()
+                .font_normal()
+                .text_color(faint)
+        };
+        let state = div()
+            .id("state")
+            .test_support()
+            .text_color(color)
+            .map(|this| match large {
+                true => this.truncate(),
+                false => this.flex_none(),
+            })
+            .child(words.clone());
+        let project = project.map(|name| div().truncate().child(name).into_any_element());
+        let branch = line
+            .branch
+            .as_ref()
+            .map(|it| branch(it, large).into_any_element());
+        let link = line.link.as_ref().map(|(kind, label)| {
+            h_flex()
+                .min_w_0()
+                .when(!large, |this| this.max_w(px(96.)))
+                .gap(px(3.))
+                .child(Icon::new(link_icon(*kind)).size(px(11.)).flex_none())
+                .child(div().truncate().child(label.clone()))
+                .into_any_element()
+        });
+        let details = project.into_iter().chain(branch).chain(link);
+        let more = more(format!("More for {title}"), faint).for_fingers(cx);
         frame(hover.clone(), selected, cx)
             .test_support()
             .group(hover.clone())
@@ -592,64 +711,34 @@ impl Sidebar {
             .h_full()
             .role(Role::Button)
             .aria_label(format!("{title}, {words}"))
-            .child(
-                div()
-                    .flex_none()
-                    .when(!line.online, |this| this.opacity(0.5))
-                    .child(AvatarCluster::new(&line.faces, line.agents, behind)),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(1.))
+            .map(|this| match large {
+                true => this.px(px(8.)).child(
+                    v_flex()
+                        .w_full()
+                        .child(
+                            h_flex()
+                                .gap(px(8.))
+                                .child(faces)
+                                .child(heading.flex_1().min_w_0())
+                                .child(more.size(FINGER).dropdown_menu(menu.clone())),
+                        )
+                        .child(quiet_line().child(state))
+                        .when(line.has_details(), |this| {
+                            this.child(quiet_line().children(details))
+                        }),
+                ),
+                false => this
+                    .child(faces)
                     .child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .id("title")
-                                    .test_support()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(title.clone()),
-                            )
-                            .when(line.needs_you(), |this| {
-                                this.child(
-                                    div()
-                                        .size(px(7.))
-                                        .flex_none()
-                                        .rounded_full()
-                                        .bg(cx.hush().waiting),
-                                )
-                            }),
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(1.))
+                            .child(heading)
+                            .child(quiet_line().child(state).children(details)),
                     )
-                    .child(
-                        h_flex()
-                            .gap(px(7.))
-                            .overflow_hidden()
-                            .text_xs()
-                            .font_normal()
-                            .text_color(faint)
-                            .child(div().flex_none().text_color(color).child(words))
-                            .children(project.map(|name| div().truncate().child(name)))
-                            .children(line.branch.as_ref().map(branch))
-                            .children(line.link.as_ref().map(|(kind, label)| {
-                                h_flex()
-                                    .min_w_0()
-                                    .max_w(px(96.))
-                                    .gap(px(3.))
-                                    .child(Icon::new(link_icon(*kind)).size(px(11.)).flex_none())
-                                    .child(div().truncate().child(label.clone()))
-                            })),
-                    ),
-            )
-            .child(
-                more(format!("More for {title}"), faint)
-                    .for_fingers(cx)
-                    .dropdown_menu(menu.clone()),
-            )
+                    .child(more.dropdown_menu(menu.clone())),
+            })
             .when(title.chars().count() > 24, |this| {
                 let title = title.clone();
                 this.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
@@ -728,7 +817,8 @@ impl Sidebar {
     }
 
     /// The machines that cannot be reached, and what to do about each.
-    pub(super) fn trouble(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn trouble(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let large = is_large_text(window, cx);
         let places = self.outline.places.iter();
         let mut lost = places
             .filter(|place| self.lost.contains(&place.daemon))
@@ -770,16 +860,19 @@ impl Sidebar {
                 .test_support()
                 .gap_2()
                 .px_2()
+                .when(large, |this| {
+                    this.flex_wrap().line_height(relative(LEADING))
+                })
                 .child(animal(place).size(px(22.)))
                 .child(
                     v_flex()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(if large { 160. } else { 0. }))
                         .text_xs()
                         .child(div().truncate().child(place.name.clone()))
                         .child(
                             div()
-                                .truncate()
+                                .when(!large, |this| this.truncate())
                                 .text_color(cx.theme().muted_foreground)
                                 .child(words),
                         ),
@@ -857,8 +950,16 @@ fn quiet(words: impl Into<SharedString>, cx: &App) -> AnyElement {
         .px_2()
         .text_xs()
         .text_color(cx.hush().faint)
-        .child(words.into())
+        .child(div().min_w_0().child(words.into()))
         .into_any_element()
+}
+
+fn line_count(text: &SharedString, size: Pixels, width: Pixels, window: &Window) -> usize {
+    let run = window.text_style().to_run(text.len());
+    let system = window.text_system();
+    let lines = system.shape_text(text.clone(), size, &[run], Some(width), None);
+    let count = |lines: &[WrappedLine]| lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
+    lines.map_or(1, |lines| count(&lines))
 }
 
 fn more(label: String, faint: Hsla) -> Button {
@@ -896,14 +997,16 @@ fn words(line: &Line, cx: &App) -> (SharedString, Hsla) {
     (line.status.words(time::now(cx)).into(), color)
 }
 
-fn branch(branch: &Branch) -> impl IntoElement + use<> {
+fn branch(branch: &Branch, large: bool) -> impl IntoElement + use<> {
     let icon = match branch.worktree {
         true => IconName::FolderTree,
         false => IconName::GitBranch,
     };
     h_flex()
-        .flex_none()
-        .max_w(px(92.))
+        .map(|this| match large {
+            true => this.min_w_0(),
+            false => this.flex_none().max_w(px(92.)),
+        })
         .gap(px(3.))
         .child(Icon::new(icon).size(px(11.)).flex_none())
         .child(div().truncate().child(branch.name.clone()))

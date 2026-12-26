@@ -73,6 +73,10 @@ const PACE: Duration = Duration::from_millis(100);
 /// left there must not stop the list for good.
 const HOLD: Duration = Duration::from_secs(8);
 
+pub fn is_large_text(window: &Window, cx: &App) -> bool {
+    is_touch(cx) && window.rem_size() > px(22.)
+}
+
 pub(crate) fn init(cx: &mut App) {
     bind("secondary-p", SearchThreads, None, cx);
     bind("secondary-0", FocusSidebar, None, cx);
@@ -155,6 +159,7 @@ pub struct Sidebar {
     outline: Outline,
     rows: Vec<Row>,
     heights: Rc<Vec<Size<Pixels>>>,
+    measured_for: Option<(Pixels, Pixels)>,
     folded: Folded,
     /// Daemons that went away or never came, until they are back.
     lost: Vec<DaemonId>,
@@ -219,6 +224,7 @@ impl Sidebar {
             outline: Outline::default(),
             rows: Vec::new(),
             heights: Rc::default(),
+            measured_for: None,
             folded: prefs::get("sidebar", cx),
             lost: Vec::new(),
             scroll: VirtualListScrollHandle::new(),
@@ -375,10 +381,25 @@ impl Sidebar {
             &self.search,
             touch,
         );
-        let heights = self.rows.iter();
-        let heights = heights.map(|row| size(px(0.), row.height(touch)));
-        self.heights = Rc::new(heights.collect());
+        self.measured_for = None;
         cx.notify();
+    }
+
+    fn measure(&mut self, window: &Window, cx: &App) {
+        let width = if is_large_text(window, cx) {
+            let insets = window.insets().effective();
+            window.viewport_size().width - insets.left - insets.right
+        } else {
+            px(0.)
+        };
+        let now = Some((window.rem_size(), width));
+        if self.measured_for == now {
+            return;
+        }
+        let heights = self.rows.iter();
+        let heights = heights.map(|row| size(px(0.), self.height(*row, width, window, cx)));
+        self.heights = Rc::new(heights.collect());
+        self.measured_for = now;
     }
 
     fn fold(&mut self, project: ProjectId, shut: Option<bool>, cx: &mut Context<Self>) {
@@ -719,7 +740,7 @@ impl Sidebar {
                     self.heights.clone(),
                     |this, range, window, cx| {
                         range
-                            .filter_map(|at| Some(this.row(*this.rows.get(at)?, window, cx)))
+                            .filter_map(|at| this.row(at, window, cx))
                             .collect::<Vec<_>>()
                     },
                 )
@@ -734,6 +755,7 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::rendered("sidebar", cx);
+        self.measure(window, cx);
         v_flex()
             .id("sidebar")
             .test_support()
@@ -761,7 +783,7 @@ impl Render for Sidebar {
                 this.child(self.find(window, cx))
             })
             .child(self.list(cx))
-            .children(self.trouble(cx))
+            .children(self.trouble(window, cx))
             // A small screen has its own way to them.
             .when(!is_touch(cx), |this| {
                 this.child(hairline(cx)).child(Self::pages(cx))

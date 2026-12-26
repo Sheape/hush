@@ -6,7 +6,7 @@ use crate::{
     fleet::{self, Fleet, FleetExt as _, Of, Topic},
     probe,
     theme::ActiveHush as _,
-    ui::{AgentAvatar, AvatarSize, Chip, ForFingers as _, menu_item},
+    ui::{AgentAvatar, AvatarSize, Chip, ForFingers as _, is_touch, menu_item},
 };
 use gpui_kit::{
     assets::IconName,
@@ -41,6 +41,8 @@ pub struct Strip {
     focused: Entity<Focused>,
     /// Agents whose subagents are all shown.
     unfolded: HashSet<AgentId>,
+    scroll: ScrollHandle,
+    revealed: Option<AgentId>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -49,6 +51,8 @@ impl Strip {
         Self {
             thread,
             unfolded: HashSet::new(),
+            scroll: ScrollHandle::new(),
+            revealed: None,
             _subscriptions: [
                 fleet::repaint_on([Topic::Threads, Topic::Agents, Topic::Status], cx),
                 cx.observe(&focused, |_, _, cx| cx.notify()),
@@ -87,7 +91,7 @@ impl Strip {
         parent: AgentId,
         view: &WeakEntity<Self>,
         cx: &App,
-    ) -> Vec<AnyElement> {
+    ) -> (Vec<AnyElement>, Option<usize>) {
         let selected = self.focused.read(cx).agent;
         let below = family.iter().skip_while(|(id, _)| *id != parent).skip(1);
         let mut children: Vec<_> = below
@@ -108,6 +112,7 @@ impl Strip {
             }
         }
         let hidden = all - children.len();
+        let at = children.iter().position(|a| selected == Some(a.id));
         let mut faces: Vec<AnyElement> = children
             .iter()
             .map(|agent| match selected == Some(agent.id) {
@@ -139,7 +144,7 @@ impl Strip {
                     .into_any_element(),
             );
         }
-        faces
+        (faces, at)
     }
 }
 
@@ -156,6 +161,10 @@ fn pill(id: impl Into<ElementId>, on: bool, cx: &App) -> ObservedElement<Statefu
         .h(px(40.))
         .for_fingers(cx)
         .gap_2()
+        .when(is_touch(cx), |this| {
+            this.gap(px(8.))
+                .text_size((theme.font_size * 0.875).min(px(18.)))
+        })
         .rounded_full()
         .border_1()
         .border_color(transparent_black())
@@ -212,16 +221,19 @@ pub fn member(
         .aria_label(format!("{}, {words}", agent.persona.name))
         .pl_1()
         .pr_3()
+        .when(is_touch(cx), |this| this.pl(px(4.)).pr(px(12.)))
         .child(AgentAvatar::new(agent).ring(ring).on(surface))
         .child(
             v_flex()
-                .max_w(px(190.))
+                .max_w(px(if is_touch(cx) { 164. } else { 190. }))
                 .min_w_0()
                 .child(
                     div()
+                        .id("strip-name")
+                        .test_support()
                         .truncate()
                         .font_medium()
-                        .line_height(px(17.))
+                        .line_height(px(if is_touch(cx) { 22. } else { 17. }))
                         .child(agent.persona.name.clone()),
                 )
                 .child(
@@ -230,6 +242,11 @@ pub fn member(
                         .gap_1()
                         .text_xs()
                         .line_height(px(14.))
+                        .when(is_touch(cx), |this| {
+                            this.line_height(px(20.))
+                                .gap(px(4.))
+                                .text_size((cx.theme().font_size * 0.75).min(px(16.)))
+                        })
                         .children(role(agent).map(|role| {
                             div()
                                 .min_w_0()
@@ -237,7 +254,14 @@ pub fn member(
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!("{role} ·"))
                         }))
-                        .child(div().flex_none().text_color(tone.color(cx)).child(words)),
+                        .child(
+                            div()
+                                .id("agent-status")
+                                .test_support()
+                                .flex_none()
+                                .text_color(tone.color(cx))
+                                .child(words),
+                        ),
                 ),
         )
         .on_click(move |_, _, cx| {
@@ -335,6 +359,8 @@ impl Render for Strip {
             parts.extend([self.everyone(cx), divider()]);
         }
         let mode = thread.map(|t| &t.it.orchestration);
+        let chosen = self.focused.read(cx).agent;
+        let mut chosen_at = None;
         let mut members = 0;
         for (id, depth) in &family {
             let Some(agent) = fleet.agent(*id).filter(|_| *depth == 0) else {
@@ -352,12 +378,13 @@ impl Render for Strip {
                 }
             }
             members += 1;
-            parts.push(member(&agent, thread.map(|t| t.it), &self.focused, cx));
-            let children = self.children(&fleet, &family, *id, &view, cx);
-            if !children.is_empty() {
-                let children = h_flex().flex_none().gap(px(2.)).children(children);
-                parts.push(children.into_any_element());
+            if chosen == Some(*id) {
+                chosen_at = Some(parts.len());
             }
+            parts.push(member(&agent, thread.map(|t| t.it), &self.focused, cx));
+            let (children, at) = self.children(&fleet, &family, *id, &view, cx);
+            chosen_at = chosen_at.or(at.map(|at| parts.len() + at));
+            parts.extend(children);
         }
         if let Some(thread) = thread
             && let Orchestration::ReviewLoop { max_rounds, .. } = &thread.orchestration
@@ -366,13 +393,18 @@ impl Render for Strip {
             let round = Chip::new(format!("Round {} of {max_rounds}", run.round));
             parts.push(round.icon(IconName::Repeat).into_any_element());
         }
-        let chosen = self.focused.read(cx).agent;
+        if self.revealed != chosen && (chosen.is_none() || chosen_at.is_some()) {
+            self.revealed = chosen;
+            if let Some(at) = chosen_at {
+                self.scroll.scroll_to_item(at);
+            }
+        }
         if let ([(only, _)], None) = (&family[..], chosen) {
             parts.push(edit(*only, cx).into_any_element());
         }
         h_flex()
             .size_full()
-            .pr_3()
+            .pr(px(12.))
             .border_b_1()
             .border_color(cx.theme().sidebar_border)
             .child(
@@ -382,9 +414,10 @@ impl Render for Strip {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .px_3()
-                    .gap_1()
+                    .px(px(12.))
+                    .gap(px(4.))
                     .overflow_x_scroll()
+                    .track_scroll(&self.scroll)
                     .children(parts),
             )
             .children(chosen.map(|agent| div().flex_none().child(edit(agent, cx))))
