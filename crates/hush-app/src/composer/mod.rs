@@ -19,7 +19,7 @@ use crate::{
     shell::chrome::Glass as _,
     theme::ActiveHush as _,
     thread::Focused,
-    ui::{AgentAvatar, AvatarSize, ForFingers as _, agent_spec::SpecButton, fmt, is_touch},
+    ui::{AgentAvatar, AvatarSize, FINGER, ForFingers as _, agent_spec::SpecButton, fmt, is_touch},
 };
 pub use card::everything_allowed;
 use drafts::Draft;
@@ -61,6 +61,12 @@ const GAP: Pixels = px(18.);
 const APART: Pixels = px(8.);
 /// How narrow the name of who gets the message may become.
 const LEAST: Pixels = px(44.);
+/// Around the row below the field's words, and between what stands in it.
+const EDGE: Pixels = px(10.);
+const BETWEEN: Pixels = px(4.);
+const PLAN_EDGE: Pixels = px(6.);
+/// How narrow a name or a model can be and still say something.
+const READABLE: Pixels = px(80.);
 /// How far up the words below fade.
 const FADE: Pixels = px(120.);
 /// As wide as the transcript, and a little more.
@@ -146,8 +152,8 @@ pub struct Composer {
     /// Whether this window can have the system's glass.
     glass: bool,
     room: Pixels,
-    /// How tall the field is.
-    field: Pixels,
+    /// How large the field is.
+    field: Size<Pixels>,
     /// Queued messages on their way back.
     leaving: Vec<MessageId>,
     _subscriptions: Vec<Subscription>,
@@ -271,7 +277,7 @@ impl Composer {
             requests: None,
             glass: false,
             room: px(0.),
-            field: px(0.),
+            field: Size::default(),
             leaving: Vec::new(),
             _subscriptions,
         }
@@ -572,27 +578,42 @@ impl Composer {
             .into_any_element()
     }
 
-    fn toolbar(&self, target: &Target, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn toolbar(
+        &self,
+        target: &Target,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let empty = self.prompt.read(cx).is_empty(cx);
         let (this, id) = (cx.weak_entity(), target.id);
         let locked = target
             .active
             .then_some("The permission can change once this turn ends.");
         let can_stop = target.active && target.can.interrupt && target.online;
+        let round = match is_touch(cx) {
+            true => FINGER,
+            false => px(36.),
+        };
+        let buttons = (round + BETWEEN) * (1. + f32::from(u8::from(can_stop)));
+        let taken = (EDGE + px(1.) + READABLE + BETWEEN) * 2. + buttons;
+        let plan = match self.head {
+            None => plan(target, self.field.width - taken, window, cx),
+            Some(_) => None,
+        };
         h_flex()
             .id("toolbar")
             .w_full()
             .min_w_0()
-            .px(px(10.))
-            .pb(px(10.))
-            .gap_1()
+            .px(EDGE)
+            .pb(EDGE)
+            .gap(BETWEEN)
             // Or stopping an agent would open the phone's keyboard.
             .when(is_touch(cx), |bar| {
                 bar.on_click(|_, _, cx| cx.stop_propagation())
             })
             .child(div().min_w(LEAST).child(self.who(target, cx)))
             .child(
-                h_flex().flex_1().min_w(px(80.)).child(
+                h_flex().flex_1().min_w(READABLE).child(
                     SpecButton::new(
                         "spec",
                         target.spec.clone(),
@@ -606,7 +627,7 @@ impl Composer {
                     .anchor(Anchor::BottomLeft),
                 ),
             )
-            .children(self.head.is_none().then(|| plan(target, cx)).flatten())
+            .children(plan)
             .when(can_stop, |this| {
                 this.child(
                     Button::new("interrupt")
@@ -745,7 +766,7 @@ impl Composer {
             .border_color(edge)
             .children(queue)
             .child(self.prompt.clone())
-            .child(self.toolbar(target, cx))
+            .child(self.toolbar(target, window, cx))
             .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)));
         prompt::takes_files(field, &self.prompt, cx)
     }
@@ -777,9 +798,9 @@ impl Composer {
         }
     }
 
-    fn field_measured(&mut self, height: Pixels, cx: &mut Context<Self>) {
-        if self.field != height {
-            self.field = height;
+    fn field_measured(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
+        if self.field != size {
+            self.field = size;
             cx.notify();
         }
     }
@@ -834,7 +855,12 @@ fn change<T: PartialEq>(old: &Option<T>, new: Option<T>) -> Setting<T> {
 }
 
 /// What is left of the plan behind the agent's harness: its tightest window.
-fn plan(target: &Target, cx: &App) -> Option<impl IntoElement + use<>> {
+fn plan(
+    target: &Target,
+    room: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
     let now = Timestamp::now();
     let fleet = cx.fleet();
     let machine = fleet.machine_of(target.daemon).map(|m| m.id);
@@ -848,6 +874,15 @@ fn plan(target: &Target, cx: &App) -> Option<impl IntoElement + use<>> {
     let limits = accounts.next()?.first()?;
     let left = |w: &LimitWindow| w.left_percent(now);
     let tightest = limits.windows.iter().map(left).min_by(f32::total_cmp)?;
+    let short: SharedString = format!("{} left", fmt::percent(tightest)).into();
+    let run = window.text_style().to_run(short.len());
+    let size = rems(0.75).to_pixels(window.rem_size());
+    let line = window
+        .text_system()
+        .shape_line(short.clone(), size, &[run], None);
+    if line.width() + PLAN_EDGE * 2. > room {
+        return None;
+    }
     let color = match tightest {
         0.0..10.0 => cx.hush().failed,
         10.0..25.0 => cx.hush().waiting,
@@ -869,12 +904,12 @@ fn plan(target: &Target, cx: &App) -> Option<impl IntoElement + use<>> {
             .h(px(24.))
             .for_fingers(cx)
             .justify_center()
-            .px(px(6.))
+            .px(PLAN_EDGE)
             .rounded(cx.theme().radius)
             .text_xs()
             .text_color(color)
             .hover(|this| this.bg(hover))
-            .child(format!("{} left", fmt::percent(tightest)))
+            .child(short)
             .tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))
             .on_click(|_, _, cx| nav::go(Route::Usage, cx)),
     )
@@ -926,7 +961,7 @@ impl Render for Composer {
         let height = window.viewport_size().height;
         let tallest = (height - ABOVE).max(px(160.));
         if let Some(requests) = &requests {
-            let room = tallest - self.field - APART;
+            let room = tallest - self.field.height - APART;
             requests.update(cx, |requests, cx| requests.fit(room, cx));
         }
         let (side, bottom) = match is_touch(cx) {
@@ -937,7 +972,7 @@ impl Render for Composer {
         let this = cx.weak_entity();
         let field = canvas(
             move |bounds, _, cx| {
-                let _ = this.update(cx, |this, cx| this.field_measured(bounds.size.height, cx));
+                let _ = this.update(cx, |this, cx| this.field_measured(bounds.size, cx));
             },
             |_, (), _, _| {},
         );

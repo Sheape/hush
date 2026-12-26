@@ -227,6 +227,71 @@ async fn everything_that_can_be_pressed_is_large_enough_and_on_screen(cx: &mut T
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The composer's row on narrow and wide phones, with text as large as Android and hush
+/// together make it.
+#[gpui_kit::test]
+async fn every_phone_has_room_to_choose_stop_and_send(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    let mut wrong = Vec::new();
+    let mut plans = Vec::new();
+    for width in [320., 340., 360., 393., 411., 480.] {
+        cx.simulate_window_resize(window, size(px(width), px(800.)));
+        for (text, scale) in [
+            (TextSize::Small, 0.85),
+            (TextSize::Normal, 1.),
+            (TextSize::Largest, 1.),
+            (TextSize::Largest, 1.3),
+            (TextSize::Largest, 2.),
+        ] {
+            cx.update(|cx| {
+                cx.global_mut::<Touch>().text_scale = scale;
+                theme::set_text_size(text, cx);
+            });
+            for page in ["thread", "busy", "lanes", "team", "pipeline", "solo"] {
+                go(page, window, cx);
+                let at = format!("{page} at {width}, {text:?} x {scale}");
+                let field = cx
+                    .update_window(window, |_, window, _| window.find("composer").bounds())
+                    .unwrap();
+                let mut row = pressable(window, cx);
+                row.retain(|e| e.path().contains(&"toolbar".into()));
+                let named = |part: &str| {
+                    let mut row = row.iter().filter_map(|e| Some((e.label()?, e.bounds())));
+                    row.find(|(label, _)| label.contains(part)).map(|(_, b)| b)
+                };
+                let model = row.iter().find(|e| e.path().contains(&"spec".into()));
+                if named("Send").is_none() || model.is_none_or(|m| m.bounds().size.width < px(60.))
+                {
+                    wrong.push(format!("{at}: no room for Send or the model"));
+                }
+                if page == "busy" && (named("Interrupt").is_none() || named("To ").is_none()) {
+                    wrong.push(format!("{at}: no way to stop or to choose who hears it"));
+                }
+                let mut ends = field.left();
+                let plan = cx
+                    .update_window(window, |_, window, _| window.find_all("plan-limits"))
+                    .unwrap();
+                if !plan.is_empty() {
+                    plans.push((page, width as u32, text, scale));
+                }
+                let mut all: Vec<_> = row.iter().chain(&plan).map(|e| e.bounds()).collect();
+                all.sort_by(|a, b| a.left().partial_cmp(&b.left()).unwrap());
+                for area in all {
+                    let small = area.size.width < FINGER || area.size.height < FINGER;
+                    if small || area.left() < ends || area.right() > field.right() - px(10.) {
+                        wrong.push(format!("{at}: {area:?} in {field:?}"));
+                    }
+                    ends = area.right();
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+    // What is left of the plan gives way first, and only where it has to.
+    assert!(plans.contains(&("busy", 411, TextSize::Normal, 1.)));
+    assert!(!plans.contains(&("busy", 320, TextSize::Largest, 2.)));
+}
+
 /// Back undoes one step at a time and never reaches the agent, for which Escape is a stop.
 #[gpui_kit::test]
 async fn back_leads_out_one_step_at_a_time(cx: &mut TestAppContext) {
