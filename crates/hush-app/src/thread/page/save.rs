@@ -88,8 +88,7 @@ fn prune(cx: &mut App) {
 }
 
 fn persist(cx: &mut App) {
-    let drafts = cx.global::<Held>().unsaved.clone();
-    prefs::set(DRAFTS, &drafts, cx);
+    cx.update_global::<Held, _>(|held, cx| prefs::set(DRAFTS, &held.unsaved, cx));
 }
 
 fn forget(thread: ThreadId, cx: &mut App) {

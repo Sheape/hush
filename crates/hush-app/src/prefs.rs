@@ -2,11 +2,11 @@ use futures_util::{FutureExt as _, future::Shared};
 use gpui_kit::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::{collections::BTreeMap, io::Write as _, path::PathBuf};
+use std::{collections::BTreeMap, io::Write as _, path::PathBuf, sync::Arc};
 
 #[derive(Default)]
 pub struct Prefs {
-    values: BTreeMap<String, Value>,
+    values: BTreeMap<String, Arc<Value>>,
     file: Option<PathBuf>,
     saving: Option<Shared<Task<()>>>,
 }
@@ -27,9 +27,9 @@ impl Prefs {
     }
 
     pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
-        let value = self.values.get(key);
-        value
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+        self.values
+            .get(key)
+            .and_then(|v| T::deserialize(v.as_ref()).ok())
             .unwrap_or_default()
     }
 }
@@ -58,19 +58,21 @@ pub fn set<T: Serialize>(key: &str, value: &T, cx: &mut App) {
     let value = serde_json::to_value(value).expect("preferences are plain data");
     let executor = cx.background_executor().clone();
     let prefs = cx.global_mut::<Prefs>();
-    if prefs.values.get(key) == Some(&value) {
+    if prefs.values.get(key).is_some_and(|v| **v == value) {
         return;
     }
-    prefs.values.insert(key.into(), value);
+    prefs.values.insert(key.into(), Arc::new(value));
     let Some(file) = prefs.file.clone() else {
         return;
     };
-    let json = serde_json::to_vec_pretty(&prefs.values).expect("string keys");
+    let values = prefs.values.clone();
     let previous = prefs.saving.take();
     let saving = executor.spawn(async move {
         if let Some(previous) = previous {
             previous.await;
         }
+        let json = serde_json::to_vec_pretty(&values).expect("string keys");
+        drop(values);
         if let Err(error) = write(&file, &json) {
             tracing::warn!("cannot save {}: {error}", file.display());
         }

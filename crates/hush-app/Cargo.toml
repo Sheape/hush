@@ -24,7 +24,7 @@ hush-protocol.workspace = true
 jiff = "1.1"
 qrcode.workspace = true
 rustix = { workspace = true, features = ["system"] }
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 similar = "2.7"
 tempfile.workspace = true
