@@ -1,11 +1,16 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-term=${1:?provide a name, such as fleet, composer, delegation or config-sync}
+term=${1:?provide a topic or part of a file name}
 case "$term" in
     *[!a-zA-Z0-9_-]*) echo 'Use a name without spaces.' >&2; exit 2 ;;
-    config-sync) term='hush-sync|/config/|/sync[./]' ;;
-    delegation) term='delegat|orchestration|/modes[./]|thread/map/' ;;
+    config-sync) term='config-sync|hush-sync|/config[./]|/sync[./]' ;;
+    delegation) term='delegat|handoff|orchestration|/modes[./]|thread/map/|hub/tools' ;;
+    focus) term='thread/(focus|agent_strip|lanes|transcript/mod)|shell/page|composer/mod|/nav.rs|tests/(thread|handoff).rs' ;;
+    queue) term='src/agent.rs|hub/(turns|client_requests)|composer/(mod|prompt)|tests/(compose|modes|properties).rs' ;;
+    worker-removal) term='fleet/removal|worker_removal|fleet_view/machine_actions|hub/fleet|tests/fleet.rs|hush-protocol/src/lib' ;;
+    page) term='thread/page[./]|/page[s_.]|thread_page' ;;
 esac
-git ls-files -co --exclude-standard | LC_ALL=C sort -u |
-    grep -E '\.(rs|md)$' | grep -Ei "$term"
+export LC_ALL=C
+git ls-files -co --exclude-standard | sort -u |
+    grep -E '\.(rs|md|sh|java)$' | grep -Ei -- "$term"

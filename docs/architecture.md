@@ -1,69 +1,44 @@
 # How hush fits together
 
-```
-hush-app ──ws──▶ daemon (Mac)  ──▶ claude, codex, agy, …   one process per agent session
-   │                 │  ▲
-   │                 │  └── hush mcp ◀── the harness starts it: hush's tools for the agent
-   │                 └──ssh──▶ worker without a daemon: samples, jobs, configuration
-   └────ws─────▶ daemon (Linux box) ──▶ …
-```
+The app connects to each daemon independently. Each daemon owns its threads and runs harness sessions locally. An SSH worker can run jobs without a daemon. A machine seen through several connections keeps one identity.
 
-Each daemon owns its threads. Daemons do not talk to each other: the app connects to each and merges what they say. A
-machine has one id, derived from the system's own, so one seen from two sides is still one machine.
+| Crate | Responsibility |
+|---|---|
+| `hush-core` | Domain types, event application, orchestration and pricing. No I/O. |
+| `hush-protocol` | Wire types and compatibility between versions |
+| `hush-net` | Local sockets, pairing, network connections, subscriptions and replay |
+| `hush-store` | SQLite transactions, transcripts, search, usage and page revisions |
+| `hush-harness` | Adapters for the [official programs](design/adapter-guide.md) |
+| `hush-fleet` | Machine samples, core claims, SSH jobs and discovery |
+| `hush-sync` | [Configuration plans](config-sync.md) and reviewed changes |
+| `hush-daemon` | The hub, sessions, watches, jobs and agent tools |
+| `hush` | CLI, daemon entry point and MCP bridge |
+| `hush-avatar` | Agent portraits and machine mascots |
+| `hush-app` | [GPUI workspace](design/app.md), merged fleet view and local preferences |
+| `hush-android` | Shared views, mobile navigation, background service and notifications |
 
-## Crates
+## State and ownership
 
-| Crate | Job | May not |
-|---|---|---|
-| `hush-core` | Domain types; how events change state; prices; orchestration modes | do I/O |
-| `hush-protocol` | Messages between daemon and clients | |
-| `hush-net` | Server and client: sockets, pairing, tokens, reconnecting, a live copy of the state | know what a request means |
-| `hush-store` | SQLite: the event log, transcripts, usage, search | |
-| `hush-harness` | One adapter per harness, all with the same interface | use vendor APIs or credentials |
-| `hush-fleet` | Sampling machines, choosing and binding cores, jobs over ssh, finding tailnet peers | |
-| `hush-sync` | The manifest: plan, show, apply | write without a plan |
-| `hush-daemon` | The hub: owns the state and carries out modes | |
-| `hush` | The command: `daemon`, `service`, `pair`, `mcp`, … | |
-| `hush-avatar` | Faces and mascots as SVG | |
-| `hush-app` | The GPUI app | hold state of its own beyond layout and pairings |
-| `hush-android` | The same app on a phone: its own navigation, a service that stays connected, notifications | copy a screen of `hush-app` |
+The hub serializes decisions on one thread so each request sees a complete state. Slow work runs outside it and returns a message. The hub rechecks mutable inputs before applying a result. A worker removal is tied to the owner, endpoint and jobs the user saw. Configuration selections include the machine.
 
-## State
+A commit writes sequenced events, applies them to state and publishes them to subscribers. Clients use the same `State::apply`. Reconnecting clients replay metadata. Open threads fetch bounded transcript pages, then receive live changes. Stream offsets expose missing text. Samples and partial text bypass the event log. Dropping the last viewer releases its subscription.
 
-There is one kind of change: an `Event` with the whole new value of a thing (`Event::Agent { agent }`). The daemon stores
-it, applies it and sends it with a sequence number. Clients apply the same event with the same `State::apply`. Applying
-one twice changes nothing, so catching up after a lost connection is only "send me everything after 4711".
+Peers can update independently. Default new fields, return `Unsupported` for unknown requests and ignore unknown pushes. Bump `PROTOCOL` for changes that an older peer could misread, including new variants in snapshots or events.
 
-Two things are not stored, because they would drown the rest: streamed text (`ItemDelta`, with an offset so that gaps are
-noticed) and machine samples. Transcripts go only to clients that have the thread open.
-
-## The hub
-
-`hush-daemon/src/hub` is one thread that owns the database and the state and takes one message at a time. There are no
-locks and no half-made changes. It never waits: anything slow runs as a task whose result comes back as another message
-(`Hub::spawn`). Everything that changes goes through `Hub::commit`.
+Thread focus owns the active view, selected agent and pending message. Direct links open Chat. Visiting a thread without a destination restores the last view. With Everyone selected, the lead receives the next prompt.
 
 ## A turn
 
-1. `deliver` puts a message into the agent's queue. `pump` starts a turn if the agent is free, or steers the running one if
-   its harness can.
-2. `open` starts the harness if it has no session, inside a scope that names the agent and with its claimed cores.
-3. The adapter turns what the harness prints into `hush_harness::Event`s. `check_contract` says what every adapter must
-   keep to.
-4. `finish` records the outcome, gives back claimed cores, and does what the thread's mode says comes next.
+`deliver` queues a message. `pump` starts a turn or steers one already running. User text stays separate from harness instructions so taking a prompt back returns what was typed. The adapter converts the program's output to events. `finish` records the outcome, releases claims and advances the mode. A saved harness session ID lets a later turn resume after daemon restart.
 
-## What permission modes protect against
+A delegated worker is an agent started by hush. A native subagent belongs to the harness that started it. An SSH worker is a machine that can run build jobs.
 
-A permission mode is a guard against mistakes, not a wall against a hostile agent. hush passes it to the harness, which
-decides what it asks about, and hush keeps to it for its own tools: an agent that has to ask cannot start a job without
-the user's consent or give an agent it starts more freedom than it has. But agents run as the user, and the daemon's local
-socket takes every process of that user for the user. An agent that can run commands can therefore talk to the daemon
-itself, answer its own requests or start another agent with full access, unless the harness's own sandbox stops it.
-Clients over the network need a paired device's token. For work you do not trust, use another user account or a virtual
-machine.
+## Pages
 
-## What lasts
+The thread's daemon compares the submitted base revision with the current revision before writing. Markdown, authorship and attachment references commit together. Other readers receive a change notice. Clients rebase independent edits and keep conflicting drafts for review. Attachments travel in chunks and stay outside replay and application state. History keeps the last 50 revisions.
 
-Agents live as processes of the daemon and end with it. The harness keeps the conversation, hush keeps its id, so the next
-message resumes it. Jobs hang on their ssh connection: if the daemon goes, so does the job. A daemon that crashed ends what
-it left behind when it starts again.
+A harness starts `hush mcp` for its agent. The daemon checks thread membership, project trust, sharing and permission mode on each tool call. Plan mode can only read a shared Page. The user can revoke access while a session is running.
+
+## Trust
+
+The local socket trusts the operating system user. An agent able to run arbitrary commands as that user can also access the socket. For untrusted work, use a separate account or virtual machine. Remote devices pair with the daemon and rely on the tailnet for transport encryption.
