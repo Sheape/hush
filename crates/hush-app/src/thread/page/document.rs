@@ -2,7 +2,7 @@
 //! is changed is ever written anew.
 
 use super::{media, table};
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
@@ -609,20 +609,7 @@ impl Doc {
             new.next += 1;
             block.id = new.next;
         }
-        fn parts(doc: &Doc) -> Vec<(Kind, &str)> {
-            doc.blocks.iter().map(|b| (b.kind, b.source())).collect()
-        }
-        let (before, after) = (parts(self), parts(&new));
-        let ops = similar::capture_diff_slices(similar::Algorithm::Patience, &before, &after);
-        for op in ops {
-            let (old, now) = (op.old_range(), op.new_range());
-            for (old, now) in old.zip(now) {
-                let (old, now) = (&self.blocks[old], &mut new.blocks[now]);
-                if std::mem::discriminant(&old.kind) == std::mem::discriminant(&now.kind) {
-                    now.id = old.id;
-                }
-            }
-        }
+        keep_ids(&self.blocks, &mut new.blocks);
         *self = new;
     }
 
@@ -807,6 +794,73 @@ impl Lists {
         }
         depth
     }
+}
+
+fn keep_ids(old: &[Block], new: &mut [Block]) {
+    fn pair(old: &[Block], new: &mut [Block]) {
+        for (before, after) in old.iter().zip(new) {
+            if std::mem::discriminant(&before.kind) == std::mem::discriminant(&after.kind) {
+                after.id = before.id;
+            }
+        }
+    }
+
+    if matches!(old, [b] if b.is_blank()) || matches!(new, [b] if b.is_blank()) {
+        return pair(old, new);
+    }
+
+    let same = |(a, b): &(&Block, &Block)| a.kind == b.kind && a.source == b.source;
+    let start = old.iter().zip(new.iter()).take_while(same).count();
+    let (head, new) = new.split_at_mut(start);
+    pair(old, head);
+    let old = &old[start..];
+    let end = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(same)
+        .count();
+    let (old, tail) = old.split_at(old.len() - end);
+    let (new, last) = new.split_at_mut(new.len() - end);
+    pair(tail, last);
+    if old.is_empty() || new.is_empty() {
+        return;
+    }
+
+    const DIFF_LIMIT: usize = 512;
+    if old.len().max(new.len()) <= DIFF_LIMIT {
+        fn parts(blocks: &[Block]) -> Vec<(Kind, &str)> {
+            blocks.iter().map(|b| (b.kind, b.source())).collect()
+        }
+        let ops =
+            similar::capture_diff_slices(similar::Algorithm::Patience, &parts(old), &parts(new));
+        for op in ops {
+            pair(&old[op.old_range()], &mut new[op.new_range()]);
+        }
+        return;
+    }
+
+    let mut places = HashMap::new();
+    for (ix, block) in old.iter().enumerate() {
+        places
+            .entry((block.kind, block.source()))
+            .or_insert_with(Vec::new)
+            .push(ix);
+    }
+    let (mut from, mut to) = (0, 0);
+    for ix in 0..new.len() {
+        let block = &new[ix];
+        let Some(indices) = places.get(&(block.kind, block.source())) else {
+            continue;
+        };
+        let next = indices.partition_point(|&at| at < from);
+        if let Some(&at) = indices.get(next) {
+            pair(&old[from..at], &mut new[to..ix]);
+            new[ix].id = old[at].id;
+            (from, to) = (at + 1, ix + 1);
+        }
+    }
+    pair(&old[from..], &mut new[to..]);
 }
 
 fn first_line(text: &str) -> &str {

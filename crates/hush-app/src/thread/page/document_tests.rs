@@ -275,3 +275,72 @@ fn nested_numbers_restart_after_other_markers_without_breaking_the_outer_list() 
     );
     assert_eq!(shape(&Doc::read(&doc.source())), shape(&doc));
 }
+
+#[test]
+fn filling_and_clearing_a_page_keeps_the_first_text_block() {
+    let mut doc = Doc::read("");
+    let first = doc.blocks()[0].id;
+    let repeated = vec!["a line"; 4096].join("\n\n");
+    let numbered = (0..4096)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    for text in [repeated, numbered] {
+        for tail in ["", "\n\n"] {
+            let source = format!("{text}{tail}");
+            doc.adopt(&source);
+            assert_eq!(doc.source(), source);
+            assert_eq!(doc.blocks()[0].id, first);
+            let last = doc.blocks().last().unwrap().id;
+            doc.adopt("");
+            assert_eq!(doc.source(), "");
+            assert_eq!(doc.blocks().len(), 1);
+            assert_eq!(doc.blocks()[0].id, first);
+            assert_eq!(doc.find(last), None);
+        }
+    }
+}
+
+#[test]
+fn changing_one_of_many_identical_blocks_keeps_the_others_in_place() {
+    let source = "same\n\n".repeat(2048);
+    let mut doc = Doc::read(&source);
+    let ids = |doc: &Doc| doc.blocks().iter().map(|b| b.id).collect::<Vec<_>>();
+    let before = ids(&doc);
+    let mut edited = source.clone();
+    edited.replace_range(doc.place(1000), "different");
+    doc.adopt(&edited);
+    assert_eq!(ids(&doc), before);
+    let mut expanded = edited.clone();
+    expanded.insert_str(doc.place(1000).start, "new\n\n");
+    doc.adopt(&expanded);
+    let mut after = ids(&doc);
+    let inserted = after.remove(1000);
+    assert!(!before.contains(&inserted));
+    assert_eq!(after, before);
+    doc.adopt(&edited);
+    assert_eq!(ids(&doc), before);
+    doc.adopt(&source);
+    assert_eq!(ids(&doc), before);
+}
+
+#[test]
+fn a_large_replacement_keeps_the_matching_blocks_between_changes() {
+    let middle = "same\n\n".repeat(1024);
+    let mut doc = Doc::read(&format!("first\n\n{middle}last"));
+    let before = doc.clone();
+    let source = format!("# added\n\nfirst\n\n{middle}edited");
+    doc.adopt(&source);
+    assert_eq!(doc.source(), source);
+    assert_ne!(doc.blocks()[0].id, before.blocks()[0].id);
+    assert!(
+        doc.blocks()[1..]
+            .iter()
+            .zip(before.blocks())
+            .all(|(a, b)| a.id == b.id)
+    );
+    let replaced = "unrelated\n\n".repeat(1024);
+    doc.adopt(&replaced);
+    assert_eq!(doc.source(), replaced);
+    assert_eq!(doc.blocks()[512].id, before.blocks()[511].id);
+}
