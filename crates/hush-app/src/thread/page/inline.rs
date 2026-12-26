@@ -348,6 +348,8 @@ impl Reader<'_> {
     fn read(&mut self, range: Range<usize>, within: &[&str]) {
         let bytes = self.source.as_bytes();
         let mut at = range.start;
+        let links = !within.contains(&"[");
+        let mut search = Search::default();
         while at < range.end {
             let rest = &self.source[at..range.end];
             let first = bytes[at];
@@ -375,23 +377,27 @@ impl Reader<'_> {
                 continue;
             }
             if first == b'!'
-                && let Some((_, _, end)) = rest.strip_prefix('!').and_then(link)
+                && let Some((_, _, end)) = link(&rest[1..], &mut search)
             {
                 self.words(at..at + 1 + end); // a picture among words stays as it is written
                 at += 1 + end;
                 continue;
             }
             if first == b'['
-                && !within.contains(&"[")
-                && let Some((words, address, end)) = link(rest)
-                && !words.is_empty()
+                && (links || !search.missing.is_empty())
+                && let Some((words, address, end)) = link(rest, &mut search)
             {
-                let address = rest[address].to_string();
-                let within = [within, &["["]].concat();
-                let words = at + words.start..at + words.end;
-                self.marked(words, at..at + end, Mark::Link(address), &within);
-                at += end;
-                continue;
+                if links && !words.is_empty() {
+                    let address = rest[address].to_string();
+                    let within = [within, &["["]].concat();
+                    let words = at + words.start..at + words.end;
+                    self.marked(words, at..at + end, Mark::Link(address), &within);
+                    at += end;
+                    continue;
+                }
+                if rest[1..end].contains(['[', '`', '*', '_', '~']) {
+                    search.missing.clear();
+                }
             }
             if matches!(first, b'*' | b'_' | b'~')
                 && let Some((sign, mark)) = opens(rest, self.source[..at].chars().last())
@@ -399,7 +405,8 @@ impl Reader<'_> {
                 && let Some(len) = closes(
                     &rest[sign.len()..],
                     sign,
-                    self.source[at + rest.len()..].chars().next(),
+                    self.source[range.end..].chars().next(),
+                    &mut search,
                 )
             {
                 let inner = at + sign.len()..at + sign.len() + len;
@@ -449,11 +456,17 @@ fn code(text: &str) -> Option<(Range<usize>, usize)> {
     (!words.is_empty()).then_some((ticks + pad..at - pad, at + ticks))
 }
 
+#[derive(Default)]
+struct Search {
+    nested_by_remaining: std::collections::HashMap<usize, Option<usize>>,
+    missing: Vec<&'static str>,
+}
+
 /// A link at the start of `text`: its words, its address, and where it ends.
-fn link(text: &str) -> Option<(Range<usize>, Range<usize>, usize)> {
-    let close = balanced(text, '[', ']')?;
+fn link(text: &str, search: &mut Search) -> Option<(Range<usize>, Range<usize>, usize)> {
+    let close = balanced(text, '[', ']', search)?;
     let address = &text[close + 1..];
-    let end = balanced(address, '(', ')')?;
+    let end = balanced(address, '(', ')', search)?;
     let start = close + 2;
     let whole = &address[1..end];
     // `[a](b c)` is no link, but `[a](b "c")` is.
@@ -466,11 +479,15 @@ fn link(text: &str) -> Option<(Range<usize>, Range<usize>, usize)> {
 }
 
 /// Where the bracket at the start of `text` is closed.
-fn balanced(text: &str, open: char, close: char) -> Option<usize> {
+fn balanced(text: &str, open: char, close: char, search: &mut Search) -> Option<usize> {
     if !text.starts_with(open) {
         return None;
     }
-    let (mut depth, mut at) = (0, 0);
+    if let Some(end) = search.nested_by_remaining.get(&text.len()) {
+        return *end;
+    }
+    let mut nested = Vec::new();
+    let mut at = open.len_utf8();
     while let Some(letter) = text[at..].chars().next() {
         match letter {
             '\\' => at += text[at + 1..].chars().next().map_or(0, char::len_utf8),
@@ -478,17 +495,22 @@ fn balanced(text: &str, open: char, close: char) -> Option<usize> {
                 at += code(&text[at..]).map_or(run(&text[at..], '`'), |(_, end)| end);
                 continue;
             }
-            letter if letter == open => depth += 1,
+            letter if letter == open => nested.push(at),
             letter if letter == close => {
-                depth -= 1;
-                if depth == 0 {
+                let Some(start) = nested.pop() else {
                     return Some(at);
-                }
+                };
+                search
+                    .nested_by_remaining
+                    .insert(text.len() - start, Some(at - start));
             }
             _ => {}
         }
         at += letter.len_utf8();
     }
+    search
+        .nested_by_remaining
+        .extend(nested.into_iter().map(|start| (text.len() - start, None)));
     None
 }
 
@@ -513,7 +535,15 @@ fn opens(text: &str, before: Option<char>) -> Option<(&'static str, Mark)> {
 }
 
 /// How long the words are that `sign` closes again. `after` follows `text`.
-fn closes(text: &str, sign: &str, after: Option<char>) -> Option<usize> {
+fn closes(
+    text: &str,
+    sign: &'static str,
+    after: Option<char>,
+    search: &mut Search,
+) -> Option<usize> {
+    if search.missing.contains(&sign) {
+        return None;
+    }
     let letter = sign.chars().next()?;
     let mut at = 0;
     while let Some(next) = text[at..].chars().next() {
@@ -522,7 +552,9 @@ fn closes(text: &str, sign: &str, after: Option<char>) -> Option<usize> {
             at += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
         } else if next == '`' {
             at += code(rest).map_or(run(rest, '`'), |(_, end)| end);
-        } else if let Some((_, _, end)) = link(rest) {
+        } else if next == '['
+            && let Some((_, _, end)) = link(rest, search)
+        {
             at += end;
         } else if next == letter {
             let found = run(rest, letter);
@@ -543,6 +575,7 @@ fn closes(text: &str, sign: &str, after: Option<char>) -> Option<usize> {
             at += next.len_utf8();
         }
     }
+    search.missing.push(sign);
     None
 }
 
@@ -576,6 +609,45 @@ mod tests {
         rich.edited(text, 1..1, 2);
         source.insert(4, 'x');
         assert_eq!(rich.write(), source);
+    }
+
+    #[test]
+    fn unmatched_openers_do_not_hide_a_later_link() {
+        let prefix = "[open **not _foo ~~bar ".repeat(8192);
+        let source = format!("{prefix}[ok](u(v))");
+        let rich = read(&source);
+        assert_eq!(rich.text, format!("{prefix}ok"));
+        assert_eq!(
+            rich.marks,
+            [(prefix.len()..prefix.len() + 2, Mark::Link("u(v)".into()))]
+        );
+        assert_eq!(rich.write(), source);
+    }
+
+    #[test]
+    fn nested_pairs_respect_code_escapes_and_unfinished_addresses() {
+        let traced = trace(r"[open [a `]` \] 🦀](u(v))");
+        assert_eq!(traced.rich.text, "[open a ] ] 🦀");
+        assert_eq!(traced.marks, [(8..9, 9..12), (6..16, 6..27)]);
+        let rich = read("[outer](unclosed [ok](u(v))");
+        assert_eq!(rich.text, "[outer](unclosed ok");
+        assert_eq!(rich.marks, [(17..19, Mark::Link("u(v)".into()))]);
+    }
+
+    #[test]
+    fn missed_emphasis_is_local_to_its_sign_and_visible_words() {
+        let mixed = read(r"**a *ok* **b `**` \**");
+        assert_eq!(mixed.text, "**a ok **b ** **");
+        assert_eq!(mixed.marks, [(4..6, Mark::Italic), (11..13, Mark::Code)]);
+        assert_eq!(read("*a [](*b*)").marks, [(6..7, Mark::Italic)]);
+        assert_eq!(
+            read("[*a [*b*](x)](u)").marks,
+            [(0..9, Mark::Link("u".into())), (4..5, Mark::Italic)]
+        );
+        assert_eq!(
+            read("*a [*b*](x)").marks,
+            [(3..4, Mark::Link("x".into())), (3..4, Mark::Italic)]
+        );
     }
 
     #[test]
