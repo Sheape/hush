@@ -1,7 +1,7 @@
 //! The real shell on made-up data, used the way a person would.
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Empty, IntoElement as _,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Empty, IntoElement as _,
     ParentElement as _, Point, Render, Role, ScrollDelta, Styled as _, TestAppContext, Window,
     WindowBounds, WindowOptions, point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
@@ -500,14 +500,20 @@ async fn large_text_leaves_room_for_usage_below_the_filters(cx: &mut TestAppCont
 async fn large_text_keeps_machine_actions_on_a_phone(cx: &mut TestAppContext) {
     let window = phone(Route::Settings, cx).await;
     act(window, cx, |window, _| {
-        for id in ["add-machine", "rename-1", "disconnect-1"] {
+        for id in [
+            "add-machine",
+            "rename-1",
+            "disconnect-1",
+            "pair-0",
+            "pair-1",
+        ] {
             fits(&window.find(id), window);
         }
     });
 }
 
 #[gpui_kit::test]
-async fn large_text_keeps_the_list_on_a_phone(cx: &mut TestAppContext) {
+async fn large_text_keeps_the_assistant_pickers_and_list_on_a_phone(cx: &mut TestAppContext) {
     let window = phone(Route::Assistant, cx).await;
     act(window, cx, |window, cx| {
         window.scroll(
@@ -518,7 +524,57 @@ async fn large_text_keeps_the_list_on_a_phone(cx: &mut TestAppContext) {
     });
     draw(window, cx);
     act(window, cx, |window, cx| {
-        assert!(window.find("start-send").visible());
+        let spec = window.find((ElementId::from("start-spec"), "button"));
+        let machine = window.find("machine");
+        let limits = window.find("start-limits");
+        let send = window.find("start-send");
+        for control in [&spec, &machine, &limits, &send] {
+            assert!(control.visible());
+            fits(control, window);
+        }
+        assert!(spec.bounds().bottom() <= machine.bounds().top());
+        assert!(machine.bounds().bottom() <= limits.bounds().top());
+        assert!(limits.bounds().right() <= send.bounds().left());
+        window.click((ElementId::from("start-spec"), "button"), cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        for id in [
+            ("harness", HarnessKind::ClaudeCode as usize),
+            ("model", 1_usize),
+        ] {
+            let choice = window.find(id);
+            fits(&choice, window);
+            assert!(choice.visible());
+        }
+        window.click(("model", 1_usize), cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert_eq!(window.find(("model", 1_usize)).selected(), Some(true));
+        window.press("escape", cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| window.click("machine", cx));
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        let other = window.find_all_by_label("basalt");
+        let machine = other
+            .iter()
+            .find(|e| e.visible())
+            .expect("a machine to choose");
+        fits(machine, window);
+        let at = machine.bounds().center();
+        window.drag(at, at, cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert!(
+            window
+                .find("machine")
+                .label()
+                .is_some_and(|l| l == "On basalt")
+        );
         fits(&window.find("show-list"), window);
         window.click("show-list", cx);
     });

@@ -1,7 +1,7 @@
 //! What an agent runs with: a button that says it in a few words, and the panel behind
 //! it to choose a harness, model, effort and permission.
 
-use super::{ForFingers as _, HarnessGlyph, copy_button, status};
+use super::{FINGER, ForFingers as _, HarnessGlyph, copy_button, is_touch, status};
 use crate::{
     fleet::{DaemonId, FleetExt as _},
     theme::ActiveHush as _,
@@ -218,7 +218,10 @@ impl SpecButton {
 }
 
 impl RenderOnce for SpecButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let stacked = !self.fixed
+            && is_touch(cx)
+            && window.viewport_size().width < rems(16.).to_pixels(window.rem_size());
         let (words, blocked) = {
             let fleet = cx.fleet();
             let machine = fleet.machine_of(self.daemon);
@@ -228,6 +231,7 @@ impl RenderOnce for SpecButton {
         let quiet = cx.theme().muted_foreground;
         let kind = self.spec.harness;
         let label = format!("{}: {words}", kind.label());
+        let words = div().min_w_0().truncate().text_color(quiet).child(words);
         let trigger = Button::new((self.id.clone(), "button"))
             .for_fingers(cx)
             .small()
@@ -240,6 +244,7 @@ impl RenderOnce for SpecButton {
                     this.outline()
                 }
             })
+            .when(stacked, |button| button.h_auto().p(px(6.)))
             .accessibility_label(label)
             .tooltip(if self.fixed {
                 "Change the model, effort and permission"
@@ -253,9 +258,22 @@ impl RenderOnce for SpecButton {
                     .text_xs()
                     .when(!self.fixed, |this| {
                         this.child(HarnessGlyph::new(kind).size(px(14.)))
-                            .child(div().flex_none().font_medium().child(kind.label()))
                     })
-                    .child(div().min_w_0().truncate().text_color(quiet).child(words))
+                    .map(|row| {
+                        let name = div().font_medium().child(kind.label());
+                        if stacked {
+                            row.child(
+                                v_flex()
+                                    .min_w_0()
+                                    .whitespace_normal()
+                                    .child(name)
+                                    .child(words),
+                            )
+                        } else {
+                            row.when(!self.fixed, |row| row.child(name.flex_none()))
+                                .child(words)
+                        }
+                    })
                     .when(!self.fixed && blocked.is_some(), |this| {
                         let color = cx.hush().waiting;
                         this.child(
@@ -375,6 +393,7 @@ impl SpecPanel {
 
     fn harness_column(
         &self,
+        stacked: bool,
         spec: &AgentSpec,
         known: &[HarnessStatus],
         cx: &mut Context<Self>,
@@ -383,7 +402,7 @@ impl SpecPanel {
         let list = v_flex()
             .id("harnesses")
             .flex_none()
-            .w(px(232.))
+            .w(if stacked { px(264.) } else { px(232.) })
             .p_2()
             .gap(px(2.))
             .child(heading("Harness", cx))
@@ -438,7 +457,13 @@ impl SpecPanel {
         div()
             .flex()
             .flex_none()
-            .border_r_1()
+            .map(|panel| {
+                if stacked {
+                    panel.h(relative(0.4)).border_b_1()
+                } else {
+                    panel.border_r_1()
+                }
+            })
             .border_color(cx.hush().hairline)
             .child(list)
     }
@@ -473,6 +498,11 @@ impl SpecPanel {
             shown.push((Some(id.clone()), id.clone().into()));
         }
         let (rows, chosen) = (shown.len(), spec.model.clone());
+        let height = if is_touch(cx) && !self.fixed {
+            FINGER.max(cx.theme().font_size * 2.)
+        } else {
+            ROW
+        };
         let list = uniform_list(
             "models",
             rows,
@@ -482,7 +512,7 @@ impl SpecPanel {
                         let (id, label) = shown[ix].clone();
                         let on = id == chosen;
                         row(("model", ix), on, cx)
-                            .h(ROW)
+                            .h(height)
                             .child(div().flex_1().min_w_0().truncate().child(label))
                             .when(on, |this| this.child(check(cx)))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -493,7 +523,7 @@ impl SpecPanel {
                     .collect::<Vec<_>>()
             }),
         )
-        .h(ROW * rows.min(6) as f32);
+        .h(height * rows.min(6) as f32);
         v_flex()
             .child(heading("Model", cx))
             .when(all.len() > MANY_MODELS, |this| {
@@ -603,17 +633,20 @@ impl Render for SpecPanel {
         };
         let known = harnesses(self.daemon, cx);
         let tallest = window.viewport_size().height - px(48.);
+        let stacked = !self.fixed && is_touch(cx) && window.viewport_size().width < px(520.);
         h_flex()
             .items_stretch()
             .max_h(tallest)
+            .when(stacked, |panel| panel.flex_col().h(tallest))
             .text_sm()
             .when(!self.fixed, |this| {
-                this.child(self.harness_column(&spec, &known, cx))
+                this.child(self.harness_column(stacked, &spec, &known, cx))
             })
             .child(
                 v_flex()
                     .id("spec")
                     .w(px(264.))
+                    .when(stacked, |panel| panel.h(relative(0.6)))
                     .p_2()
                     .gap_2()
                     .child(self.model_list(&spec, &known, cx))

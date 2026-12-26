@@ -18,7 +18,9 @@ use devices::Devices;
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, StyledExt as _, h_flex,
+        ActiveTheme as _, StyledExt as _,
+        button::Button,
+        h_flex,
         scroll::ScrollableElement as _,
         tab::{Tab, TabBar},
         v_flex,
@@ -236,6 +238,24 @@ pub fn setting(
                 ),
         )
         .child(div().flex_none().max_w_full().child(control))
+}
+
+fn heading_button(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    label: &'static str,
+    cx: &App,
+) -> Button {
+    let button = Button::new(id).for_fingers(cx).icon(icon);
+    if !is_touch(cx) {
+        return button.label(label);
+    }
+    button
+        .max_w_full()
+        .h_auto()
+        .py_1()
+        .accessibility_label(label)
+        .child(div().min_w_0().whitespace_normal().child(label))
 }
 
 /// The name of a part of the page, with what can be done there at its right.

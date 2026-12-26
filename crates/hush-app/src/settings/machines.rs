@@ -1,6 +1,6 @@
 //! The machines whose hush daemon this app talks to.
 
-use super::heading;
+use super::{heading, heading_button};
 use crate::{
     fleet::{self, Daemon, DaemonId, FleetExt as _, Status, Topic},
     fleet_view::disconnect,
@@ -21,8 +21,6 @@ use gpui_kit::{
 };
 use hush_core::ids::MachineId;
 use hush_protocol::Request;
-
-const ADD: &str = "Add a machine";
 
 pub struct Machines {
     _subscription: Subscription,
@@ -142,18 +140,7 @@ impl Render for Machines {
         let daemons = cx.daemons();
         let list = daemons.read(cx).list().iter().enumerate();
         let rows: Vec<_> = list.map(|(at, daemon)| self.row(at, daemon, cx)).collect();
-        let add = Button::new("add-machine")
-            .for_fingers(cx)
-            .icon(IconName::Plus)
-            .map(|button| match is_touch(cx) {
-                true => button
-                    .max_w_full()
-                    .h_auto()
-                    .py_1()
-                    .accessibility_label(ADD)
-                    .child(div().min_w_0().whitespace_normal().child(ADD)),
-                false => button.label(ADD),
-            })
+        let add = heading_button("add-machine", IconName::Plus, "Add a machine", cx)
             .on_click(|_, window, cx| crate::fleet_view::add_machine(window, cx));
         v_flex()
             .child(heading("Machines with hush", Some(add.into_any_element())))

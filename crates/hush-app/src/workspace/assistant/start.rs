@@ -506,7 +506,11 @@ impl Start {
             .children(rows)
     }
 
-    fn machine_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn machine_button(
+        &self,
+        room: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let daemons = cx.daemons();
         let daemons = daemons.read(cx).list().iter();
         let choices: Vec<_> = daemons
@@ -523,6 +527,7 @@ impl Start {
         }
         let here = self.daemon;
         let name = here.map_or("Choose a machine".into(), |id| machine_name(id, cx));
+        let label = SharedString::from(format!("On {name}"));
         let this = cx.weak_entity();
         Some(
             Button::new("machine")
@@ -530,10 +535,23 @@ impl Start {
                 .for_fingers(cx)
                 .ghost()
                 .flex_none()
-                .label(format!("On {name}"))
+                .map(|button| match is_touch(cx) {
+                    true => button
+                        .max_w(room)
+                        .h_auto()
+                        .py_1()
+                        .px(px(6.))
+                        .accessibility_label(label.clone())
+                        .child(div().min_w_0().whitespace_normal().child(label)),
+                    false => button.label(label),
+                })
                 .dropdown_caret(true)
                 .tooltip("Choose the machine it runs on")
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
+                    let menu = menu.when(is_touch(cx), |menu| {
+                        menu.min_w(px(160.))
+                            .max_w(window.viewport_size().width - px(32.))
+                    });
                     choices.iter().fold(menu, |menu, (id, online, name)| {
                         let (id, this) = (*id, this.clone());
                         let item = menu_item(name.clone(), cx)
@@ -562,21 +580,32 @@ impl Start {
                 let _ = this.update(cx, |this, cx| this.choose_spec(spec, cx));
             },
         );
+        let inset = px(10.);
+        let room = window.viewport_size().width.min(WIDTH)
+            - (margin(cx).to_pixels(window.rem_size()) + inset + px(1.)) * 2.;
+        let stacked = is_touch(cx) && room < rems(22.).to_pixels(window.rem_size());
         let tools = h_flex()
             .id("start-tools")
             .w_full()
             .min_w_0()
-            .px(px(10.))
-            .pb(px(10.))
+            .px(inset)
+            .pb(inset)
             .gap_1()
+            .when(stacked, |tools| tools.flex_wrap().gap(px(6.)).justify_end())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 h_flex()
-                    .flex_1()
                     .min_w_0()
                     .gap_1()
+                    .map(|row| {
+                        if stacked {
+                            row.w_full().flex_col().items_stretch()
+                        } else {
+                            row.flex_1()
+                        }
+                    })
                     .child(spec.anchor(Anchor::BottomLeft))
-                    .children(self.machine_button(cx)),
+                    .children(self.machine_button(room, cx)),
             )
             .children(self.plan_left(cx))
             .child(

@@ -1,6 +1,6 @@
 //! Phones and computers that may connect to a machine.
 
-use super::{heading, pairing::Pairing};
+use super::{heading, heading_button, pairing::Pairing};
 use crate::{
     fleet::{self, DaemonId, FleetExt as _, Topic},
     theme::ActiveHush as _,
@@ -246,10 +246,8 @@ impl Devices {
             ],
             Some(Known::Loading) | None => vec![line("Asking".into()).into_any_element()],
         };
-        let pair = Button::new(SharedString::from(format!("pair-{}", daemon.0)))
-            .for_fingers(cx)
-            .icon(IconName::QrCode)
-            .label("Pair a device")
+        let id = SharedString::from(format!("pair-{}", daemon.0));
+        let pair = heading_button(id, IconName::QrCode, "Pair a device", cx)
             .disabled(pairing.is_some())
             .on_click(cx.listener(move |this, _, _, cx| this.pair(daemon, cx)));
         v_flex()
