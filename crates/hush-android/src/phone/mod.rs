@@ -152,7 +152,9 @@ impl Phone {
             self.focus.focus(window, cx);
             return true;
         }
-        let menu = |context: &KeyContext| context.contains("PopupMenu");
+        let menu = |context: &KeyContext| {
+            context.contains("PopupMenu") || context.contains("PopoverContent")
+        };
         let open = window.context_stack().iter().any(menu);
         if open || window.has_active_dialog(cx) || window.has_active_sheet(cx) {
             return false;
@@ -182,7 +184,8 @@ impl Phone {
                 .test_support()
                 .role(Role::Tab)
                 .aria_label(match (route, waiting) {
-                    (Route::Threads, 1..) => format!("{label}, {waiting} need you"),
+                    (Route::Threads, 1) => format!("{label}, 1 needs you"),
+                    (Route::Threads, 2..) => format!("{label}, {waiting} need you"),
                     _ => label.into(),
                 })
                 .aria_selected(route == now)

@@ -20,6 +20,7 @@ use gpui_kit::{
         h_flex,
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
+        scroll::ScrollableElement as _,
         v_flex,
     },
     prelude::*,
@@ -301,6 +302,9 @@ impl Card {
         // Very large text needs the width for who asks what.
         let timed = cx.theme().font_size < px(24.);
         h_flex()
+            .when(!timed, |header| {
+                header.items_start().line_height(relative(1.15))
+            })
             .gap(px(12.))
             .children(agent.map(|a| AgentAvatar::new(&a).on(surface)))
             .child(
@@ -316,7 +320,12 @@ impl Card {
                                     agent.map_or("An agent".into(), |a| a.persona.name.clone()),
                                 ),
                             )
-                            .child(div().min_w_0().child(asks)),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .when(!timed, |ask| ask.text_xs())
+                                    .child(asks),
+                            ),
                     )
                     .children(
                         place
@@ -333,7 +342,22 @@ impl Card {
     /// `keys` says whether the letters answer now.
     fn buttons(&self, keys: bool, cx: &mut Context<Self>) -> Div {
         let off = self.sending;
-        let row = h_flex().flex_1().min_w_0().flex_wrap().gap_2();
+        let row = h_flex().flex_1().min_w_0().flex_wrap().gap(px(8.));
+        let touch = is_touch(cx);
+        let answer = |id, label, key| {
+            if touch {
+                Button::new(id)
+                    .small()
+                    .h_auto()
+                    .px(px(8.))
+                    .py(px(4.))
+                    .max_w_full()
+                    .accessibility_label(label)
+                    .child(div().min_w_0().whitespace_normal().child(label))
+            } else {
+                keyed(id, label, key, keys)
+            }
+        };
         match &self.body {
             Body::Approval {
                 reason,
@@ -369,7 +393,7 @@ impl Card {
                 ),
             Body::Approval { always, .. } => row
                 .child(
-                    keyed("allow", "Allow", "y", keys)
+                    answer("allow", "Allow", "y")
                         .for_fingers(cx)
                         .primary()
                         .disabled(off)
@@ -377,7 +401,7 @@ impl Card {
                 )
                 .when_some(always.clone(), |this, covers| {
                     this.child(
-                        keyed("always-allow", "Always allow", "a", keys)
+                        answer("always-allow", "Always allow", "a")
                             .for_fingers(cx)
                             .outline()
                             .accessibility_label(format!("Always allow: {covers}"))
@@ -386,14 +410,14 @@ impl Card {
                     )
                 })
                 .child(
-                    keyed("deny", "Deny", "n", keys)
+                    answer("deny", "Deny", "n")
                         .for_fingers(cx)
                         .outline()
                         .disabled(off)
                         .on_click(cx.listener(|this, _, _, cx| this.deny(cx))),
                 )
                 .child(
-                    keyed("deny-with-reason", "Deny and say why", "r", keys)
+                    answer("deny-with-reason", "Deny and say why", "r")
                         .for_fingers(cx)
                         .ghost()
                         .disabled(off)
@@ -641,9 +665,14 @@ impl Render for Card {
         // What an answer covers, and the answers, stay in sight. With large text on a small
         // phone they would leave no room for what is asked, so there all of it scrolls.
         let whole = is_touch(cx) && self.room < window.rem_size() * 24.;
+        let tight = whole && self.room < window.rem_size() * 6.;
         let (head, details, foot) = match whole {
             true => {
-                let all = v_flex().gap_3().child(header).child(body).children(foot);
+                let all = v_flex()
+                    .gap(px(12.))
+                    .child(header)
+                    .child(body)
+                    .children(foot);
                 (None, all.into_any_element(), Vec::new())
             }
             false => (Some(header), body, foot.collect()),
@@ -665,11 +694,9 @@ impl Render for Card {
             })
             .w_full()
             .max_h(self.room)
-            .p_3()
-            .map(|this| match height < SMALL {
-                true => this.gap_2(),
-                false => this.gap_3(),
-            })
+            .px(px(12.))
+            .py(px(if tight { 8. } else { 12. }))
+            .gap(px(if height < SMALL { 8. } else { 12. }))
             .rounded(px(20.))
             .border_1()
             .border_color(if focused { ring } else { edge })
@@ -677,18 +704,21 @@ impl Render for Card {
             .children(head)
             .child(
                 div()
-                    .id("details")
+                    .id("request-details")
+                    .test_support()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.details)
                     .child(details),
             )
+            .when(tight, |this| this.vertical_scrollbar(&self.details))
             .child(look.absolute().size_0())
-            .when(self.more, |this| {
+            .when(self.more && !tight, |this| {
                 this.child(
                     div()
                         .id("more-details")
                         .test_support()
+                        .when(whole, |hint| hint.line_height(relative(1.2)))
                         .flex_none()
                         .text_xs()
                         .text_color(cx.hush().waiting)

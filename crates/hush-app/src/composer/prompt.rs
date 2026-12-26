@@ -26,6 +26,8 @@ use std::{
     sync::Arc,
 };
 
+pub(super) const TEXT: Rems = rems(15.5 / 14.);
+
 pub enum PromptEvent {
     /// Enter was pressed.
     Submit,
@@ -40,6 +42,8 @@ pub struct Prompt {
     images: Vec<Picture>,
     problem: Option<SharedString>,
     placeholder: SharedString,
+    label: SharedString,
+    lines: (usize, usize),
     /// Pictures being read. A message without them would be sent by mistake.
     reading: Vec<Task<()>>,
     unread: usize,
@@ -89,6 +93,8 @@ impl Prompt {
             images: draft.images,
             problem: draft.problem,
             placeholder: SharedString::default(),
+            label: SharedString::default(),
+            lines: (rows, 8),
             reading: Vec::new(),
             unread: 0,
             _subscriptions,
@@ -202,10 +208,32 @@ impl Prompt {
         cx: &mut Context<Self>,
     ) {
         let text = text.into();
+        self.set_labeled_placeholder(text.clone(), text, window, cx);
+    }
+
+    pub(super) fn set_labeled_placeholder(
+        &mut self,
+        text: SharedString,
+        label: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.label != label {
+            self.label = label;
+            cx.notify();
+        }
         if self.placeholder != text {
             self.placeholder = text.clone();
             self.input
                 .update(cx, |input, cx| input.set_placeholder(text, window, cx));
+        }
+    }
+
+    pub(super) fn fit(&mut self, least: usize, most: usize, cx: &mut Context<Self>) {
+        if self.lines != (least, most) {
+            self.lines = (least, most);
+            self.input
+                .update(cx, |input, cx| input.set_auto_grow(least, most, cx));
         }
     }
 
@@ -420,8 +448,8 @@ impl Render for Prompt {
             .child(
                 Textarea::new(&self.input)
                     .appearance(false)
-                    .text_size(rems(15.5 / 14.))
-                    .aria_label(self.placeholder.clone())
+                    .text_size(TEXT)
+                    .aria_label(self.label.clone())
                     .on_paste(move |item, _, cx| {
                         this.update(cx, |this, cx| this.paste(item, cx))
                             .unwrap_or(false)

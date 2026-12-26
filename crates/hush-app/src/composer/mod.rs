@@ -154,6 +154,8 @@ pub struct Composer {
     room: Pixels,
     /// How large the field is.
     field: Size<Pixels>,
+    available: Pixels,
+    rows: usize,
     /// Queued messages on their way back.
     leaving: Vec<MessageId>,
     _subscriptions: Vec<Subscription>,
@@ -278,6 +280,8 @@ impl Composer {
             glass: false,
             room: px(0.),
             field: Size::default(),
+            available: px(0.),
+            rows,
             leaving: Vec::new(),
             _subscriptions,
         }
@@ -486,7 +490,13 @@ impl Composer {
 
     /// Who gets the message. A menu when there is a choice. Without its name if that would
     /// be cut to a letter: the field says it too.
-    fn who(&self, target: &Target, named: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn who(
+        &self,
+        target: &Target,
+        named: bool,
+        widest: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         struct Choice {
             id: AgentId,
             seed: u64,
@@ -526,13 +536,12 @@ impl Composer {
                         .child(target.spec.harness.label()),
                 )
             });
-        let widest = px(if is_touch(cx) { 140. } else { 240. });
         if !many || self.head.is_some() {
             return label
                 .min_w(LEAST)
                 .max_w(widest)
-                .pl_1()
-                .pr_2()
+                .pl(px(4.))
+                .pr(px(8.))
                 .into_any_element();
         }
         let caret = Icon::new(IconName::ChevronDown).size(px(12.));
@@ -545,6 +554,7 @@ impl Composer {
             .flex_shrink(1.)
             .min_w(LEAST)
             .h(px(36.))
+            .px(px(8.))
             .max_w(widest)
             .rounded(px(18.))
             .accessibility_label(format!("To {}. Choose who gets the message", target.name))
@@ -599,15 +609,34 @@ impl Composer {
         let (name, model) = (px(56.) + letters * 3., px(32.) + letters * 3.5);
         let room = self.field.width - (EDGE + px(1.)) * 2. - BETWEEN - buttons;
         let spare = room - name - model;
-        let named = self.head.is_some() || spare >= px(0.);
+        let stacked = self.is_narrow(window, cx);
+        let named = self.head.is_some() || stacked || spare >= px(0.);
+        let widest = match is_touch(cx) {
+            true if stacked => room,
+            true => px(140.),
+            false => px(240.),
+        };
         let plan = match self.head {
             None => plan(target, spare - BETWEEN, window, cx),
             Some(_) => None,
         };
+        let who = self.who(target, named, widest, cx);
+        let model = SpecButton::new(
+            "spec",
+            target.spec.clone(),
+            target.daemon,
+            move |spec, _, cx| {
+                let _ = this.update(cx, |this, cx| this.set_spec(id, spec, cx));
+            },
+        )
+        .fixed()
+        .permission_locked(locked)
+        .anchor(Anchor::BottomLeft);
         h_flex()
             .id("toolbar")
             .w_full()
             .min_w_0()
+            .when(stacked, |bar| bar.flex_wrap())
             .px(EDGE)
             .pb(EDGE)
             .gap(BETWEEN)
@@ -615,22 +644,14 @@ impl Composer {
             .when(is_touch(cx), |bar| {
                 bar.on_click(|_, _, cx| cx.stop_propagation())
             })
-            .child(div().min_w(LEAST).child(self.who(target, named, cx)))
-            .child(
-                h_flex().flex_1().min_w(READABLE).child(
-                    SpecButton::new(
-                        "spec",
-                        target.spec.clone(),
-                        target.daemon,
-                        move |spec, _, cx| {
-                            let _ = this.update(cx, |this, cx| this.set_spec(id, spec, cx));
-                        },
-                    )
-                    .fixed()
-                    .permission_locked(locked)
-                    .anchor(Anchor::BottomLeft),
-                ),
-            )
+            .map(|bar| match stacked {
+                true => bar
+                    .child(h_flex().w_full().child(model))
+                    .child(div().flex_1().min_w(LEAST).child(who)),
+                false => bar
+                    .child(div().min_w(LEAST).child(who))
+                    .child(h_flex().flex_1().min_w(READABLE).child(model)),
+            })
             .children(plan)
             .when(can_stop, |this| {
                 this.child(
@@ -667,6 +688,7 @@ impl Composer {
     fn queue(
         &self,
         queued: &[Waiting],
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         if queued.is_empty() {
@@ -676,6 +698,8 @@ impl Composer {
         let (line, muted) = (cx.hush().hairline, cx.theme().muted);
         let radius = cx.theme().radius;
         let to_field = self.is_free(cx);
+        let letters = window.rem_size();
+        let narrow = is_touch(cx) && self.field.width < letters * 10.;
         let rows = queued.iter().enumerate().map(|(at, waiting)| {
             let whole = waiting.text.clone();
             let words = whole.replace('\n', " ");
@@ -710,23 +734,24 @@ impl Composer {
                 .border_color(line)
                 .bg(muted.opacity(0.5))
                 .text_xs()
-                .child(div().flex_none().text_color(quiet).child("Queued"))
-                .child(
-                    div()
-                        .id("words")
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(words)
-                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
-                )
+                .map(|row| {
+                    let label = div().flex_none().text_color(quiet).child("Queued");
+                    let words =
+                        div().id("words").min_w_0().truncate().child(words).tooltip(
+                            move |window, cx| Tooltip::new(whole.clone()).build(window, cx),
+                        );
+                    match narrow {
+                        true => row.child(v_flex().flex_1().min_w_0().child(label).child(words)),
+                        false => row.child(label).child(words.flex_1()),
+                    }
+                })
                 .child(remove)
         });
         Some(
             v_flex()
                 .id("queued")
                 .test_support()
-                .max_h(px(120.))
+                .max_h(px(120.).max(letters * 3.5))
                 .overflow_y_scroll()
                 .px_2()
                 .pt_2()
@@ -738,27 +763,58 @@ impl Composer {
     fn writing(
         &self,
         target: &Target,
+        short: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let hint = match target {
-            Target { online: false, .. } => format!("{} is out of reach", target.name),
+        let name = &target.name;
+        let hints: [SharedString; 3] = match target {
+            Target { online: false, .. } => [
+                format!("{name} is out of reach").into(),
+                "Out of reach".into(),
+                "Offline".into(),
+            ],
             Target {
                 active: true, can, ..
-            } if !can.steer => {
-                format!("Queue a message for {}", target.name)
-            }
-            _ => format!("Message {}", target.name),
+            } if !can.steer => [
+                format!("Queue a message for {name}").into(),
+                format!("Queue for {name}").into(),
+                "Queue".into(),
+            ],
+            _ => [
+                format!("Message {name}").into(),
+                "Message".into(),
+                "Message".into(),
+            ],
         };
-        self.prompt
-            .update(cx, |prompt, cx| prompt.set_placeholder(hint, window, cx));
+        let letters = window.rem_size();
+        let room = self.field.width - letters * 1.5 - px(4.);
+        let size = prompt::TEXT.to_pixels(letters);
+        let any = !is_touch(cx) || self.field.width == px(0.);
+        let hint = hints
+            .iter()
+            .find(|hint| any || width_of(hint, size, window) <= room)
+            .unwrap_or(&hints[2]);
+        let (least, most) = match (is_touch(cx) && self.available > px(0.), short) {
+            (false, _) => (self.rows, 8),
+            (true, true) if self.available < letters * 10. => (1, 1),
+            (true, true) => (1, 2),
+            (true, false) => {
+                let lines = (self.available * 0.4 / (letters * 1.25)) as usize;
+                (self.rows, lines.clamp(self.rows, 8))
+            }
+        };
+        self.prompt.update(cx, |prompt, cx| {
+            prompt.fit(least, most, cx);
+            prompt.set_labeled_placeholder(hint.clone(), hints[0].clone(), window, cx);
+        });
         let edge = match self.prompt.read(cx).has_focus(window, cx) {
             true => cx.theme().primary.opacity(0.55),
             false => transparent_black(),
         };
         let queue = match self.head {
-            None => self.queue(&target.queued, cx),
-            Some(_) => None,
+            None if !short => self.queue(&target.queued, window, cx),
+            _ => None,
         };
         let field = v_flex()
             .id("composer")
@@ -799,6 +855,21 @@ impl Composer {
         if self.room != height {
             self.room = height;
             cx.emit(RoomChanged);
+        }
+    }
+
+    fn is_narrow(&self, window: &Window, cx: &App) -> bool {
+        let letters = window.rem_size();
+        is_touch(cx)
+            && self.field.width > px(0.)
+            && self.field.width < px(192.) + letters * 4.2
+            && (self.head.is_some() || self.available > letters * 6.)
+    }
+
+    fn area_measured(&mut self, height: Pixels, cx: &mut Context<Self>) {
+        if self.available != height {
+            self.available = height;
+            cx.notify();
         }
     }
 
@@ -858,6 +929,14 @@ fn change<T: PartialEq>(old: &Option<T>, new: Option<T>) -> Setting<T> {
     new.map_or(Setting::Default, Setting::Set)
 }
 
+fn width_of(text: &SharedString, size: Pixels, window: &Window) -> Pixels {
+    let run = window.text_style().to_run(text.len());
+    window
+        .text_system()
+        .shape_line(text.clone(), size, &[run], None)
+        .width()
+}
+
 /// What is left of the plan behind the agent's harness: its tightest window.
 fn plan(
     target: &Target,
@@ -879,12 +958,8 @@ fn plan(
     let left = |w: &LimitWindow| w.left_percent(now);
     let tightest = limits.windows.iter().map(left).min_by(f32::total_cmp)?;
     let short: SharedString = format!("{} left", fmt::percent(tightest)).into();
-    let run = window.text_style().to_run(short.len());
     let size = rems(0.75).to_pixels(window.rem_size());
-    let line = window
-        .text_system()
-        .shape_line(short.clone(), size, &[run], None);
-    if line.width() + PLAN_EDGE * 2. > room {
+    if width_of(&short, size, window) + PLAN_EDGE * 2. > room {
         return None;
     }
     let color = match tightest {
@@ -925,9 +1000,15 @@ impl Render for Composer {
         let Some(target) = self.target(cx) else {
             return div().into_any_element();
         };
+        let height = window.viewport_size().height;
+        let waits = |requests: &Entity<Requests>| !requests.read(cx).is_empty();
+        let short = is_touch(cx)
+            && self.available > px(0.)
+            && self.available < window.rem_size() * 16.
+            && self.requests.as_ref().is_some_and(waits);
         let below = match &target.inside {
             None => {
-                let field = self.writing(&target, window, cx);
+                let field = self.writing(&target, short, window, cx);
                 self.on_surface(field, cx)
             }
             Some((host, name)) => {
@@ -958,21 +1039,6 @@ impl Render for Composer {
                 self.on_surface(field, cx)
             }
         };
-        let Some(requests) = &self.requests else {
-            return below;
-        };
-        let requests = (!requests.read(cx).is_empty()).then(|| requests.clone());
-        let height = window.viewport_size().height;
-        let tallest = (height - ABOVE).max(px(160.));
-        if let Some(requests) = &requests {
-            let room = tallest - self.field.height - APART;
-            requests.update(cx, |requests, cx| requests.fit(room, cx));
-        }
-        let (side, bottom) = match is_touch(cx) {
-            true => (px(10.), px(10.)),
-            false if height < SMALL => (px(24.), px(12.)),
-            false => (px(24.), px(22.)),
-        };
         let this = cx.weak_entity();
         let field = canvas(
             move |bounds, _, cx| {
@@ -980,6 +1046,31 @@ impl Render for Composer {
             },
             |_, (), _, _| {},
         );
+        let Some(requests) = &self.requests else {
+            return match is_touch(cx) {
+                true => div()
+                    .relative()
+                    .w_full()
+                    .child(below)
+                    .child(field.absolute().size_full())
+                    .into_any_element(),
+                false => below,
+            };
+        };
+        let requests = (!requests.read(cx).is_empty()).then(|| requests.clone());
+        let (side, bottom) = match is_touch(cx) {
+            true => (px(10.), px(10.)),
+            false if height < SMALL => (px(24.), px(12.)),
+            false => (px(24.), px(22.)),
+        };
+        let tallest = match is_touch(cx) && self.available > px(0.) {
+            true => (self.available - bottom).max(px(0.)),
+            false => (height - ABOVE).max(px(160.)),
+        };
+        if let Some(requests) = &requests {
+            let room = (tallest - self.field.height - APART).max(px(0.));
+            requests.update(cx, |requests, cx| requests.fit(room, cx));
+        }
         let below = div().relative().flex_none().w_full().child(below);
         let below = below.child(field.absolute().size_full());
         let this = cx.weak_entity();
@@ -999,7 +1090,7 @@ impl Render for Composer {
             .child(measure.absolute().size_full())
             .children(requests)
             .child(below);
-        h_flex()
+        let dock = h_flex()
             .absolute()
             .left_0()
             .right_0()
@@ -1008,7 +1099,22 @@ impl Render for Composer {
             .px(side)
             .pb(bottom)
             .child(fade(side, cx))
-            .child(column)
+            .child(column);
+        if !is_touch(cx) {
+            return dock.into_any_element();
+        }
+        let this = cx.weak_entity();
+        let area = canvas(
+            move |bounds, _, cx| {
+                let _ = this.update(cx, |this, cx| this.area_measured(bounds.size.height, cx));
+            },
+            |_, (), _, _| {},
+        );
+        div()
+            .absolute()
+            .inset_0()
+            .child(area.absolute().size_full())
+            .child(dock)
             .into_any_element()
     }
 }

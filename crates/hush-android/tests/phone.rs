@@ -255,23 +255,67 @@ async fn everything_that_can_be_pressed_is_large_enough_and_on_screen(cx: &mut T
 fn can_answer(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
     let answers = ["allow", "always-allow", "deny", "deny-with-reason"];
     let mut seen = [false; 4];
-    for _ in 0..30 {
+    for _ in 0..50 {
         cx.update_window(window, |_, window, cx| {
             let below = window.find("composer").bounds().top();
             let card = window.find("request").bounds();
+            let details = window.find("request-details").bounds();
+            assert!(card.bottom() <= below);
+            assert!(card.top() >= window.find("about").bounds().bottom());
+            let mut step = px(90.);
             for (id, seen) in answers.iter().zip(&mut seen) {
-                let answer = window.find(*id).bounds();
-                *seen |= answer.top() >= card.top()
-                    && answer.bottom() <= card.bottom().min(below)
-                    && answer.right() <= card.right();
+                let button = window.find(*id);
+                let answer = button.bounds();
+                let viewport = if button.path().contains(&"request-details".into()) {
+                    details
+                } else {
+                    card
+                };
+                *seen |= button.visible()
+                    && answer.top() >= viewport.top()
+                    && answer.bottom() <= viewport.bottom()
+                    && answer.left() >= viewport.left()
+                    && answer.right() <= viewport.right()
+                    && answer.size.height >= FINGER;
+                if !*seen && answer.top() > viewport.top() {
+                    step = step.min(answer.top() - viewport.top());
+                }
             }
-            let down = ScrollDelta::Pixels(point(px(0.), px(-90.)));
+            let down = ScrollDelta::Pixels(point(px(0.), -step));
             window.scroll("request", down, cx);
         })
         .unwrap();
+        if seen.iter().all(|seen| *seen) {
+            return true;
+        }
         draw(window, cx);
     }
-    seen.iter().all(|seen| *seen)
+    false
+}
+
+#[gpui_kit::test]
+async fn a_short_hint_still_names_the_recipient_to_a_screen_reader(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    cx.simulate_window_resize(window, size(px(320.), px(640.)));
+    cx.update(|cx| {
+        cx.global_mut::<Touch>().text_scale = 2.;
+        theme::set_text_size(TextSize::Largest, cx);
+    });
+    go("thread", window, cx);
+    draw(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        let Route::Thread(thread) = nav::current(cx) else {
+            panic!("not a thread")
+        };
+        let fleet = cx.fleet();
+        let agent = fleet.agent(fleet.thread(thread).unwrap().lead).unwrap();
+        let input = window.find_all_by_role(Role::MultilineTextInput).remove(0);
+        let label = input.label().unwrap();
+        assert!(label.contains(&agent.persona.name));
+        assert!(input.placeholder().unwrap().len() < label.len());
+    })
+    .unwrap();
+    assert!(can_answer(window, cx));
 }
 
 /// The tabs, and the composer's row, on narrow and wide phones, with text as large as Android and hush
@@ -325,21 +369,25 @@ async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppCont
                 if page == "busy" && (named("Interrupt").is_none() || named("To ").is_none()) {
                     wrong.push(format!("{at}: no way to stop or to choose who hears it"));
                 }
-                let mut ends = field.left();
                 let plan = cx
                     .update_window(window, |_, window, _| window.find_all("plan-limits"))
                     .unwrap();
                 if !plan.is_empty() {
                     plans.push((page, width as u32, text, scale));
                 }
-                let mut all: Vec<_> = row.iter().chain(&plan).map(|e| e.bounds()).collect();
-                all.sort_by(|a, b| a.left().partial_cmp(&b.left()).unwrap());
-                for area in all {
+                let all: Vec<_> = row.iter().chain(&plan).map(|e| e.bounds()).collect();
+                for (i, area) in all.iter().enumerate() {
                     let small = area.size.width < FINGER || area.size.height < FINGER;
-                    if small || area.left() < ends || area.right() > field.right() - px(10.) {
+                    let overlaps = all[..i].iter().any(|other| area.intersects(other));
+                    if small
+                        || overlaps
+                        || area.left() < field.left()
+                        || area.right() > field.right() - px(10.)
+                        || area.top() < field.top()
+                        || area.bottom() > field.bottom()
+                    {
                         wrong.push(format!("{at}: {area:?} in {field:?}"));
                     }
-                    ends = area.right();
                 }
             }
         }
@@ -371,6 +419,19 @@ async fn back_leads_out_one_step_at_a_time(cx: &mut TestAppContext) {
     assert!(before > 0);
     go("busy", window, cx);
     let thread = now(cx);
+    let popup = |cx: &mut TestAppContext| {
+        cx.update(|cx| gpui_kit::base::GlobalState::is_in_deferred_context(cx))
+    };
+    for control in ["target", "spec"] {
+        press_where(control, window, cx, |e| {
+            e.role() == Some(Role::Button) && e.path().contains(&control.into())
+        });
+        assert!(popup(cx), "{control} did not open");
+        back(window, cx);
+        assert_eq!(now(cx), thread);
+        assert!(!popup(cx), "{control} stayed open");
+        assert_eq!(running(cx), before);
+    }
     click("details", window, cx);
     assert!(sees("delete", window, cx));
     back(window, cx);
