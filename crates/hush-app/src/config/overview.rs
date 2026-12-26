@@ -1,7 +1,7 @@
 //! What differs, at a glance and in full: the matrix, then every machine's changes.
 
 use super::{
-    change::{self, choice, verb},
+    change_display::{self as display, choice, verb},
     daemon_name,
     matrix::{Cell, Installed, Matrix, Row, SUBJECTS},
     model::{Config, Count, Notice},
@@ -33,7 +33,7 @@ use hush_core::{
     ids::MachineId,
     sync::{ChangeId, Run, Step, StepState, Subject},
 };
-use hush_protocol::sync::Change;
+use hush_protocol::sync::{Change, Selection};
 use std::collections::BTreeSet;
 
 actions!(config_overview, [Up, Down, Left, Right, Open, Pick]);
@@ -257,9 +257,9 @@ impl Overview {
         machine: usize,
         change: usize,
         cx: &'a App,
-    ) -> Option<(MachineId, &'a Change)> {
-        let part = self.review(cx)?.machines().nth(machine)?;
-        Some((part.machine, part.changes.get(change)?))
+    ) -> Option<(Selection<'a>, &'a Change)> {
+        let selection = self.review(cx)?.selection(machine)?;
+        Some((selection, selection.plan.changes.get(change)?))
     }
 
     // The keyboard.
@@ -273,8 +273,8 @@ impl Overview {
             Line::Change {
                 machine, change, ..
             } => {
-                let (machine, change) = self.change(*machine, *change, cx)?;
-                Some(Spot::Change(machine, change.id.clone()))
+                let (selection, change) = self.change(*machine, *change, cx)?;
+                Some(Spot::Change(selection.plan.machine, change.id.clone()))
             }
             _ => None,
         }
@@ -349,9 +349,10 @@ impl Overview {
         let Some(first) = changes.first() else {
             return;
         };
-        let Some((id, change)) = self.change(machine, *first, cx) else {
+        let Some((selection, change)) = self.change(machine, *first, cx) else {
             return;
         };
+        let id = selection.plan.machine;
         let key = (id, change.id.clone());
         self.spot = Some(Spot::Change(id, key.1.clone()));
         self.open.insert(key);
@@ -647,7 +648,7 @@ impl Overview {
         reason: &str,
         cx: &App,
     ) -> AnyElement {
-        let (runs, machine) = (change::runs(step.action), name_of(step.machine, cx));
+        let (runs, machine) = (display::runs(step.action), name_of(step.machine, cx));
         let next = match runs {
             true => format!("Run it yourself on {machine} to see more, then check again."),
             false => format!("Look at {} on {machine}, then check again.", step.target),
@@ -766,7 +767,7 @@ impl Overview {
                     .gap_2()
                     .cursor_pointer()
                     .hover(|this| this.text_color(cx.theme().primary))
-                    .child(change::icon(row.subject, row.harness, cx))
+                    .child(display::icon(row.subject, row.harness, cx))
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .tooltip(move |window, cx| {
                         let text = format!("Find {name} in the manifest");
@@ -808,7 +809,7 @@ impl Overview {
                 )
                 .children(version),
             Cell::Differs(changes) => {
-                let badges = self.badges(id, machine, changes, cx);
+                let badges = self.badges(machine, changes, cx);
                 let changes = changes.clone();
                 return column
                     .child(
@@ -833,29 +834,23 @@ impl Overview {
     }
 
     /// One badge if all of them say the same.
-    fn badges(
-        &self,
-        id: MachineId,
-        machine: usize,
-        changes: &[usize],
-        cx: &App,
-    ) -> Option<AnyElement> {
-        let review = self.review(cx)?;
+    fn badges(&self, machine: usize, changes: &[usize], cx: &App) -> Option<AnyElement> {
+        let selection = self.review(cx)?.selection(machine)?;
         let changes: Vec<&Change> = changes
             .iter()
-            .filter_map(|at| Some(self.change(machine, *at, cx)?.1))
+            .filter_map(|at| selection.plan.changes.get(*at))
             .collect();
         let first = *changes.first()?;
-        let open = changes.iter().find(|c| !review.includes(id, c));
+        let open = changes.iter().find(|c| !selection.includes(c));
         if let Some(open) = open {
-            return Some(change::badge(open, false, cx).into_any_element());
+            return Some(display::badge(open, false, cx).into_any_element());
         }
         if changes.iter().any(|c| c.action != first.action) {
             let count = fmt::plural(changes.len(), "change");
-            return Some(change::pill(count, cx.hush().done).into_any_element());
+            return Some(display::pill(count, cx.hush().done).into_any_element());
         }
-        let color = change::color(first.action, cx);
-        Some(match change::versions(first) {
+        let color = display::color(first.action, cx);
+        Some(match display::versions(first) {
             (Some(before), Some(after)) => h_flex()
                 .gap_1()
                 .child(
@@ -868,9 +863,9 @@ impl Overview {
                         .size(px(10.))
                         .text_color(cx.hush().faint),
                 )
-                .child(change::pill(after.to_owned(), color))
+                .child(display::pill(after.to_owned(), color))
                 .into_any_element(),
-            _ => change::badge(first, true, cx).into_any_element(),
+            _ => display::badge(first, true, cx).into_any_element(),
         })
     }
 
@@ -914,15 +909,11 @@ impl Overview {
     }
 
     fn machine(&self, at: usize, cx: &App) -> AnyElement {
-        let Some(review) = self.review(cx) else {
+        let Some(selection) = self.review(cx).and_then(|r| r.selection(at)) else {
             return div().into_any_element();
         };
-        let Some(part) = review.machines().nth(at) else {
-            return div().into_any_element();
-        };
-        let mine = part.changes.iter();
-        let included = mine.filter(|c| review.includes(part.machine, c)).count();
-        let waiting = part.changes.len() - included;
+        let part = selection.plan;
+        let (included, waiting) = selection.counts();
         let mut words = Vec::new();
         if included > 0 {
             words.push(fmt::plural(included, "change"));
@@ -973,18 +964,18 @@ impl Overview {
         here: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some((id, change)) = self.change(machine, at, cx) else {
+        let Some((selection, change)) = self.change(machine, at, cx) else {
             return div().into_any_element();
         };
-        let picked = self.review(cx).is_some_and(|r| r.is_picked(id, &change.id));
-        let included = change.conflict.is_none() || picked;
+        let id = selection.plan.machine;
+        let included = selection.includes(change);
         let busy = self.config.read(cx).applying.is_some();
         let key = change.id.clone();
         let name = |what: &str| SharedString::from(format!("{what}-{machine}-{}", change.id));
         let harness = change
             .harness
             .filter(|_| change.subject != Subject::Harness);
-        let (before, after) = change::versions(change);
+        let (before, after) = display::versions(change);
         let versions = after.map(|after| match before {
             Some(before) => format!("{before} to {after}"),
             None => after.to_owned(),
@@ -1021,9 +1012,9 @@ impl Overview {
                 h_flex()
                     .flex_none()
                     .w(px(58.))
-                    .child(change::badge(change, included, cx)),
+                    .child(display::badge(change, included, cx)),
             )
-            .child(change::icon(change.subject, change.harness, cx))
+            .child(display::icon(change.subject, change.harness, cx))
             .child(
                 div()
                     .flex_none()
@@ -1064,7 +1055,7 @@ impl Overview {
                 .child(
                     Checkbox::new(name("pick"))
                         .label(take)
-                        .checked(picked)
+                        .checked(included)
                         .disabled(busy)
                         .tab_stop(false) // space picks where the keyboard is
                         .on_change(cx.listener(move |this, on: &bool, _, cx| {
@@ -1099,7 +1090,7 @@ impl Overview {
                     .pr(px(6.))
                     .pt_1()
                     .pb_2()
-                    .child(change::detail(name("detail"), change))
+                    .child(display::detail(name("detail"), change))
             }))
             .into_any_element()
     }

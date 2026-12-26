@@ -6,14 +6,15 @@ use hush_core::{
     fleet::{Machine, MachineLink},
     harness::HarnessKind,
     ids::MachineId,
-    sync::{Run, Step, StepState},
+    sync::{Run, StepState},
     time::Timestamp,
 };
 use hush_net::client::View;
 use hush_protocol::{
     Device, ErrorCode, Failure, Request, Response,
     sync::{
-        Action, Change, ChangeId, Configuration, Conflict, MachinePlan, Plan, Settled, Subject,
+        Action, Change, ChangeId, Configuration, Conflict, MachinePlan, Picks, Plan, Settled,
+        Subject,
     },
 };
 use std::{
@@ -191,37 +192,26 @@ impl Desk {
                     return Err(Failure::new(ErrorCode::Outdated, why));
                 }
                 self.plans += 1;
+                let picks = Picks::from(picked);
                 let mut steps = Vec::new();
-                for part in known.machines {
+                for part in &known.machines {
+                    let selection = picks.on(part);
                     let machine = part.machine;
-                    let is_picked = |change: &Change| {
-                        picked
-                            .iter()
-                            .any(|p| (p.machine, &p.change) == (machine, &change.id))
-                    };
-                    for change in part.changes {
-                        let state = if change.conflict.is_some() && !is_picked(&change) {
-                            let reason = "You left this as it is.".into();
-                            StepState::Skipped { reason }
-                        } else if change.id == "tool/ripgrep" {
-                            let target = &change.target;
-                            let reason = format!("`{target}` failed: sudo: a password is required");
-                            StepState::Failed { reason }
-                        } else {
-                            self.applied.insert((machine, change.id.clone()));
-                            events.extend(updated(&view.state.machines[&machine], &change));
-                            StepState::Done
-                        };
-                        steps.push(Step {
-                            machine,
-                            change: change.id,
-                            harness: change.harness,
-                            subject: change.subject,
-                            action: change.action,
-                            name: change.name,
-                            target: change.target,
-                            state,
-                        });
+                    for change in &part.changes {
+                        let mut step = selection.step(change);
+                        if step.state == StepState::Waiting {
+                            step.state = if change.id == "tool/ripgrep" {
+                                let target = &change.target;
+                                let reason =
+                                    format!("`{target}` failed: sudo: a password is required");
+                                StepState::Failed { reason }
+                            } else {
+                                self.applied.insert((machine, change.id.clone()));
+                                events.extend(updated(&view.state.machines[&machine], change));
+                                StepState::Done
+                            };
+                        }
+                        steps.push(step);
                     }
                 }
                 let now = Timestamp::now();

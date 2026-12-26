@@ -21,7 +21,10 @@ use hush_core::{
 };
 use hush_protocol::{ErrorCode, Failure, Request, Response, sync::MachinePlan};
 use hush_sync::{Manifest, ManifestError};
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 /// Looking at machines over ssh, and asking installers for their newest version.
 const LOOK: Duration = Duration::from_secs(2 * 60);
@@ -98,7 +101,7 @@ pub struct Config {
     pub import_notes: Vec<String>,
 
     pub review: Option<Review>,
-    pub looked_at: Option<Timestamp>,
+    pub looked_at: Option<Instant>,
     pub looking: bool,
     pub look_failed: Option<String>,
 
@@ -488,14 +491,14 @@ impl Config {
             }
             let _ = this.update(cx, |this, cx| {
                 failed.extend(left_out);
-                this.looked(plans, failed);
+                this.looked(plans, failed, cx.background_executor().now());
                 cx.notify();
             });
         });
         cx.notify();
     }
 
-    fn looked(&mut self, plans: Vec<Share>, left_out: Vec<MachinePlan>) {
+    fn looked(&mut self, plans: Vec<Share>, left_out: Vec<MachinePlan>, at: Instant) {
         self.looking = false;
         self.look_failed = None;
         if plans.is_empty() {
@@ -514,7 +517,7 @@ impl Config {
                 *notice = Notice::Refused { by, changes, why };
             }
         }
-        self.looked_at = Some(Timestamp::now());
+        self.looked_at = Some(at);
         let review = self.review.get_or_insert_default();
         review.renew(plans, left_out);
     }

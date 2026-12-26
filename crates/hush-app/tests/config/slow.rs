@@ -492,8 +492,13 @@ async fn two(
     let (views, plans) = cx.update(|cx| {
         hush_app::init(Default::default(), cx);
         demo::install(cx);
-        let views = demo::views();
+        let mut views = demo::views();
         let machine = views[1].daemon.as_ref().unwrap().machine;
+        let mut alias = views[1].state.machines[&machine].clone();
+        alias.link = MachineLink::Daemon {
+            address: "ws://basalt:7717".into(),
+        };
+        views[0].state.machines.insert(machine, alias);
         let request = Request::PlanSync {
             machines: vec![machine],
             configuration: Some(copy(TOML)),

@@ -7,14 +7,14 @@ use hush_core::{
     event::{Event, Sequenced},
     ids::{AgentId, MachineId},
     state::State,
-    sync::{Run, Step, StepState},
+    sync::{Run, StepState},
     time::Timestamp,
 };
 use hush_net::{
     Endpoint,
     server::{Answer, Caller, Config, ConnId, Daemon, Limits, Server},
 };
-use hush_protocol::sync::{Configuration, Pick, Plan};
+use hush_protocol::sync::{Configuration, Pick, Picks, Plan};
 use hush_protocol::{DaemonRun, ErrorCode, Failure, Push, Request, Response, Sync as Synced};
 use std::{
     path::PathBuf,
@@ -278,28 +278,12 @@ pub fn copy(toml: &str) -> Configuration {
 
 /// A run of this plan that has just begun.
 pub fn begun(plan: &Plan, picked: &[Pick]) -> Run {
+    let picks = Picks::from(picked.to_vec());
     let steps = plan.machines.iter().flat_map(|part| {
-        part.changes.iter().map(|change| {
-            let pick = Pick {
-                machine: part.machine,
-                change: change.id.clone(),
-            };
-            Step {
-                machine: part.machine,
-                change: change.id.clone(),
-                harness: change.harness,
-                subject: change.subject,
-                action: change.action,
-                name: change.name.clone(),
-                target: change.target.clone(),
-                state: match change.conflict.is_none() || picked.contains(&pick) {
-                    true => StepState::Waiting,
-                    false => StepState::Skipped {
-                        reason: "You left this as it is.".into(),
-                    },
-                },
-            }
-        })
+        let selection = picks.on(part);
+        part.changes
+            .iter()
+            .map(move |change| selection.step(change))
     });
     Run {
         plan: plan.id.clone(),

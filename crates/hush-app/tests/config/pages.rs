@@ -23,8 +23,8 @@ use hush_protocol::{Request, Response};
 use std::time::Duration;
 
 pub const LARGE: Size<gpui_kit::Pixels> = Size {
-    width: px(1320.),
-    height: px(860.),
+    width: px(1290.),
+    height: px(900.),
 };
 
 /// The shell on the fleet that `connect` provides.
@@ -319,7 +319,6 @@ fn renders(
 
 #[gpui_kit::test]
 async fn agents_at_work_do_not_wake_these_pages(cx: &mut TestAppContext) {
-    crate::support::far_from_the_minute(20);
     let _window = open(Route::Config, LARGE, demo::install, cx).await;
     cx.update(demo::play);
     for route in [Route::Config, Route::Settings] {
@@ -340,7 +339,13 @@ async fn agents_at_work_do_not_wake_these_pages(cx: &mut TestAppContext) {
 /// A keystroke, or a clock beside the button, must not draw the whole matrix again.
 #[gpui_kit::test]
 async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
-    open(Route::Config, LARGE, demo::install, cx).await;
+    let window = open(Route::Config, LARGE, demo::install, cx).await;
+    let checked = |cx: &mut TestAppContext| {
+        act(window, cx, |window, _| {
+            window.find("checked").label().unwrap().to_owned()
+        })
+    };
+    assert_eq!(checked(cx), "now");
     // Not with the keyboard: the test's own keys draw everything.
     let write = |cx: &mut TestAppContext| {
         cx.update(|cx| {
@@ -364,6 +369,17 @@ async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
     let woken = renders(&["config", "config_overview"], cx, minute);
     assert!(woken[0] > 0, "how long ago it was checked");
     assert_eq!(woken[1], 0);
+    assert_eq!(checked(cx), "1m");
+    minute(cx);
+    assert_eq!(checked(cx), "2m");
+    cx.executor().advance_clock(Duration::from_secs(17));
+    click("check-machines", window, cx);
+    cx.executor().advance_clock(Duration::from_secs(59));
+    cx.run_until_parked();
+    assert_eq!(checked(cx), "now");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(checked(cx), "1m");
 }
 
 // Settings ------------------------------------------------------------------------------

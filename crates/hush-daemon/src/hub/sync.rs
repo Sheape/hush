@@ -208,19 +208,18 @@ impl Hub {
             let why = "This plan is out of date. Make a new one and look at it first.";
             return drop(reply.send(Err(Failure::new(ErrorCode::Outdated, why))));
         };
+        let picks = sync::Picks::from(picked);
         let mut steps = vec![];
         let mut work = JoinSet::new();
         for planned in planned {
             let machine = planned.machine;
             let running = self.in_use(machine);
-            let mine = picked.iter().filter(|p| p.machine == machine);
-            let mine: BTreeSet<_> = mine.map(|p| p.change.clone()).collect();
-            let changes = &planned.prepared.plan.changes;
-            let chosen = |c: &sync::Change| c.conflict.is_none() || mine.contains(&c.id);
-            steps.extend(changes.iter().map(|c| step(machine, c, chosen(c))));
+            let selection = picks.on(&planned.prepared.plan);
+            let changes = &selection.plan.changes;
+            steps.extend(changes.iter().map(|c| selection.step(c)));
             let here = machine == self.host.machine;
             if here {
-                let changes = changes.iter().filter(|c| chosen(c));
+                let changes = changes.iter().filter(|c| selection.includes(c));
                 let harnesses = changes.filter(|c| c.subject == sync::Subject::Harness);
                 let harnesses = harnesses.filter_map(|c| c.harness);
                 self.config.updating = harnesses.filter(|h| !running.contains(h)).collect();
@@ -231,6 +230,7 @@ impl Hub {
                 let work = move |hub: &mut Hub| hub.step_is(machine, &change, state);
                 let _ = inbox.send(Msg::Then(Box::new(work)));
             };
+            let mine = selection.picked.clone();
             let applied = tokio::spawn(async move {
                 let Planned {
                     prepared, target, ..
@@ -332,24 +332,6 @@ impl Hub {
                 hub.open(agent, turn, first);
             }
         });
-    }
-}
-
-fn step(machine: MachineId, change: &sync::Change, chosen: bool) -> sync::Step {
-    sync::Step {
-        machine,
-        change: change.id.clone(),
-        harness: change.harness,
-        subject: change.subject,
-        action: change.action,
-        name: change.name.clone(),
-        target: change.target.clone(),
-        state: match chosen {
-            true => StepState::Waiting,
-            false => StepState::Skipped {
-                reason: "You left this as it is.".into(),
-            },
-        },
     }
 }
 

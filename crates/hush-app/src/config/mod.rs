@@ -3,7 +3,7 @@
 //! `docs/design/app.md`.
 
 mod ask;
-mod change;
+mod change_display;
 mod manifest;
 pub mod matrix;
 pub mod model;
@@ -19,7 +19,7 @@ use crate::{
     probe,
     shell::cached,
     theme::ActiveHush as _,
-    ui::{Ago, Elapsed, Empty, Mascot, MascotKind, Mood, fmt, hairline},
+    ui::{Elapsed, Empty, Mascot, MascotKind, Mood, fmt, hairline},
 };
 use gpui_kit::{
     assets::IconName,
@@ -40,6 +40,7 @@ use hush_core::{fleet::MachineLink, ids::MachineId};
 use manifest::ManifestPane;
 use model::{Config, Saved};
 use overview::{Find, Overview};
+use std::time::{Duration, Instant};
 
 actions!(config, [CheckMachines, ApplyChanges, SaveManifest]);
 
@@ -94,6 +95,7 @@ pub struct ConfigView {
     width: Pixels,
     /// Whether it was on screen yet: at the start, something else may be instead.
     seen: bool,
+    age_tick: Option<(Instant, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -116,6 +118,8 @@ impl ConfigView {
                 if nav::current(cx) == Route::Config {
                     this.config.update(cx, |config, cx| config.load(cx));
                     this.take_focus(window, cx);
+                } else {
+                    this.age_tick = None;
                 }
             }),
             cx.observe_window_activation(window, |this, window, cx| {
@@ -133,6 +137,7 @@ impl ConfigView {
             tab: 0,
             width: window.viewport_size().width,
             seen: false,
+            age_tick: None,
             _subscriptions,
         }
     }
@@ -219,7 +224,7 @@ impl ConfigView {
     }
 
     /// What is going on, in the middle of the bar.
-    fn state(&self, cx: &App) -> Option<AnyElement> {
+    fn state(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.config.read(cx);
         let line = h_flex()
             .min_w_0()
@@ -227,6 +232,9 @@ impl ConfigView {
             .truncate()
             .text_xs()
             .text_color(cx.hush().faint);
+        if config.applying.is_some() || config.looking || config.review.is_none() {
+            self.age_tick = None;
+        }
         if let Some(applying) = &config.applying {
             let all = fmt::plural(applying.total, "change");
             return Some(
@@ -239,14 +247,37 @@ impl ConfigView {
             return Some(line.child("Checking machines").into_any_element());
         }
         let at = config.looked_at.filter(|_| config.review.is_some())?;
-        Some(
-            line.child("Checked")
-                .child(Ago::new("checked", at))
-                .into_any_element(),
-        )
+        let now = cx.background_executor().now();
+        let age = now.duration_since(at);
+        let unit = match age.as_secs() / 60 {
+            0..60 => 60,
+            60..1_440 => 3_600,
+            1_440..20_160 => 86_400,
+            _ => 604_800,
+        };
+        let next = at + Duration::from_secs((age.as_secs() / unit + 1) * unit);
+        if self.age_tick.as_ref().is_none_or(|(due, _)| *due != next) {
+            let timer = cx.background_executor().timer(next - now);
+            let tick = cx.spawn(async move |this, cx| {
+                timer.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.age_tick = None;
+                    cx.notify();
+                });
+            });
+            self.age_tick = Some((next, tick));
+        }
+        let age = fmt::ago(age);
+        let label = div()
+            .id("checked")
+            .test_support()
+            .aria_label(age.clone())
+            .flex_none()
+            .child(age);
+        Some(line.child("Checked").child(label).into_any_element())
     }
 
-    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let config = self.config.read(cx);
         let applying = config.applying.is_some();
         let total = config.review.as_ref().map_or(0, |r| r.accept().total());

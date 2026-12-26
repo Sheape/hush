@@ -314,3 +314,58 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn refreshing_a_pick_tracks_the_machine_and_the_exact_diff() {
+    let (first, second) = (MachineId::new(), MachineId::new());
+    let id = "mcp/codex/web".to_owned();
+    let part = |machine| MachinePlan {
+        machine,
+        changes: vec![Change {
+            id: id.clone(),
+            harness: Some(HarnessKind::Codex),
+            subject: Subject::McpServer,
+            action: Action::Change,
+            name: "web".into(),
+            target: "~/.codex/config.toml".into(),
+            diff: Some("- command = mine\n+ command = shared\n".into()),
+            drifted: false,
+            conflict: Some(Conflict::Existing),
+            note: None,
+        }],
+        error: None,
+        notes: vec![],
+        settled: vec![],
+    };
+    let mut share = Share {
+        daemon: DaemonId::LOCAL,
+        plan: Plan {
+            id: "old".into(),
+            machines: vec![part(first), part(second)],
+        },
+    };
+    let mut review = Review::new(vec![share.clone()], vec![]);
+    review.pick(first, &id, true);
+    let old = review.accept();
+    share.plan.id = "new".into();
+    share.plan.machines.reverse();
+    review.renew(vec![share.clone()], vec![]);
+    assert_eq!(review.selection(0).unwrap().counts(), (0, 1));
+    assert_eq!(review.selection(1).unwrap().counts(), (1, 0));
+    let accepted = review.accept();
+    assert_ne!(accepted, old);
+    assert_eq!(accepted.counts, [(first, 1)]);
+    assert_eq!(accepted.kept, 1);
+    let order = &accepted.orders()[0];
+    assert_eq!(order.plan, "new");
+    let run = crate::daemon::begun(&share.plan, &order.picked);
+    assert!(matches!(run.steps[0].state, StepState::Skipped { .. }));
+    assert_eq!(run.steps[1].state, StepState::Waiting);
+
+    share.plan.id = "edited".into();
+    share.plan.machines[1].changes[0].diff = Some("+ command = different\n".into());
+    review.renew(vec![share], vec![]);
+    let accepted = review.accept();
+    assert_eq!((accepted.total(), accepted.kept), (0, 2));
+    assert!(accepted.orders().is_empty());
+}

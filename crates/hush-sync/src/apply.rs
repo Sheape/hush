@@ -33,7 +33,8 @@ pub async fn apply(
     tell: impl Fn(&ChangeId, StepState),
 ) -> Vec<Outcome> {
     let machine_id = prepared.plan.machine;
-    let chosen = |step: &Step| step.change.conflict.is_none() || picked.contains(&step.change.id);
+    let selection = prepared.plan.selection(picked);
+    let chosen = |step: &Step| selection.includes(&step.change);
     let (steps, declined): (Vec<_>, Vec<_>) = prepared.steps.into_iter().partition(chosen);
     let Some(machine) = prepared.machine else {
         return vec![];

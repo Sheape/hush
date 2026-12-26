@@ -2,8 +2,7 @@
 
 use crate::fleet::DaemonId;
 use hush_core::ids::MachineId;
-use hush_protocol::sync::{Change, ChangeId, MachinePlan, Pick, Plan, PlanId};
-use std::collections::BTreeSet;
+use hush_protocol::sync::{ChangeId, MachinePlan, Pick, Picks, Plan, PlanId, Selection};
 
 /// What one daemon would do. Only the daemon that made a plan can apply it.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,8 +16,7 @@ pub struct Review {
     shares: Vec<Share>,
     /// Machines nobody could look at, each with the reason as its error.
     left_out: Vec<MachinePlan>,
-    /// Changes with a conflict that the user wants all the same.
-    picked: BTreeSet<(MachineId, ChangeId)>,
+    picks: Picks,
 }
 
 /// What the user agreed to: these plans as they were shown, and these picks. Only
@@ -51,12 +49,16 @@ impl Accepted {
     }
 }
 
+fn planned(shares: &[Share]) -> impl Iterator<Item = &MachinePlan> + Clone {
+    shares.iter().flat_map(|share| &share.plan.machines)
+}
+
 impl Review {
     pub fn new(shares: Vec<Share>, left_out: Vec<MachinePlan>) -> Self {
         Self {
             shares,
             left_out,
-            picked: BTreeSet::new(),
+            picks: Picks::default(),
         }
     }
 
@@ -66,40 +68,27 @@ impl Review {
 
     /// Every machine once, those left out at the end.
     pub fn machines(&self) -> impl Iterator<Item = &MachinePlan> + Clone {
-        let planned = self.shares.iter().flat_map(|share| &share.plan.machines);
-        planned.chain(&self.left_out)
+        planned(&self.shares).chain(&self.left_out)
     }
 
-    fn find(&self, (machine, id): &(MachineId, ChangeId)) -> Option<&Change> {
-        let part = self.machines().find(|part| part.machine == *machine)?;
-        part.changes.iter().find(|change| change.id == *id)
-    }
-
-    /// Whether the change will be made: it has no conflict, or the user picked it.
-    pub fn includes(&self, machine: MachineId, change: &Change) -> bool {
-        change.conflict.is_none() || self.is_picked(machine, &change.id)
+    pub fn selection(&self, at: usize) -> Option<Selection<'_>> {
+        Some(self.picks.on(self.machines().nth(at)?))
     }
 
     pub fn is_picked(&self, machine: MachineId, change: &ChangeId) -> bool {
-        self.picked.contains(&(machine, change.clone()))
+        self.picks.contains(machine, change)
     }
 
-    /// Only a change with a conflict in this plan can be picked.
     pub fn pick(&mut self, machine: MachineId, change: &ChangeId, wanted: bool) {
-        let pick = (machine, change.clone());
-        if wanted && self.find(&pick).is_some_and(|c| c.conflict.is_some()) {
-            self.picked.insert(pick);
-        } else {
-            self.picked.remove(&pick);
+        if let Some(part) = planned(&self.shares).find(|p| p.machine == machine) {
+            self.picks.set(part, change, wanted);
         }
     }
 
-    /// Show newer plans. A pick stays only if its change is still exactly the one the
-    /// user saw.
     pub fn renew(&mut self, shares: Vec<Share>, left_out: Vec<MachinePlan>) {
-        let old = std::mem::replace(self, Self::new(shares, left_out));
-        let same = |pick: &&(MachineId, ChangeId)| old.find(pick) == self.find(pick);
-        self.picked = old.picked.iter().filter(same).cloned().collect();
+        self.picks.refresh(planned(&self.shares), planned(&shares));
+        self.shares = shares;
+        self.left_out = left_out;
     }
 
     /// How many changes wait for a choice, made or not.
@@ -109,31 +98,25 @@ impl Review {
     }
 
     pub fn accept(&self) -> Accepted {
-        let included = |part: &MachinePlan| {
-            let changes = part.changes.iter();
-            changes.filter(|c| self.includes(part.machine, c)).count()
+        let mut accepted = Accepted {
+            orders: vec![],
+            counts: vec![],
+            kept: 0,
         };
-        let orders = self.shares.iter().map(|share| {
-            let machines = &share.plan.machines;
-            let is_its = |machine| machines.iter().any(|part| part.machine == machine);
-            let picked = self.picked.iter().filter(|(machine, _)| is_its(*machine));
-            Order {
-                daemon: share.daemon,
-                plan: share.plan.id.clone(),
-                picked: picked
-                    .map(|(machine, change)| Pick {
-                        machine: *machine,
-                        change: change.clone(),
-                    })
-                    .collect(),
-                changes: machines.iter().map(included).sum(),
+        for share in &self.shares {
+            let review = self.picks.review(&share.plan);
+            let changes = review.counts.iter().map(|(_, count)| count).sum();
+            accepted.counts.extend(review.counts);
+            accepted.kept += review.kept;
+            if changes > 0 {
+                accepted.orders.push(Order {
+                    daemon: share.daemon,
+                    plan: share.plan.id.clone(),
+                    picked: review.picked,
+                    changes,
+                });
             }
-        });
-        let counts = self.machines().map(|part| (part.machine, included(part)));
-        Accepted {
-            orders: orders.filter(|order| order.changes > 0).collect(),
-            counts: counts.filter(|(_, count)| *count > 0).collect(),
-            kept: self.conflicts() - self.picked.len(),
         }
+        accepted
     }
 }

@@ -863,3 +863,31 @@ async fn a_file_that_one_sync_changes_twice_is_backed_up_as_it_was() {
         assert_eq!(String::from_utf8_lossy(&kept[0].1.bytes), mine);
     }
 }
+
+#[tokio::test]
+async fn picking_a_conflict_does_not_overwrite_an_edit_after_review() {
+    let lab = Lab::local();
+    lab.assert_sealed();
+    lab.harness(HarnessKind::Codex);
+    let file = ".codex/config.toml";
+    lab.write(file, "[mcp_servers.web]\ncommand = \"mine\"\n");
+    lab.manifest("[mcp.web]\ncommand = \"shared\"\n");
+    let prepared = lab.plan().await;
+    let mut picks = hush_protocol::sync::Picks::default();
+    picks.set(&prepared.plan, "mcp/codex/web", true);
+    let selection = picks.on(&prepared.plan);
+    assert_eq!(selection.counts(), (1, 0));
+    let picked = selection.picked.clone();
+    let edited = "[mcp_servers.web]\ncommand = \"newer\"\n";
+    lab.write(file, edited);
+    let outcomes = hush_sync::apply(prepared, &lab.target, &picked, &lab.running, |_, _| {}).await;
+    assert_eq!(outcomes.len(), 1);
+    assert!(
+        outcomes[0]
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("changed since")
+    );
+    assert_eq!(lab.read(file), edited);
+}
