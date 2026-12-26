@@ -105,7 +105,8 @@ impl Phone {
                 Route::Threads | Route::Config => None,
                 Route::Thread(id) => {
                     let page = Page::new(route, window, cx);
-                    let view = cx.new(|cx| ThreadScreen::new(id, page, window, cx));
+                    let phone = cx.weak_entity();
+                    let view = cx.new(|cx| ThreadScreen::new(id, page, phone, cx));
                     Some(Shown {
                         route,
                         view: view.clone().into(),
@@ -121,7 +122,7 @@ impl Phone {
             cx.notify();
         }
         if let Some(thread) = self.page.as_ref().and_then(|page| page.thread.clone()) {
-            thread.update(cx, |thread, cx| thread.show_spot(cx));
+            thread.update(cx, |thread, cx| thread.show_spot(window, cx));
         }
     }
 
@@ -157,7 +158,7 @@ impl Phone {
             return false;
         }
         if let Some(thread) = self.page.as_ref().and_then(|page| page.thread.clone())
-            && thread.update(cx, |thread, cx| thread.back(cx))
+            && thread.update(cx, |thread, cx| thread.back(window, cx))
         {
             return true;
         }

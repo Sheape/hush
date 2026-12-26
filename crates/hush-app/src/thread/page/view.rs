@@ -3,15 +3,15 @@
 use super::{
     AskAboutPassage, Bold, CONTEXT, Checklist, ClosePanel, Code, Duplicate, Heading, Italic,
     LinkWords, List, MoveBlockDown, MoveBlockUp, Numbers, PlainText, ReadPage, SavePage,
-    ShowHistory, SmallHeading, Stage, Strike, Subheading, ThreadPage, document::Kind,
+    ShowHistory, SmallHeading, Stage, Strike, Subheading, ThreadPage, TouchMenu, document::Kind,
     embedded_block::Way, inline::Mark, word_diff,
 };
 use crate::{
     fleet::FleetExt as _,
     probe,
-    shell::chrome::{Glass as _, count},
+    shell::chrome::{Glass as _, count, row},
     theme::ActiveHush as _,
-    ui::{Ago, Empty, ForFingers as _, menu_item},
+    ui::{Ago, Empty, FINGER, ForFingers as _, is_touch, keyboard_visible, menu_item},
 };
 use gpui_kit::{
     assets::IconName,
@@ -106,9 +106,8 @@ impl ThreadPage {
         }
     }
 
-    fn tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (state, sharing) = (self.state(cx), self.sharing(cx));
-        let kinds = (!self.formatted).then(|| self.kind_menu(cx));
+    fn formatting(&self, cx: &mut Context<Self>) -> AnyElement {
+        let touch = is_touch(cx);
         let tool = |id: &'static str, icon, label: &'static str, action: Box<dyn Action>| {
             let shown = action.boxed_clone();
             Button::new(id)
@@ -146,94 +145,169 @@ impl ThreadPage {
                 this.undo(back, window, cx);
             }))
         };
-        let writing = (!self.formatted).then(|| {
-            h_flex()
-                .id("format")
-                .role(Role::Toolbar)
-                .aria_label("Formatting")
-                .p(px(3.))
-                .gap(px(1.))
-                .flex_wrap()
-                .glass_bar(cx)
-                .rounded(px(18.))
-                .children(kinds)
-                .child(format(
-                    "bold",
-                    IconName::Bold,
-                    "Bold",
-                    Box::new(Bold),
-                    Mark::Bold,
-                ))
-                .child(format(
-                    "italic",
-                    IconName::Italic,
-                    "Italic",
-                    Box::new(Italic),
-                    Mark::Italic,
-                ))
-                .child(format(
-                    "strike",
-                    IconName::Strikethrough,
-                    "Strike through",
-                    Box::new(Strike),
-                    Mark::Strike,
-                ))
-                .child(format(
-                    "code",
-                    IconName::Code,
-                    "Code",
-                    Box::new(Code),
-                    Mark::Code,
-                ))
-                .child(
-                    tool("link", IconName::Link, "Link", Box::new(LinkWords))
-                        .selected(looks(&Mark::Link(String::new())))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if !this.open_link_card(window, cx) {
-                                this.write(window, cx);
-                                crate::toast::failed("Select the words to link first.", cx);
-                            }
-                        })),
-                )
-                .child(turn(
-                    "list",
-                    IconName::List,
-                    "Bulleted list",
-                    Box::new(List),
-                    Kind::Bullet,
-                ))
-                .child(turn(
-                    "checklist",
-                    IconName::ListChecks,
-                    "To-do list",
-                    Box::new(Checklist),
-                    Kind::Task(false),
-                ))
-                .child(
-                    Button::new("insert")
-                        .ghost()
-                        .small()
-                        .w(px(31.))
-                        .h(px(29.))
-                        .rounded_full()
-                        .for_fingers(cx)
-                        .icon(Icon::new(IconName::Plus).size(px(16.)))
-                        .accessibility_label("Add a table, a picture or something else")
-                        .tooltip("Add a table, a picture or something else, or press / on the page")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let ix = this.here().unwrap_or(this.blocks() - 1);
-                            this.add_below(ix, window, cx);
-                        })),
-                )
-                .child(
-                    step("undo", IconName::Undo, "Undo", Box::new(Undo), true)
-                        .when(!undo, |this| this.text_color(cx.hush().faint)),
-                )
-                .child(
-                    step("redo", IconName::Redo, "Redo", Box::new(Redo), false)
-                        .when(!redo, |this| this.text_color(cx.hush().faint)),
-                )
-        });
+        let insert = Button::new("insert")
+            .ghost()
+            .small()
+            .w(px(31.))
+            .h(px(29.))
+            .rounded_full()
+            .for_fingers(cx)
+            .icon(Icon::new(IconName::Plus).size(px(16.)))
+            .accessibility_label("Add a table, a picture or something else")
+            .tooltip("Add a table, a picture or something else, or press / on the page")
+            .on_click(cx.listener(|this, _, window, cx| {
+                let ix = this.here().unwrap_or(this.blocks() - 1);
+                this.add_below(ix, window, cx);
+            }));
+        let undo = step("undo", IconName::Undo, "Undo", Box::new(Undo), true)
+            .when(!undo, |this| this.text_color(cx.hush().faint));
+        let redo = step("redo", IconName::Redo, "Redo", Box::new(Redo), false)
+            .when(!redo, |this| this.text_color(cx.hush().faint));
+        let checklist = turn(
+            "checklist",
+            IconName::ListChecks,
+            "To-do list",
+            Box::new(Checklist),
+            Kind::Task(false),
+        );
+        let bold = format("bold", IconName::Bold, "Bold", Box::new(Bold), Mark::Bold);
+        let italic = format(
+            "italic",
+            IconName::Italic,
+            "Italic",
+            Box::new(Italic),
+            Mark::Italic,
+        );
+        let rest = [
+            format(
+                "strike",
+                IconName::Strikethrough,
+                "Strike through",
+                Box::new(Strike),
+                Mark::Strike,
+            ),
+            format("code", IconName::Code, "Code", Box::new(Code), Mark::Code),
+            tool("link", IconName::Link, "Link", Box::new(LinkWords))
+                .selected(looks(&Mark::Link(String::new())))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if !this.open_link_card(window, cx) {
+                        this.write(window, cx);
+                        crate::toast::failed("Select the words to link first.", cx);
+                    }
+                })),
+            turn(
+                "list",
+                IconName::List,
+                "Bulleted list",
+                Box::new(List),
+                Kind::Bullet,
+            ),
+        ];
+        let bar = h_flex()
+            .id("format")
+            .test_support()
+            .role(Role::Toolbar)
+            .aria_label("Formatting")
+            .p(px(3.))
+            .gap(px(1.))
+            .glass_bar(cx)
+            .rounded(px(18.));
+        if touch {
+            return bar
+                .w_full()
+                .flex_none()
+                .overflow_x_scroll()
+                .child(undo)
+                .child(insert)
+                .child(self.kind_menu(cx))
+                .child(bold)
+                .child(italic)
+                .child(checklist)
+                .children(rest)
+                .child(redo)
+                .child(self.touch_actions(cx))
+                .into_any_element();
+        }
+        bar.flex_wrap()
+            .child(self.kind_menu(cx))
+            .child(bold)
+            .child(italic)
+            .children(rest)
+            .child(checklist)
+            .child(insert)
+            .child(undo)
+            .child(redo)
+            .into_any_element()
+    }
+
+    fn touch_actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (icon, label) = match self.formatted {
+            true => (IconName::Pencil, "Write"),
+            false => (IconName::BookOpen, "Read"),
+        };
+        let waiting = self.notes.iter().filter(|note| note.suggests()).count();
+        h_flex()
+            .flex_none()
+            .child(
+                Button::new("read")
+                    .ghost()
+                    .small()
+                    .for_fingers(cx)
+                    .h(FINGER)
+                    .px(px(8.))
+                    .text_size((cx.theme().font_size * 0.875).min(px(20.)))
+                    .icon(icon)
+                    .label(label)
+                    .on_click(cx.listener(|this, _, window, cx| this.turn_page(window, cx))),
+            )
+            .child(
+                Button::new("page-more")
+                    .ghost()
+                    .small()
+                    .for_fingers(cx)
+                    .h(FINGER)
+                    .px(px(6.))
+                    .icon(IconName::Ellipsis)
+                    .accessibility_label("More")
+                    .tooltip("More")
+                    .when(waiting > 0, |button| {
+                        button.child(count(waiting, cx.hush().waiting, cx))
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        window.focus(&this.focus, cx);
+                        this.touch_menu = Some(TouchMenu::More);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn tools(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if is_touch(cx) {
+            let editing = !self.formatted
+                && self.hand.contains_focused(window, cx)
+                && (keyboard_visible(window) || self.active.is_some());
+            if editing {
+                return v_flex()
+                    .flex_none()
+                    .w_full()
+                    .child(self.formatting(cx))
+                    .when(self.problem.is_some() || self.daemon(cx).is_none(), |bar| {
+                        bar.child(h_flex().px_2().child(self.state(cx)))
+                    })
+                    .into_any_element();
+            }
+            return h_flex()
+                .id("page-tools")
+                .test_support()
+                .flex_none()
+                .w_full()
+                .px(px(8.))
+                .child(self.state(cx))
+                .child(self.touch_actions(cx))
+                .into_any_element();
+        }
+        let (state, sharing) = (self.state(cx), self.sharing(cx));
+        let writing = (!self.formatted).then(|| self.formatting(cx));
         let notes = self.notes.len();
         let waiting = self.notes.iter().filter(|note| note.suggests()).count();
         let suggestions = (notes > 0 && (!self.is_wide() || self.history.is_some())).then(|| {
@@ -318,16 +392,38 @@ impl ThreadPage {
                         })),
                     ),
             )
+            .into_any_element()
     }
 
     /// What the block with the caret is, and what else it could be.
-    fn kind_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn kind_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let kind = self.here().map(|ix| self.kind(ix));
         let kind = kind.map(|kind| match kind {
             Kind::Task(_) => Kind::Task(false),
             kind => kind,
         });
         let now = kinds().into_iter().find(|(it, ..)| Some(*it) == kind);
+        let button = Button::new("kind")
+            .ghost()
+            .small()
+            .h(px(29.))
+            .rounded_full()
+            .for_fingers(cx)
+            .disabled(kind.is_some_and(|kind| !kind.has_words()) && self.chosen.is_none())
+            .accessibility_label("Turn into");
+        if is_touch(cx) {
+            let icon = now.map_or(IconName::Pilcrow, |(_, icon, ..)| icon);
+            return button
+                .icon(Icon::new(icon).size(px(17.)))
+                .size(FINGER)
+                .px_0()
+                .tooltip("Turn into")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.touch_menu = Some(TouchMenu::Kind);
+                    cx.notify();
+                }))
+                .into_any_element();
+        }
         let label = match (now, kind) {
             (Some((_, _, label, _)), _) => label,
             (_, Some(Kind::Table)) => "Table",
@@ -335,17 +431,10 @@ impl ThreadPage {
             _ => "Text",
         };
         let page = cx.weak_entity();
-        Button::new("kind")
-            .ghost()
-            .small()
-            .h(px(29.))
+        button
             .min_w(px(84.))
-            .rounded_full()
-            .for_fingers(cx)
             .label(label)
             .dropdown_caret(true)
-            .disabled(kind.is_some_and(|kind| !kind.has_words()) && self.chosen.is_none())
-            .accessibility_label("Turn into")
             .dropdown_menu(move |menu, _, cx| {
                 kinds()
                     .into_iter()
@@ -365,6 +454,7 @@ impl ThreadPage {
                         }))
                     })
             })
+            .into_any_element()
     }
 
     /// Which revision this is, and what became of the text since.
@@ -389,14 +479,20 @@ impl ThreadPage {
             Some(_) => "Try again",
             None => "Save",
         };
+        let touch = is_touch(cx);
+        let warning = touch && (self.problem.is_some() || away);
         h_flex()
             .flex_1()
-            .min_w(px(180.))
-            .flex_wrap()
-            .gap_x(px(12.))
+            .map(|bar| match touch {
+                true => bar.min_w_0().line_height(relative(1.2)),
+                false => bar.min_w(px(180.)).flex_wrap().gap_x(px(12.)),
+            })
             .text_sm()
             .text_color(quiet)
-            .when(revision > 0, |this| {
+            .when(touch, |bar| {
+                bar.text_size((cx.theme().font_size * 0.875).min(px(20.)))
+            })
+            .when(!touch && revision > 0, |this| {
                 this.child(
                     div()
                         .font_medium()
@@ -417,6 +513,9 @@ impl ThreadPage {
                     .role(Role::Status)
                     .aria_label(words.clone())
                     .text_color(color)
+                    .when(touch, |state| state.flex_1().min_w_0())
+                    .when(touch && !warning, |state| state.truncate())
+                    .when(warning, |state| state.max_h(px(88.)).overflow_y_scroll())
                     .child(words),
             )
             .when(save, |this| {
@@ -424,7 +523,16 @@ impl ThreadPage {
                     Button::new("save")
                         .xsmall()
                         .for_fingers(cx)
-                        .label(label)
+                        .map(|button| match touch {
+                            true => button
+                                .flex_none()
+                                .accessibility_label(label)
+                                .icon(match self.problem {
+                                    Some(_) => IconName::RefreshCw,
+                                    None => IconName::Save,
+                                }),
+                            false => button.label(label),
+                        })
                         .tooltip_with_action("Save the page", &SavePage, Some(CONTEXT))
                         .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                 )
@@ -435,6 +543,7 @@ impl ThreadPage {
     /// Someone else saved while the user wrote.
     fn conflict(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theirs = self.theirs.as_ref()?;
+        let touch = is_touch(cx);
         let waiting = cx.hush().waiting;
         let who = match theirs.agent {
             Some(_) => self.who(theirs.agent, cx),
@@ -473,6 +582,9 @@ impl ThreadPage {
                 .role(Role::Alert)
                 .aria_label("Two versions of the page")
                 .flex_none()
+                .when(touch, |panel| {
+                    panel.max_h(relative(0.45)).overflow_y_scroll()
+                })
                 .mx(px(14.))
                 .mb_2()
                 .p_3()
@@ -487,18 +599,42 @@ impl ThreadPage {
                 ))
                 .child(
                     h_flex()
+                        .when(touch, |actions| actions.flex_none())
                         .gap_1()
                         .flex_wrap()
-                        .child(button("mine", "Save mine over it").primary().on_click(
-                            cx.listener(|this, _, window, cx| this.keep_mine(window, cx)),
-                        ))
-                        .child(button("theirs", "Use the other version").on_click(
-                            cx.listener(|this, _, window, cx| this.take_theirs(window, cx)),
-                        ))
+                        .child(
+                            button(
+                                "mine",
+                                if touch {
+                                    "Keep mine"
+                                } else {
+                                    "Save mine over it"
+                                },
+                            )
+                            .primary()
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.keep_mine(window, cx)),
+                            ),
+                        )
+                        .child(
+                            button(
+                                "theirs",
+                                if touch {
+                                    "Use theirs"
+                                } else {
+                                    "Use the other version"
+                                },
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.take_theirs(window, cx)),
+                            ),
+                        )
                         .child(
                             button(
                                 "compare",
                                 match self.difference {
+                                    Some(_) if touch => "Hide diff",
+                                    None if touch => "Compare",
                                     Some(_) => "Hide the difference",
                                     None => "Show the difference",
                                 },
@@ -522,7 +658,10 @@ impl ThreadPage {
         if self.formatted || self.theirs.is_some() || !self.focus.contains_focused(window, cx) {
             return None;
         }
-        if self.menu.is_some() || self.link.is_some() {
+        if is_touch(cx) && !self.hand.contains_focused(window, cx) {
+            return None;
+        }
+        if self.menu.is_some() || self.link.is_some() || self.touch_menu.is_some() {
             return None;
         }
         self.selected(cx)?;
@@ -546,7 +685,8 @@ impl ThreadPage {
             let lead = fleet.thread(self.thread)?.lead;
             self.focused.read(cx).recipient(lead)
         };
-        let (height, width) = (px(36.), px(240.));
+        let touch = is_touch(cx);
+        let (height, width) = (if touch { FINGER } else { px(36.) }, px(240.));
         let below = selected.bottom() - self.area.top() + px(6.);
         let top = match below + height > self.area.size.height - room {
             true => selected.top() - self.area.top() - height - px(6.),
@@ -558,6 +698,7 @@ impl ThreadPage {
         Some(
             div()
                 .absolute()
+                .when(touch, |ask| ask.occlude())
                 .top(top.max(px(0.)))
                 .left(left.clamp(px(8.), most))
                 .child(
@@ -567,7 +708,10 @@ impl ThreadPage {
                         .rounded_full()
                         .shadow_lg()
                         .icon(IconName::MessageSquare)
-                        .label(label)
+                        .map(|button| match touch {
+                            true => button.label("Ask").accessibility_label(label),
+                            false => button.label(label),
+                        })
                         .tooltip_with_action(
                             "Put it above your message",
                             &AskAboutPassage,
@@ -582,14 +726,20 @@ impl ThreadPage {
     /// The history or the notes, if they are to be seen.
     fn beside(&self, room: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
         let wide = self.is_wide();
+        let touch = is_touch(cx);
         let history = self.history(cx);
         let title = match history {
             Some(_) => "History",
+            None if touch => "Notes",
             None => "About the page",
         };
         let closes = history.is_some() || !wide;
         let list = match history {
             Some(history) => history,
+            None if touch && self.notes_open && self.notes.is_empty() => div()
+                .text_color(cx.theme().muted_foreground)
+                .child("No notes yet.")
+                .into_any_element(),
             None if self.notes.is_empty() || !(wide || self.notes_open) => return None,
             None => {
                 let notes = self.notes.iter().map(|note| self.note(note, cx));
@@ -612,7 +762,7 @@ impl ThreadPage {
         });
         let head = h_flex()
             .flex_none()
-            .h(px(36.))
+            .h(if touch { FINGER } else { px(36.) })
             .px_2()
             .font_semibold()
             .child(title)
@@ -632,6 +782,16 @@ impl ThreadPage {
                 .child(head)
                 .child(list.flex_1().pb(room + px(12.)))
                 .into_any_element(),
+            false if touch => panel
+                .absolute()
+                .inset_0()
+                .bottom(room)
+                .occlude()
+                .bg(cx.theme().background)
+                .px(px(8.))
+                .child(head)
+                .child(list.flex_1())
+                .into_any_element(),
             false => panel
                 .absolute()
                 .top_0()
@@ -648,6 +808,89 @@ impl ThreadPage {
         })
     }
 
+    fn touch_popup(&self, room: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.touch_menu?;
+        let item = |id: &'static str, icon, label: &'static str, selected| {
+            row(id, Icon::new(icon).size(px(18.)), label, selected, cx)
+                .flex_none()
+                .text_size((cx.theme().font_size * 0.875).min(px(22.)))
+                .line_height(FINGER)
+                .h(FINGER)
+        };
+        let card = v_flex().p(px(6.)).glass_float(cx).rounded(px(18.));
+        let content =
+            match menu {
+                TouchMenu::Sharing => self.sharing_card(cx).into_any_element(),
+                TouchMenu::More => card
+                    .child(
+                        item(
+                            "history",
+                            IconName::Clock,
+                            "History",
+                            self.history.is_some(),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.touch_menu = None;
+                            this.toggle_history(window, cx);
+                        })),
+                    )
+                    .when(!self.is_wide() || !self.notes.is_empty(), |card| {
+                        card.child(
+                            item("notes", IconName::MessageSquare, "Notes", self.notes_open)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.touch_menu = None;
+                                    this.history = None;
+                                    this.notes_open = !this.is_wide() && !this.notes_open;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        item("agents", IconName::Bot, "Agent editing", self.is_shared(cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.touch_menu = Some(TouchMenu::Sharing);
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+                TouchMenu::Kind => {
+                    let current = self.here().map(|ix| self.kind(ix));
+                    card.children(kinds().into_iter().map(|(kind, icon, label, _)| {
+                        item(label, icon, label, current == Some(kind)).on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.touch_menu = None;
+                                if current != Some(kind) || this.chosen.is_some() {
+                                    this.turn(kind, window, cx);
+                                }
+                                cx.notify();
+                            },
+                        ))
+                    }))
+                    .into_any_element()
+                }
+            };
+        Some(
+            div()
+                .id("page-popup")
+                .test_support()
+                .role(Role::Menu)
+                .absolute()
+                .top_0()
+                .right(px(6.))
+                .when(menu == TouchMenu::Kind, |panel| panel.left(px(6.)))
+                .w((self.area.size.width - px(12.)).clamp(px(0.), px(340.)))
+                .max_h((self.area.size.height - room).max(px(0.)))
+                .overflow_y_scroll()
+                .occlude()
+                .child(content)
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.touch_menu = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        )
+    }
+
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let room = self.composer.read(cx).room();
         let beside = self.beside(room, cx);
@@ -657,7 +900,8 @@ impl ThreadPage {
             false => (None, beside),
         };
         let sheet = self.sheet(window, cx);
-        let (menu, link) = (self.menu(cx), self.link_card(cx));
+        let (menu, link) = (self.menu(room, cx), self.link_card(cx));
+        let popup = self.touch_popup(room, cx);
         let measure = cx.weak_entity();
         let known = self.area;
         div()
@@ -692,6 +936,7 @@ impl ThreadPage {
             .children(over)
             .children(menu)
             .children(link)
+            .children(popup)
             .into_any_element()
     }
 }
@@ -726,6 +971,7 @@ impl Render for ThreadPage {
                         .detail(why.clone())
                         .action(
                             Button::new("again")
+                                .for_fingers(cx)
                                 .label("Try again")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.stage = Stage::Loading;
@@ -796,7 +1042,7 @@ impl Render for ThreadPage {
                 this.toggle_history(window, cx);
             }))
             .on_action(cx.listener(Self::close_panel))
-            .child(self.tools(cx))
+            .child(self.tools(window, cx))
             .children(self.conflict(cx))
             .child(self.body(window, cx))
     }

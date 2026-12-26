@@ -2,8 +2,9 @@
 //! `use gpui_kit::*` shadows Rust's `#[test]`.
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Point, TestAppContext,
-    Window, WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Empty,
+    IntoElement as _, Point, ScrollDelta, TestAppContext, Window, WindowBounds, WindowOptions,
+    component::WindowExt as _, point, px, size, test::TestWindowExt as _,
 };
 use hush_app::{
     demo,
@@ -11,6 +12,8 @@ use hush_app::{
     nav::{self, Route},
     prefs::Prefs,
     shell::Shell,
+    theme::{self, TextSize},
+    ui::Touch,
 };
 use hush_core::{agent::AgentStatus, event::Event, ids::*, time::Timestamp, transcript::*};
 use hush_protocol::{Failure, Request, Response, page::Page};
@@ -21,7 +24,7 @@ use proptest::{
     strategy::ValueTree as _,
     test_runner::{RngAlgorithm, TestRng, TestRunner},
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 const LOCAL: DaemonId = DaemonId::LOCAL;
 
@@ -211,6 +214,173 @@ impl Desk<'_> {
     fn focus(&mut self) {
         self.click("undo"); // gives the text the keyboard, and has nothing to undo yet
     }
+}
+
+async fn phone<'a>(text: &str, cx: &'a mut TestAppContext) -> Desk<'a> {
+    cx.update(|cx| {
+        cx.set_global(Touch {
+            open_url: Rc::new(|_| {}),
+            text_scale: 1.,
+            notifications: Rc::new(|_| Empty.into_any_element()),
+        });
+    });
+    let mut desk = open(text, 320., cx).await;
+    desk.act(|window, _| window.activate_window());
+    desk
+}
+
+#[gpui_kit::test]
+async fn page_tools_fit_a_phone_with_large_text(cx: &mut TestAppContext) {
+    let mut desk = phone("one", cx).await;
+    desk.act(|_, cx| {
+        cx.global_mut::<Touch>().text_scale = 2.;
+        theme::set_text_size(TextSize::Largest, cx);
+    });
+    desk.act(|window, _| {
+        let bar = window.find("page-tools").bounds();
+        assert!(bar.size.height <= px(56.), "{bar:?}");
+        for id in ["page-state", "read", "page-more"] {
+            let button = window.find(id).bounds();
+            assert!(
+                button.left() >= px(0.)
+                    && button.right() <= px(320.)
+                    && button.size.width >= px(44.),
+                "{id}: {button:?}"
+            );
+        }
+    });
+    desk.click("page-more");
+    desk.click("history");
+    desk.click("page-more");
+    desk.press("escape");
+    assert!(!desk.shows("page-popup") && desk.shows("page-history"));
+    assert!(!desk.act(|window, cx| window.has_focused_input(cx)));
+    desk.act(|window, _| {
+        let panel = window.find("beside").bounds();
+        let page = window.find("thread-page").bounds();
+        assert!(
+            panel.size.width >= px(300.) && panel.bottom() < page.bottom(),
+            "{panel:?} {page:?}"
+        );
+        assert!(window.find("close-panel").bounds().size.height >= px(44.));
+    });
+    desk.click("close-panel");
+    assert!(!desk.shows("page-history") && !desk.shows("format"));
+    desk.click("read");
+    assert!(desk.shows("page-formatted"));
+    desk.click("read");
+    desk.act(|window, _| {
+        let bar = window.find("format").bounds();
+        assert!(bar.size.height <= px(56.), "{bar:?}");
+        let mut right = bar.left();
+        for id in ["undo", "insert", "kind", "bold", "italic", "checklist"] {
+            let button = window.find(id).bounds();
+            assert!(
+                button.left() >= right && button.right() <= bar.right(),
+                "{id}: {button:?} in {bar:?}"
+            );
+            assert!(
+                button.size.width >= px(44.) && button.size.height >= px(44.),
+                "{id}: {button:?}"
+            );
+            right = button.right();
+        }
+    });
+    desk.act(|window, cx| {
+        window.scroll("format", ScrollDelta::Pixels(point(px(-1000.), px(0.))), cx)
+    });
+    assert!(desk.shows("redo"));
+}
+
+#[gpui_kit::test]
+async fn touch_page_can_format_insert_and_share(cx: &mut TestAppContext) {
+    let mut desk = phone("one", cx).await;
+    desk.click("page-more");
+    desk.click("agents");
+    assert!(desk.shows("sharing"));
+    desk.click("share-page");
+    let thread = desk.thread;
+    assert!(desk.act(|_, cx| cx.fleet().thread(thread).unwrap().page_shared));
+    desk.press("escape");
+    assert!(!desk.shows("sharing"));
+    desk.click("input-state");
+    assert!(desk.shows("format"));
+    desk.keys("home shift-end");
+    assert!(desk.act(|window, _| window.find("ask").bounds().size.height >= px(44.)));
+    desk.press("secondary-k");
+    desk.act(|window, _| {
+        let card = window.find("link-card").bounds();
+        assert!(
+            card.left() >= px(0.) && card.right() <= px(320.),
+            "{card:?}"
+        );
+    });
+    desk.press("escape");
+    assert!(!desk.shows("link-card"));
+    assert!(!desk.act(|window, cx| window.has_focused_input(cx)));
+    desk.click("input-state");
+    desk.keys("home shift-end");
+    desk.click("bold");
+    assert_eq!(desk.text().await, "**one**");
+    desk.click("kind");
+    desk.click("Heading 1");
+    assert_eq!(desk.text().await, "# **one**");
+    desk.click("insert");
+    assert!(desk.shows("page-menu"));
+    desk.act(|window, _| {
+        for (at, label) in [(0usize, "Table"), (2, "Picture"), (3, "Video")] {
+            let row = window.find(("menu-item", at));
+            assert_eq!(row.label().as_deref(), Some(label));
+            assert!(row.bounds().size.height >= px(44.));
+        }
+    });
+    desk.click(("menu-item", 0usize));
+    assert!(desk.shows("page-table"));
+    desk.write("Name");
+    assert!(desk.text().await.contains("| Name |"));
+}
+
+#[gpui_kit::test]
+async fn touch_page_shows_notes_and_asks_without_replacing_text(cx: &mut TestAppContext) {
+    let mut desk = phone("one", cx).await;
+    desk.click("input-state");
+    desk.keys("home shift-end");
+    desk.click("ask");
+    assert!(desk.shows(("quote", 0usize)));
+    desk.write("Say it shorter");
+    desk.click("send");
+    desk.answer("```passage\nshorter\n```");
+    desk.click("page-more");
+    desk.click("notes");
+    assert!(desk.shows("use"));
+    desk.act(|window, _| {
+        let panel = window.find("beside").bounds();
+        assert!(panel.size.width >= px(300.), "{panel:?}");
+    });
+    desk.click("dismiss");
+    assert!(!desk.shows("beside"));
+    assert!(!desk.act(|window, cx| window.has_focused_input(cx)));
+    assert_eq!(desk.saved().await.markdown, "one");
+}
+
+#[gpui_kit::test]
+async fn touch_page_warns_while_editing(cx: &mut TestAppContext) {
+    let mut desk = phone("one", cx).await;
+    desk.click("input-state");
+    desk.press("end");
+    desk.write(" mine");
+    desk.act(|_, cx| demo::lose(LOCAL, Some("gone"), cx));
+    assert!(desk.shows("format") && desk.state().contains("kept here"));
+    desk.act(|_, cx| demo::lose(LOCAL, None, cx));
+    desk.wait(11);
+    desk.write(" again");
+    desk.save_elsewhere("one mine theirs").await;
+    desk.press("secondary-s");
+    assert!(desk.shows("conflict"));
+    desk.click("compare");
+    assert!(desk.shows("difference"));
+    desk.click("theirs");
+    assert_eq!(desk.saved().await.markdown, "one mine theirs");
 }
 
 const PLAN: &str = "# Plan\n\nThe büild runs on the machine 🦀 that is idle.\n\nThe end.";

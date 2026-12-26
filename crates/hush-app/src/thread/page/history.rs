@@ -56,6 +56,7 @@ impl ThreadPage {
     pub(super) fn toggle_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notes_open = false;
         match self.history.take() {
+            Some(_) if crate::ui::is_touch(cx) => window.focus(&self.focus, cx),
             Some(_) => self.take_focus(window, cx),
             None => self.history = Some(History::default()),
         }
@@ -192,6 +193,7 @@ impl ThreadPage {
             cx,
         )
         .aria_expanded(opened.is_some())
+        .for_fingers(cx)
         .w_full()
         .px_2()
         .py(px(7.))

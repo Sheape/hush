@@ -197,6 +197,7 @@ pub(super) struct ThreadPage {
     reveals: usize,
     menu: Option<Menu>,
     link: Option<Link>,
+    touch_menu: Option<TouchMenu>,
 
     /// The revision the text started from, or was last saved as.
     page: Page,
@@ -229,6 +230,13 @@ pub(super) struct ThreadPage {
     _subscriptions: Vec<Subscription>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TouchMenu {
+    More,
+    Sharing,
+    Kind,
+}
+
 enum Stage {
     Loading,
     Failed(SharedString),
@@ -244,6 +252,20 @@ struct Held {
 impl Global for Held {}
 
 impl ThreadPage {
+    pub(super) fn touch_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.menu.take().is_none()
+            && self.dismiss_link(cx).is_none()
+            && self.touch_menu.take().is_none()
+            && self.history.take().is_none()
+            && !std::mem::take(&mut self.notes_open)
+        {
+            return false;
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+        true
+    }
+
     pub(super) fn has_pending_files(&self) -> bool {
         !self.adding.is_empty()
     }
@@ -302,6 +324,7 @@ impl ThreadPage {
             reveals: 0,
             menu: None,
             link: None,
+            touch_menu: None,
             page: Page::default(),
             theirs: None,
             difference: None,
@@ -324,6 +347,10 @@ impl ThreadPage {
             _watch: cx.watch_thread(thread),
             _subscriptions,
         };
+        if crate::ui::is_touch(cx) {
+            this._subscriptions
+                .push(cx.on_focus_out(&this.hand, window, |_, _, _, cx| cx.notify()));
+        }
         this.refresh(window, cx);
         this.read(window, cx);
         this
@@ -511,6 +538,9 @@ impl ThreadPage {
     }
 
     fn close_panel(&mut self, _: &ClosePanel, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::is_touch(cx) && self.touch_back(window, cx) {
+            return;
+        }
         if self.history.take().is_none() && !std::mem::take(&mut self.notes_open) {
             return cx.propagate();
         }

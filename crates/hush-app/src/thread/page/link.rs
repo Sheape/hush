@@ -102,6 +102,10 @@ impl ThreadPage {
     }
 
     fn close_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::is_touch(cx) {
+            self.touch_back(window, cx);
+            return;
+        }
         if let Some(link) = self.dismiss_link(cx) {
             link.field.update(cx, |field, cx| field.focus(window, cx));
             cx.notify();
@@ -110,8 +114,7 @@ impl ThreadPage {
 
     pub(super) fn link_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let link = self.link.as_ref()?;
-        let at = link.words.start..link.words.start;
-        let place = link.field.read(cx).bounds(&at, cx)?;
+        let touch = crate::ui::is_touch(cx);
         let button = |id: &'static str, icon, label: &'static str| {
             Button::new(id)
                 .ghost()
@@ -129,6 +132,7 @@ impl ThreadPage {
             .aria_label("Link")
             .occlude()
             .w(px(360.))
+            .when(touch, |card| card.absolute().top_0().left_0().w_full())
             .p(px(6.))
             .gap_1()
             .glass_float(cx)
@@ -140,6 +144,7 @@ impl ThreadPage {
             .child(
                 Input::new(&link.address)
                     .appearance(false)
+                    .for_fingers(cx)
                     .aria_label("Web address"),
             )
             .child(
@@ -166,6 +171,11 @@ impl ThreadPage {
                 this.mark(cx);
                 cx.notify();
             }));
+        if touch {
+            return Some(card.into_any_element());
+        }
+        let at = link.words.start..link.words.start;
+        let place = link.field.read(cx).bounds(&at, cx)?;
         let place = anchored()
             .position(place.bottom_left() + point(px(0.), px(6.)))
             .snap_to_window_with_margin(px(8.))

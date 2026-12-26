@@ -44,6 +44,7 @@ pub struct Prompt {
     placeholder: SharedString,
     label: SharedString,
     lines: (usize, usize),
+    compact: bool,
     /// Pictures being read. A message without them would be sent by mistake.
     reading: Vec<Task<()>>,
     unread: usize,
@@ -95,6 +96,7 @@ impl Prompt {
             placeholder: SharedString::default(),
             label: SharedString::default(),
             lines: (rows, 8),
+            compact: false,
             reading: Vec::new(),
             unread: 0,
             _subscriptions,
@@ -229,7 +231,11 @@ impl Prompt {
         }
     }
 
-    pub(super) fn fit(&mut self, least: usize, most: usize, cx: &mut Context<Self>) {
+    pub(super) fn fit(&mut self, least: usize, most: usize, compact: bool, cx: &mut Context<Self>) {
+        if self.compact != compact {
+            self.compact = compact;
+            cx.notify();
+        }
         if self.lines != (least, most) {
             self.lines = (least, most);
             self.input
@@ -316,8 +322,15 @@ impl Prompt {
                 .pr(px(6.))
                 .rounded(px(12.))
                 .bg(wash)
-                .child(
-                    v_flex()
+                .child(match self.compact {
+                    true => div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(quiet)
+                        .child(quote.text.clone())
+                        .into_any_element(),
+                    false => v_flex()
                         .flex_1()
                         .min_w_0()
                         .child(
@@ -333,8 +346,9 @@ impl Prompt {
                                 .text_color(quiet)
                                 .line_clamp(2)
                                 .child(quote.text.clone()),
-                        ),
-                )
+                        )
+                        .into_any_element(),
+                })
                 .child(
                     Button::new(("remove-quote", ix))
                         .xsmall()
@@ -353,11 +367,12 @@ impl Prompt {
         });
         v_flex()
             .id("quotes")
-            .max_h(px(150.))
+            .max_h(px(if self.compact { 64. } else { 150. }))
             .overflow_y_scroll()
             .gap_1()
             .px_2()
             .pt_2()
+            .when(self.compact, |this| this.pt(px(4.)))
             .children(quotes)
     }
 

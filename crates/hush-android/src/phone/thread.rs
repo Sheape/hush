@@ -1,10 +1,10 @@
 //! A thread, and on a second page all that stands around it on a large screen.
 
-use super::{bar, go_back};
+use super::{Phone, bar};
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, StyledExt as _,
+        ActiveTheme as _, StyledExt as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
         v_flex,
     },
@@ -16,7 +16,7 @@ use hush_app::{
     shell::{cached, page::Page},
     sidebar::{archive_thread, delete_thread, is_large_text},
     theme::ActiveHush as _,
-    thread::{Header, StopEverything},
+    thread::{Header, StopEverything, ThreadView},
     ui::ForFingers as _,
 };
 use hush_core::ids::ThreadId;
@@ -24,6 +24,7 @@ use hush_core::ids::ThreadId;
 pub struct ThreadScreen {
     thread: ThreadId,
     page: Page,
+    phone: WeakEntity<Phone>,
     /// The title, the links and the mode, for the second page.
     header: Entity<Header>,
     details: bool,
@@ -31,12 +32,18 @@ pub struct ThreadScreen {
 }
 
 impl ThreadScreen {
-    pub fn new(thread: ThreadId, page: Page, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        thread: ThreadId,
+        page: Page,
+        phone: WeakEntity<Phone>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focused = page.focused.clone().expect("a thread's page");
         Self {
             thread,
-            header: cx.new(|cx| Header::new(thread, focused, cx)),
+            header: cx.new(|cx| Header::details(thread, focused, cx)),
             page,
+            phone,
             details: false,
             _subscriptions: [fleet::repaint_on(
                 [Topic::Threads, Topic::Agents, Topic::Status],
@@ -46,21 +53,40 @@ impl ThreadScreen {
     }
 
     /// Show what one came for.
-    pub fn show_spot(&mut self, cx: &mut Context<Self>) {
-        self.page.show_spot(cx);
+    pub fn show_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.show_spot(cx) {
+            self.details = false;
+            if window.has_focused_input(cx) {
+                window.blur(cx);
+            }
+            cx.notify();
+        }
     }
 
     /// Whether there was something of its own to go back from.
-    pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
-        let was = std::mem::take(&mut self.details);
-        cx.notify();
-        was
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if std::mem::take(&mut self.details) {
+            cx.notify();
+            return true;
+        }
+        let thread = self
+            .page
+            .main
+            .clone()
+            .downcast::<ThreadView>()
+            .expect("a thread's view");
+        thread.update(cx, |thread, cx| thread.touch_back(window, cx))
+    }
+
+    fn back_button(&self) -> impl Fn(&mut Window, &mut App) + use<> {
+        let phone = self.phone.clone();
+        move |window, cx| {
+            let _ = phone.update(cx, |phone, cx| phone.back(window, cx));
+        }
     }
 
     fn talk(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let back = |_: &mut Window, cx: &mut App| {
-            go_back(cx);
-        };
+        let back = self.back_button();
         let (title, place, running) = {
             let fleet = cx.fleet();
             let Some(thread) = fleet.thread(self.thread) else {
@@ -74,6 +100,9 @@ impl ThreadScreen {
             let running = agents.filter(|a| a.online && a.status.is_active()).count();
             (thread.title.clone(), place.join(" on "), running)
         };
+        let safe = window.insets().effective();
+        let height = window.viewport_size().height - safe.top - safe.bottom;
+        let short = height < window.rem_size() * 16.;
         let quiet = cx.theme().muted_foreground;
         let words = v_flex()
             .id("about")
@@ -92,11 +121,13 @@ impl ThreadScreen {
                     .id("title")
                     .test_support()
                     .font_semibold()
-                    .line_clamp(2)
+                    .line_clamp(if short { 1 } else { 2 })
                     .text_ellipsis()
                     .child(title),
             )
-            .child(div().truncate().text_xs().text_color(quiet).child(place))
+            .when(!short, |this| {
+                this.child(div().truncate().text_xs().text_color(quiet).child(place))
+            })
             .on_click(cx.listener(|this, _, _, cx| this.open_details(cx)));
         let stop = (running > 0).then(|| {
             Button::new("stop")
@@ -133,10 +164,7 @@ impl ThreadScreen {
     }
 
     fn details(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let this = cx.weak_entity();
-        let back = move |_: &mut Window, cx: &mut App| {
-            let _ = this.update(cx, |this, cx| this.back(cx));
-        };
+        let back = self.back_button();
         let id = self.thread;
         let archived = cx.fleet().thread(id).is_some_and(|t| t.archived);
         let (archive, icon) = match archived {
@@ -225,7 +253,26 @@ mod tests {
                 assert!(about.label().unwrap().contains("Stream texture uploads"));
                 assert!(title.size.width >= px(width - 32.));
                 assert!(title.size.height > window.rem_size());
-                assert!(about.bounds().bottom() <= window.find("agents").bounds().top());
+                let views = window.find("views").bounds();
+                assert!(about.bounds().bottom() <= views.top());
+                assert_eq!(views.size.height, px(48.));
+                assert!(views.bottom() <= window.find("agents").bounds().top());
+                let mut left = px(0.);
+                for (id, name) in [
+                    ("view-chat", "Chat"),
+                    ("view-map", "Map"),
+                    ("view-page", "Page"),
+                ] {
+                    let tab = window.find(id);
+                    let area = tab.bounds();
+                    assert!(tab.visible() && tab.label().unwrap().starts_with(name));
+                    assert_eq!(tab.selected(), Some(name == "Chat"));
+                    assert_eq!(area.left(), left);
+                    assert!((area.size.width - px(width / 3.)).abs() <= px(1.));
+                    assert_eq!(area.size.height, views.size.height);
+                    left = area.right();
+                }
+                assert_eq!(left, px(width));
                 for control in ["back", "stop", "details"] {
                     assert!(window.find(control).bounds().bottom() <= title.top());
                 }

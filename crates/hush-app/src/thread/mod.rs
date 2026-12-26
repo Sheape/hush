@@ -30,7 +30,7 @@ use crate::{
     shell::cached,
     toast,
     ui::{
-        Answers as _, Empty, is_touch,
+        Answers as _, Empty, is_touch, keyboard_visible,
         status::{self, Tone},
     },
 };
@@ -273,10 +273,14 @@ impl ThreadView {
                     }
                 }),
                 cx.observe(&nav::navigator(cx), |_, _, cx| cx.notify()),
-                cx.observe(&focused, |this, focused, cx| {
+                cx.observe_in(&focused, window, |this, focused, window, cx| {
                     let focused = focused.read(cx);
-                    if this.shown != focused.view || this.carrying != focused.is_carrying() {
+                    let changed = this.shown != focused.view;
+                    if changed || this.carrying != focused.is_carrying() {
                         cx.notify();
+                    }
+                    if changed && is_touch(cx) && window.has_focused_input(cx) {
+                        window.blur(cx);
                     }
                 }),
                 cx.subscribe(&composer, |this, composer, _: &RoomChanged, cx| {
@@ -295,12 +299,25 @@ impl ThreadView {
     }
 
     fn show(&mut self, view: View, cx: &mut Context<Self>) {
-        // A small screen has only the chat.
-        if !is_touch(cx) {
-            let thread = self.thread;
-            self.focused
-                .update(cx, |focused, cx| focused.show(view, thread, cx));
+        let thread = self.thread;
+        self.focused
+            .update(cx, |focused, cx| focused.show(view, thread, cx));
+    }
+
+    pub fn touch_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.focused.read(cx).view {
+            View::Chat => return false,
+            View::Page => {
+                if let Some(page) = &self.page
+                    && page.update(cx, |page, cx| page.touch_back(window, cx))
+                {
+                    return true;
+                }
+            }
+            View::Map => {}
         }
+        self.show(View::Chat, cx);
+        true
     }
 
     fn map(&mut self, cx: &mut Context<Self>) -> Entity<Map> {
@@ -534,11 +551,14 @@ impl Render for ThreadView {
         };
         v_flex()
             .size_full()
-            // A small screen has it on a page of its own, and no panel that lists the agents.
             .map(|this| match is_touch(cx) {
                 false => this.child(pane(header::HEIGHT, self.header.clone().into())),
-                true if lanes => this, // they say above each column who it is
-                true => this.child(pane(agent_strip::HEIGHT, self.strip.clone().into())),
+                true if keyboard_visible(window) => this,
+                true => this
+                    .child(self.header.clone())
+                    .when(self.shown == View::Chat && !lanes, |this| {
+                        this.child(pane(agent_strip::HEIGHT, self.strip.clone().into()))
+                    }),
             })
             .child(
                 div()

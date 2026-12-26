@@ -24,7 +24,7 @@ use gpui_kit::{
 use hush_protocol::Request;
 
 impl ThreadPage {
-    fn is_shared(&self, cx: &App) -> bool {
+    pub(super) fn is_shared(&self, cx: &App) -> bool {
         cx.fleet()
             .thread(self.thread)
             .is_some_and(|thread| thread.page_shared)
@@ -85,7 +85,7 @@ impl ThreadPage {
             })
     }
 
-    fn sharing_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn sharing_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let shared = self.is_shared(cx);
         let quiet = cx.theme().muted_foreground;
         let works = self.sharing.is_none() && self.daemon(cx).is_some();
@@ -103,6 +103,7 @@ impl ThreadPage {
             .role(Role::Group)
             .aria_label("Agent editing")
             .w(px(310.))
+            .when(crate::ui::is_touch(cx), |card| card.w_full())
             .p_4()
             .gap_2()
             .glass_float(cx)

@@ -29,6 +29,7 @@ pub enum For {
         plain: bool,
     },
     Blocks,
+    Insert(BlockId),
 }
 
 pub struct Menu {
@@ -232,6 +233,7 @@ impl Menu {
         let query = self.query.trim().to_lowercase();
         let all: Vec<&Entry> = match self.what {
             For::Line { .. } => LINES.iter().collect(),
+            For::Insert(_) => LINES[TURNS..].iter().chain(&LINES[..TURNS]).collect(),
             For::Blocks => BLOCKS.iter().chain(&LINES[..TURNS]).collect(),
         };
         let fits = |entry: &&Entry| {
@@ -369,8 +371,16 @@ impl ThreadPage {
             return;
         };
         cx.notify();
-        let For::Line { id, start, .. } = menu.what else {
-            return self.pick_for_blocks(does, window, cx);
+        let (id, start) = match menu.what {
+            For::Blocks => return self.pick_for_blocks(does, window, cx),
+            For::Line { id, start, .. } => (id, start),
+            For::Insert(id) => {
+                let Some(ix) = self.block_index(id).filter(|_| self.is_writing(cx)) else {
+                    return;
+                };
+                let ix = self.empty_below(ix, window, cx);
+                (self.id(ix), 0)
+            }
         };
         let (Some(ix), Some(field)) = (self.block_index(id), self.field()) else {
             return;
@@ -408,10 +418,13 @@ impl ThreadPage {
         }
     }
 
-    pub(super) fn menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn menu(&self, room: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let entries = menu.entries();
+        let touch = is_touch(cx);
         let (place, blocks) = match menu.what {
+            For::Insert(_) => (Point::default(), false),
+            For::Line { .. } if touch => (Point::default(), false),
             For::Blocks => (menu.place, true),
             For::Line { start, .. } => {
                 let field = self.field()?;
@@ -420,7 +433,8 @@ impl ThreadPage {
             }
         };
         let quiet = cx.theme().muted_foreground;
-        let height = if is_touch(cx) { px(44.) } else { px(32.) };
+        let height = if touch { crate::ui::FINGER } else { px(32.) };
+        let available = (self.area.size.height - room - px(12.)).max(height);
         let rows = entries.iter().enumerate().map(|(at, entry)| {
             let icon = Icon::new(entry.icon).size(px(16.)).text_color(quiet);
             let heading = (blocks && matches!(entry.does, Does::Turn(Kind::Text))).then(|| {
@@ -470,6 +484,12 @@ impl ThreadPage {
             })
             .occlude()
             .w(px(264.))
+            .when(touch, |menu| {
+                menu.absolute()
+                    .top_0()
+                    .left(px(6.))
+                    .w((self.area.size.width - px(12.)).clamp(px(0.), px(340.)))
+            })
             .p(px(6.))
             .glass_float(cx)
             .rounded(px(18.))
@@ -478,7 +498,11 @@ impl ThreadPage {
             .child(
                 v_flex()
                     .id("page-menu-rows")
-                    .max_h(px(330.))
+                    .max_h(if touch {
+                        available.min(px(396.))
+                    } else {
+                        px(330.)
+                    })
                     .overflow_y_scroll()
                     .track_scroll(&menu.scroll)
                     .children(rows)
@@ -495,6 +519,9 @@ impl ThreadPage {
                 this.menu = None;
                 cx.notify();
             }));
+        if touch {
+            return Some(card.into_any_element());
+        }
         let place = anchored()
             .position(place)
             .snap_to_window_with_margin(px(8.))
@@ -507,6 +534,14 @@ impl ThreadPage {
         if !self.is_writing(cx) {
             return;
         }
+        if is_touch(cx) {
+            return self.show_menu(For::Insert(self.id(ix)), Point::default(), cx);
+        }
+        let ix = self.empty_below(ix, window, cx);
+        self.open_menu(self.id(ix), 0, true, cx);
+    }
+
+    fn empty_below(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> usize {
         let empty = self.kind(ix) == Kind::Text && self.doc.blocks()[ix].source().is_empty();
         let ix = match empty {
             true => ix,
@@ -516,6 +551,6 @@ impl ThreadPage {
             }
         };
         self.go(ix, To::Start, window, cx);
-        self.open_menu(self.id(ix), 0, true, cx);
+        ix
     }
 }

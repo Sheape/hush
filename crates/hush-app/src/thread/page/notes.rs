@@ -111,6 +111,9 @@ impl ThreadPage {
         if notes == self.notes {
             return false;
         }
+        if notes.is_empty() && crate::ui::is_touch(cx) {
+            self.notes_open = false;
+        }
         self.notes = notes;
         true
     }
@@ -118,7 +121,9 @@ impl ThreadPage {
     fn dismiss(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         cx.default_global::<Held>().dismissed.insert(id);
         self.take_notes(cx);
-        self.take_focus(window, cx);
+        if !crate::ui::is_touch(cx) {
+            self.take_focus(window, cx);
+        }
     }
 
     /// Put the agent's words in, unless the passage is no longer the one it read.

@@ -9,7 +9,7 @@ use crate::{
     fleet::{self, FleetExt as _, Topic},
     nav::OpenNewThread,
     probe,
-    shell::chrome::{Glass as _, Look, icon_button, tab},
+    shell::chrome::{Glass as _, Look, icon_button, pressable, tab},
     theme::ActiveHush as _,
     ui::{FINGER, ForFingers as _, is_touch, menu_item, open_link},
 };
@@ -45,6 +45,7 @@ pub struct Header {
     thread: ThreadId,
     focused: Entity<Focused>,
     chips: ScrollHandle,
+    details: bool,
     /// Of the tabs, for the arrow keys.
     tabs: [FocusHandle; 3],
     /// Answers that came while the user looked at something else.
@@ -60,6 +61,7 @@ impl Header {
             thread,
             title: None,
             chips: ScrollHandle::new(),
+            details: false,
             tabs: [0; 3].map(|_| cx.focus_handle().tab_stop(true)),
             unread: 0,
             _subscriptions: [
@@ -77,6 +79,13 @@ impl Header {
                 }),
             ],
             focused,
+        }
+    }
+
+    pub fn details(thread: ThreadId, focused: Entity<Focused>, cx: &mut Context<Self>) -> Self {
+        Self {
+            details: true,
+            ..Self::new(thread, focused, cx)
         }
     }
 
@@ -102,9 +111,20 @@ impl Header {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let now = self.focused.read(cx).view;
+        let touch = is_touch(cx);
         let note = |n: usize| {
-            let shown = (n > 0).then(|| n.to_string());
-            shown.map(|n| div().text_size(rems(0.8125)).opacity(0.75).child(n))
+            let shown = match n {
+                0 => return None,
+                100.. if touch => "99+".to_string(),
+                n => n.to_string(),
+            };
+            Some(
+                div()
+                    .text_size(rems(0.8125))
+                    .when(touch, |this| this.text_size(px(14.)))
+                    .opacity(0.75)
+                    .child(shown),
+            )
         };
         let words = |n: usize, what: &str| match n {
             0 => String::new(),
@@ -112,14 +132,41 @@ impl Header {
         };
         let tab = |at: usize, id, icon, label: &'static str, view, note, more: String| {
             let on = now == view;
-            let icon = Icon::new(icon).size(px(16.));
-            tab(id, icon, label, !narrow, on, Look::Solid, cx)
+            let control = if touch {
+                let theme = cx.theme();
+                pressable(id, label, cx)
+                    .aria_selected(on)
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(48.))
+                    .justify_center()
+                    .gap(px(5.))
+                    .whitespace_nowrap()
+                    .font_medium()
+                    .text_size((theme.font_size * 0.875).min(px(20.)))
+                    .text_color(if on {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .border_b_2()
+                    .border_color(if on {
+                        theme.primary
+                    } else {
+                        transparent_black()
+                    })
+                    .child(label)
+            } else {
+                let icon = Icon::new(icon).size(px(16.));
+                tab(id, icon, label, !narrow, on, Look::Solid, cx)
+            };
+            control
                 .role(Role::Tab)
                 .aria_label(format!("{label}{more}"))
                 .track_focus(&self.tabs[at])
                 .children(note)
                 // Without words it has a tooltip already.
-                .when(!narrow, |this| {
+                .when(!narrow && !touch, |this| {
                     this.tooltip(move |window, cx| {
                         let tip = match view {
                             View::Chat => Tooltip::new("What was said").action(&ShowChat, None),
@@ -140,9 +187,10 @@ impl Header {
             .role(Role::TabList)
             .aria_label("How to look at this thread")
             .flex_none()
-            .p(px(4.))
-            .gap(px(2.))
-            .glass_bar(cx)
+            .map(|this| match touch {
+                true => this.w_full(),
+                false => this.p(px(4.)).gap(px(2.)).glass_bar(cx),
+            })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let by = match event.keystroke.key.as_str() {
                     _ if event.keystroke.modifiers.modified() => return,
@@ -442,8 +490,16 @@ fn fades(chips: &ScrollHandle, background: Hsla) -> impl IntoElement + use<> {
 impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::rendered("header", cx);
-        if is_touch(cx) {
+        if self.details {
             return self.contents(None, cx);
+        }
+        if is_touch(cx) {
+            let running = cx
+                .fleet()
+                .thread_agents(self.thread)
+                .filter(is_active)
+                .count();
+            return self.tabs(false, running, cx).into_any_element();
         }
         let view = cx.entity();
         container_query(move |size, _, cx| {
@@ -454,7 +510,6 @@ impl Render for Header {
 }
 
 impl Header {
-    /// `width` is that of a window. A small screen has no other ways to look at a thread.
     fn contents(&mut self, width: Option<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let id = self.thread;
         let (title, chips, running) = {

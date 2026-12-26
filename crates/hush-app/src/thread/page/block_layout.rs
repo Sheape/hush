@@ -167,7 +167,7 @@ impl ThreadPage {
             if this.menu_key("escape", window, cx) {
                 return true;
             }
-            let open = this.history.is_some() || this.notes_open;
+            let open = this.history.is_some() || this.notes_open || this.touch_menu.is_some();
             let Some(ix) = this.here().filter(|_| !open && this.is_writing(cx)) else {
                 return false;
             };
@@ -606,6 +606,7 @@ impl ThreadPage {
         let chosen = self.chosen_range().is_some_and(|range| range.contains(&ix));
         if let View::Words(words) = &view {
             let hint = match kind {
+                Kind::Text if is_touch(cx) && (self.blocks() == 1 || active) => "Write here",
                 Kind::Text if self.blocks() == 1 && !active => {
                     "Write here, or press / for headings, lists, tables and files"
                 }
@@ -762,17 +763,32 @@ impl ThreadPage {
                 .px(px(3.))
                 .child(format!("{}.", self.doc.number(ix)))
                 .into_any_element(),
-            Kind::Task(done) => place
-                .child(
-                    Checkbox::new(("task", id as usize))
-                        .checked(done)
-                        .tab_stop(false)
-                        .accessibility_label(first_words(&self.doc, ix))
-                        .on_change(cx.listener(move |this, on: &bool, window, cx| {
-                            this.tick(id, *on, window, cx);
-                        })),
-                )
-                .into_any_element(),
+            Kind::Task(done) => {
+                place
+                    .for_fingers(cx)
+                    .child(
+                        Checkbox::new(("task", id as usize))
+                            .checked(done)
+                            .tab_stop(false)
+                            .accessibility_label(first_words(&self.doc, ix))
+                            .on_change(cx.listener(move |this, on: &bool, window, cx| {
+                                if is_touch(cx) {
+                                    cx.stop_propagation();
+                                }
+                                this.tick(id, *on, window, cx);
+                            })),
+                    )
+                    .map(|place| match is_touch(cx) {
+                        true => place
+                            .id(("tick", id as usize))
+                            .test_support()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.tick(id, !done, window, cx)
+                            }))
+                            .into_any_element(),
+                        false => place.into_any_element(),
+                    })
+            }
             _ => return None,
         })
     }
@@ -852,9 +868,14 @@ impl ThreadPage {
         });
         h_flex()
             .h(line)
-            .w(self.gutter(cx) - px(4.))
+            .w(if touch {
+                self.gutter(cx)
+            } else {
+                self.gutter(cx) - px(4.)
+            })
             .justify_end()
-            .when(!(active && touch), |this| {
+            .when(touch && !active, |this| this.invisible())
+            .when(!touch, |this| {
                 this.invisible().group_hover("block", |this| this.visible())
             })
             .children(add)

@@ -4,18 +4,21 @@
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Empty, Entity, IntoElement as _, Pixels,
     PlatformInput, Point, Role, ScrollDelta, ScrollEvent, TestAppContext, WindowBounds,
-    WindowOptions, point, px, size,
+    WindowOptions,
+    component::WindowExt as _,
+    point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use hush_android::phone::Phone;
 use hush_app::{
     demo,
-    fleet::FleetExt as _,
+    fleet::{DaemonId, FleetExt as _},
     nav::{self, Route},
     prefs::Prefs,
     theme::{self, TextSize},
     ui::{FINGER, Touch},
 };
+use hush_protocol::{Request, Response};
 use std::rc::Rc;
 
 const WIDTH: Pixels = px(411.);
@@ -396,6 +399,113 @@ async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppCont
     // What is left of the plan gives way first, and only where it has to.
     assert!(plans.contains(&("busy", 480, TextSize::Normal, 1.)));
     assert!(!plans.contains(&("busy", 320, TextSize::Largest, 2.)));
+}
+
+#[gpui_kit::test]
+async fn thread_views_go_back_through_chat(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("busy", window, cx);
+    let thread = now(cx);
+    assert!(sees("agents", window, cx));
+    click("view-map", window, cx);
+    assert!(sees("map", window, cx));
+    assert!(!sees("agents", window, cx));
+    click("details", window, cx);
+    assert!(!sees("views", window, cx));
+    back(window, cx);
+    assert!(sees("map", window, cx));
+    click("back", window, cx);
+    assert!(sees("transcript", window, cx));
+    click("view-page", window, cx);
+    assert!(sees("thread-page", window, cx));
+    assert!(!sees("agents", window, cx));
+    click("page-more", window, cx);
+    assert!(sees("page-popup", window, cx));
+    back(window, cx);
+    assert!(!sees("page-popup", window, cx));
+    assert!(sees("thread-page", window, cx));
+    back(window, cx);
+    assert!(sees("agents", window, cx));
+    assert_eq!(now(cx), thread);
+    back(window, cx);
+    assert_eq!(now(cx), Route::Threads);
+}
+
+#[gpui_kit::test]
+async fn thread_views_dismiss_typing_without_losing_page_edits(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("solo", window, cx);
+    click("view-page", window, cx);
+    click("page-end", window, cx);
+    cx.update_window(window, |_, window, cx| window.input("A draft", cx))
+        .unwrap();
+    draw(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        assert!(window.has_focused_input(cx));
+        window.press("alt-2", cx);
+    })
+    .unwrap();
+    draw(window, cx);
+    assert!(sees("map", window, cx));
+    cx.update_window(window, |_, window, cx| {
+        assert!(!window.has_focused_input(cx))
+    })
+    .unwrap();
+    click("view-page", window, cx);
+    click("page-end", window, cx);
+    cx.update_window(window, |_, window, cx| window.input("Another line", cx))
+        .unwrap();
+    draw(window, cx);
+    cx.update_window(window, |_, window, cx| window.press("secondary-s", cx))
+        .unwrap();
+    draw(window, cx);
+    let Route::Thread(thread) = now(cx) else {
+        panic!("not a thread")
+    };
+    let read = Request::ReadPage {
+        thread,
+        revision: None,
+    };
+    let response = cx
+        .update(|cx| cx.call(DaemonId::LOCAL, read))
+        .await
+        .unwrap();
+    let Response::Page { page } = response else {
+        panic!("not a page")
+    };
+    assert_eq!(page.markdown, "A draft\n\nAnother line");
+}
+
+#[gpui_kit::test]
+async fn thread_views_yield_to_message_and_approval_links(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("thread", window, cx);
+    let Route::Thread(thread) = now(cx) else {
+        panic!("not a thread")
+    };
+    let (message, request) = cx.update(|cx| {
+        let fleet = cx.fleet();
+        let message = fleet.transcript(thread).unwrap().items[0].id;
+        let request = fleet.thread_requests(thread).next().unwrap().id;
+        (message, request)
+    });
+    click("view-map", window, cx);
+    click("details", window, cx);
+    cx.update(|cx| nav::go_to(thread, nav::Spot::Item(message), cx));
+    draw(window, cx);
+    assert!(sees(
+        (ElementId::from("message"), message.to_string()),
+        window,
+        cx
+    ));
+    click("view-page", window, cx);
+    assert!(sees("thread-page", window, cx));
+    cx.update(|cx| nav::go_to(thread, nav::Spot::Request(request), cx));
+    draw(window, cx);
+    assert!(sees("transcript", window, cx));
+    assert!(sees("request", window, cx));
+    back(window, cx);
+    assert_eq!(now(cx), Route::Threads);
 }
 
 /// Back undoes one step at a time and never reaches the agent, for which Escape is a stop.

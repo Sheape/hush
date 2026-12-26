@@ -18,8 +18,11 @@ use crate::{
     nav::{self, Route},
     shell::chrome::Glass as _,
     theme::ActiveHush as _,
-    thread::Focused,
-    ui::{AgentAvatar, AvatarSize, FINGER, ForFingers as _, agent_spec::SpecButton, fmt, is_touch},
+    thread::{Focused, View},
+    ui::{
+        AgentAvatar, AvatarSize, FINGER, ForFingers as _, agent_spec::SpecButton, fmt, is_touch,
+        keyboard_visible,
+    },
 };
 pub use card::everything_allowed;
 use drafts::Draft;
@@ -27,7 +30,7 @@ pub use drafts::Quote;
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         menu::{DropdownMenu as _, PopupMenuItem},
@@ -54,6 +57,7 @@ const CONTEXT: &str = "Composer";
 /// Title bar and the head of the thread.
 const ABOVE: Pixels = px(156.);
 const WIDEST: Pixels = px(704.);
+const COMPACT: Pixels = px(52.);
 const ROUND: Pixels = px(29.);
 /// Between the end of the transcript and what floats over it.
 const GAP: Pixels = px(18.);
@@ -760,6 +764,25 @@ impl Composer {
         )
     }
 
+    fn compact(&self, target: &Target, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let label: SharedString = format!("Message {}", target.name).into();
+        h_flex()
+            .id("compose-message")
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .tab_index(0)
+            .w_full()
+            .h(COMPACT)
+            .px(px(12.))
+            .gap(px(10.))
+            .text_size(window.rem_size().min(px(22.)))
+            .text_color(cx.theme().muted_foreground)
+            .child(AgentAvatar::from_seed(target.seed))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(Icon::new(IconName::Pencil).size(px(18.)))
+            .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)))
+    }
+
     fn writing(
         &self,
         target: &Target,
@@ -805,7 +828,12 @@ impl Composer {
             }
         };
         self.prompt.update(cx, |prompt, cx| {
-            prompt.fit(least, most, cx);
+            prompt.fit(
+                least,
+                most,
+                short && self.focused.read(cx).view != View::Chat,
+                cx,
+            );
             prompt.set_labeled_placeholder(hint.clone(), hints[0].clone(), window, cx);
         });
         let edge = match self.prompt.read(cx).has_focus(window, cx) {
@@ -1001,14 +1029,43 @@ impl Render for Composer {
             return div().into_any_element();
         };
         let height = window.viewport_size().height;
-        let waits = |requests: &Entity<Requests>| !requests.read(cx).is_empty();
+        let waiting = self
+            .requests
+            .as_ref()
+            .is_some_and(|r| !r.read(cx).is_empty());
+        let view = self.focused.read(cx).view;
+        let reading = is_touch(cx) && view != View::Chat;
+        let writing = reading && self.prompt.read(cx).has_focus(window, cx);
+        if reading
+            && view == View::Page
+            && !writing
+            && !waiting
+            && (keyboard_visible(window) || window.has_focused_input(cx))
+            && window
+                .context_stack()
+                .iter()
+                .any(|context| context.contains("PageBlocks"))
+        {
+            self.measured(px(0.), cx);
+            return div().into_any_element();
+        }
+        let compact = reading
+            && !writing
+            && !(self.field.height > COMPACT && base::GlobalState::is_in_deferred_context(cx))
+            && match waiting {
+                true => self.available < window.rem_size() * 10.,
+                false => self.prompt.read(cx).untouched(cx),
+            };
         let short = is_touch(cx)
             && self.available > px(0.)
             && self.available < window.rem_size() * 16.
-            && self.requests.as_ref().is_some_and(waits);
+            && (waiting || reading);
         let below = match &target.inside {
             None => {
-                let field = self.writing(&target, short, window, cx);
+                let field = match compact {
+                    true => self.compact(&target, window, cx),
+                    false => self.writing(&target, short, window, cx),
+                };
                 self.on_surface(field, cx)
             }
             Some((host, name)) => {
@@ -1057,7 +1114,7 @@ impl Render for Composer {
                 false => below,
             };
         };
-        let requests = (!requests.read(cx).is_empty()).then(|| requests.clone());
+        let requests = waiting.then(|| requests.clone());
         let (side, bottom) = match is_touch(cx) {
             true => (px(10.), px(10.)),
             false if height < SMALL => (px(24.), px(12.)),
@@ -1069,6 +1126,11 @@ impl Render for Composer {
         };
         if let Some(requests) = &requests {
             let room = (tallest - self.field.height - APART).max(px(0.));
+            let room = if reading {
+                room.min(tallest * 0.6)
+            } else {
+                room
+            };
             requests.update(cx, |requests, cx| requests.fit(room, cx));
         }
         let below = div().relative().flex_none().w_full().child(below);
