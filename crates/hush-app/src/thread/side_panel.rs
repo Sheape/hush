@@ -112,7 +112,11 @@ impl SidePanel {
             scroll: ScrollHandle::new(),
             _subscriptions: [
                 fleet::repaint_on(topics, cx),
-                cx.observe(&focused, |_, _, cx| cx.notify()),
+                cx.observe(&focused, |this, focused, cx| {
+                    // It may end while this is hidden and not drawn.
+                    this.handing &= focused.read(cx).hand.is_some();
+                    cx.notify();
+                }),
                 cx.observe(&spent, |_, _, cx| cx.notify()),
             ],
             _minute: time::every_minute(cx),

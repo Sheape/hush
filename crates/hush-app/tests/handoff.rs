@@ -10,14 +10,14 @@ use gpui_kit::{
 use hush_app::{
     demo,
     fleet::{DaemonId, FleetExt as _},
-    nav::{self, Route},
+    nav::{self, Route, Spot},
     prefs::Prefs,
     shell::Shell,
 };
 use hush_core::{
     agent::{Agent, AgentOrigin, AgentSpec, AgentStatus},
     event::Event,
-    ids::{AgentId, ThreadId},
+    ids::{AgentId, ItemId, ThreadId},
     orchestration::Orchestration,
 };
 use hush_protocol::Request;
@@ -128,6 +128,10 @@ impl Page<'_> {
     fn drag(&mut self, from: impl Into<ElementId>, to: Point<Pixels>) {
         self.lift(from, to);
         self.release(to);
+    }
+    /// Whether there is a drawer, and the side talk or the task in it.
+    fn beside(&mut self) -> [bool; 3] {
+        ["drawer", "side-talk", "handoff"].map(|id| self.there(id))
     }
     fn agents(&mut self) -> Vec<Agent> {
         let thread = self.thread;
@@ -321,6 +325,107 @@ async fn a_small_window_shows_where_to_drop_and_what_was_dropped(cx: &mut TestAp
     assert!(page.there("handoff"), "{}", page.there("drawer"));
     page.write("And on the tablet");
     assert!(page.there("handoff"));
+}
+
+#[gpui_kit::test]
+async fn one_can_write_at_once_after_closing_it_in_a_small_window(cx: &mut TestAppContext) {
+    let mut page = open("thread", 820., cx).await;
+    let free = page.agent(|a| a.status == AgentStatus::Done);
+    let evict = page.agent(|a| a.task.as_deref().is_some_and(|t| t.starts_with("Evict")));
+    page.press("alt-2");
+    let target = page.middle(card(evict.id));
+
+    page.drag(card(free.id), target);
+    assert!(page.there("drawer") && page.there("handoff"));
+    page.press("secondary-alt-b");
+    assert!(!page.there("drawer"));
+
+    page.drag(card(free.id), target);
+    assert!(page.there("handoff"));
+    page.write("Explain the eviction order");
+    page.press("secondary-enter");
+    let sent = page.sent();
+    assert!(
+        matches!(&sent[..], [Request::Send { agent, text, .. }]
+            if *agent == free.id && text.starts_with("Explain the eviction order")),
+        "{sent:?}"
+    );
+}
+
+/// A narrow window with a task being handed over, and a reply one may have a link to.
+async fn handing_over<'a>(cx: &'a mut TestAppContext) -> (Page<'a>, Spot) {
+    let mut page = open("thread", 820., cx).await;
+    let thread = page.thread;
+    let reply = page.act(|_, cx| {
+        let fleet = cx.fleet();
+        let mut items = fleet.transcript(thread).expect("loaded").items.iter();
+        items
+            .find(|item| item.reply_to.is_some())
+            .expect("a reply")
+            .id
+    });
+    let free = page.agent(|a| a.status == AgentStatus::Done);
+    let evict = page.agent(|a| a.task.as_deref().is_some_and(|t| t.starts_with("Evict")));
+    page.press("alt-2");
+    let target = page.middle(card(evict.id));
+    page.drag(card(free.id), target);
+    assert_eq!(page.beside(), [true, false, true]);
+    (page, Spot::Item(reply))
+}
+
+#[gpui_kit::test]
+async fn a_link_to_a_reply_shows_it_instead_of_the_task(cx: &mut TestAppContext) {
+    let (mut page, reply) = handing_over(cx).await;
+    let thread = page.thread;
+    page.act(|_, cx| nav::go_to(thread, reply, cx));
+    assert_eq!(page.beside(), [true, true, false]);
+    page.press("secondary-alt-b");
+    assert_eq!(page.beside(), [false; 3]);
+    page.act(|_, cx| nav::go_to(thread, reply, cx));
+    assert_eq!(page.beside(), [true, true, false], "again");
+}
+
+#[gpui_kit::test]
+async fn a_link_from_elsewhere_shows_a_reply_instead_of_the_task(cx: &mut TestAppContext) {
+    let (mut page, reply) = handing_over(cx).await;
+    let thread = page.thread;
+    page.act(|_, cx| nav::go(Route::Fleet, cx));
+    page.act(|_, cx| nav::go_to(thread, reply, cx));
+    assert_eq!(page.beside(), [true, true, false]);
+}
+
+/// It is found while the page is drawn, and opened just after that.
+#[gpui_kit::test]
+async fn a_reply_stays_closed_when_the_user_went_on_before_it_opened(cx: &mut TestAppContext) {
+    let (mut page, reply) = handing_over(cx).await;
+    let (thread, lead) = (page.thread, page.lead().id);
+    let arrives_then = |page: &mut Page, next: &dyn Fn(&mut App)| {
+        let mut item = page.act(|_, cx| {
+            let fleet = cx.fleet();
+            let mut items = fleet.transcript(thread).expect("loaded").items.iter();
+            let known = items.find(|item| Spot::Item(item.id) == reply);
+            known.expect("the reply").clone()
+        });
+        item.id = ItemId::new();
+        page.act(|_, cx| nav::go_to(thread, Spot::Item(item.id), cx));
+        assert_eq!(page.beside(), [false; 3], "it is not there yet");
+        page.act(|window, cx| {
+            demo::happen(DaemonId::LOCAL, Event::Item { item }, cx);
+            window.render_frame(cx);
+            next(cx);
+        });
+    };
+
+    arrives_then(&mut page, &|_| {});
+    assert_eq!(page.beside(), [true, true, false]);
+    arrives_then(&mut page, &|cx| {
+        nav::go_to(thread, Spot::Agent(lead), cx);
+    });
+    assert_eq!(page.beside(), [false; 3], "another place in the thread");
+    arrives_then(&mut page, &|cx| nav::go(Route::Fleet, cx));
+    assert_eq!(page.beside(), [false; 3], "another page");
+    page.act(|_, cx| nav::go(Route::Thread(thread), cx));
+    assert_eq!(page.beside(), [true, true, false], "it was never shown");
 }
 
 #[gpui_kit::test]

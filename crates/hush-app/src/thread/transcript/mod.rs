@@ -314,9 +314,17 @@ impl Transcript {
             (item.agent, item.reply_to.filter(|_| !self.mixed))
         };
         if let Some(head) = head {
-            return self
-                .focused
-                .update(cx, |focused, cx| focused.reveal_reply(head, cx));
+            let (thread, focused) = (self.thread, self.focused.clone());
+            // Nobody hears of a change made while the window is drawn.
+            cx.defer(move |cx| {
+                let here = nav::current(cx) == Route::Thread(thread);
+                focused.update(cx, |focused, cx| {
+                    if here && focused.view == View::Chat && focused.pending_item == Some(wanted) {
+                        focused.reveal_reply(head, cx);
+                    }
+                });
+            });
+            return;
         }
         let here = self
             .focused
