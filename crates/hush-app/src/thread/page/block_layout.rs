@@ -224,10 +224,14 @@ impl ThreadPage {
 
     /// From the block with the caret to another one.
     fn extend(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(here) = self.here().filter(|_| self.is_writing(cx)) else {
+        let from = match self.chosen {
+            Some(chosen) => self.block_index(chosen.from),
+            None => self.here(),
+        };
+        let Some(from) = from.filter(|_| self.is_writing(cx)) else {
             return false;
         };
-        self.choose(here, to, window, cx);
+        self.choose(from, to, window, cx);
         true
     }
 
@@ -247,14 +251,34 @@ impl ThreadPage {
 
     /// Keys while whole blocks are selected.
     fn blocks_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let keys = stroke.modifiers;
+        let key = stroke.key.as_str();
+        if cfg!(target_os = "linux")
+            && keys == (Modifiers::control() | Modifiers::alt())
+            && stroke.key_char.as_deref().is_none_or(|text| text == key)
+            && !event.prefer_character_input
+        {
+            let kind = match key {
+                "0" => Kind::Text,
+                "1" => Kind::Heading(1),
+                "2" => Kind::Heading(2),
+                "3" => Kind::Heading(3),
+                "7" => Kind::Number,
+                "8" => Kind::Bullet,
+                "9" => Kind::Task(false),
+                _ => return,
+            };
+            self.turn(kind, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let Some(Range { start, end }) = self.chosen_range() else {
             return;
         };
         if !self.hand.is_focused(window) || !self.is_ready() {
             return;
         }
-        let stroke = &event.keystroke;
-        let keys = stroke.modifiers;
         let (first, last) = (0, self.blocks() - 1);
         let chosen = self.chosen.map(|chosen| (chosen.from, chosen.to));
         let head = chosen
@@ -263,7 +287,6 @@ impl ThreadPage {
         let from = chosen
             .and_then(|(from, _)| self.block_index(from))
             .unwrap_or(start);
-        let key = stroke.key.as_str();
         cx.stop_propagation();
         if self.menu.is_some() {
             if self.menu_key(key, window, cx) {

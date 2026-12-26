@@ -89,6 +89,8 @@ actions!(
 const CONTEXT: &str = "ThreadPage";
 
 pub(super) fn init(cx: &mut App) {
+    use gpui_kit::component::input::{MoveToEnd, MoveToStart, Redo, SelectToEnd, SelectToStart};
+
     table::init(cx);
     // The fields have keys of their own for some of these.
     for context in [CONTEXT, "ThreadPage > Input"] {
@@ -113,8 +115,21 @@ pub(super) fn init(cx: &mut App) {
         bind("secondary-shift-h", ShowHistory, Some(context), cx);
     }
     bind("escape", ClosePanel, Some(CONTEXT), cx);
-    bind("tab", MoveIn, Some("PageBlocks"), cx);
-    bind("shift-tab", MoveOut, Some("PageBlocks"), cx);
+    let blocks = Some("PageBlocks");
+    bind("tab", MoveIn, blocks, cx);
+    bind("shift-tab", MoveOut, blocks, cx);
+    bind("secondary-shift-up", SelectToStart, blocks, cx);
+    bind("secondary-shift-down", SelectToEnd, blocks, cx);
+    if cfg!(not(target_os = "macos")) {
+        let field = Some("ThreadPage > Input");
+        bind("ctrl-up", MoveToStart, field, cx);
+        bind("ctrl-down", MoveToEnd, field, cx);
+        bind("ctrl-shift-z", Redo, field, cx);
+        bind("ctrl-home", MoveToStart, blocks, cx);
+        bind("ctrl-end", MoveToEnd, blocks, cx);
+        bind("ctrl-shift-home", SelectToStart, blocks, cx);
+        bind("ctrl-shift-end", SelectToEnd, blocks, cx);
+    }
 }
 
 /// What the list draws.

@@ -638,6 +638,89 @@ async fn whole_blocks_are_selected_moved_and_deleted(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn the_keys_of_the_platform_reach_the_ends_of_the_page(cx: &mut TestAppContext) {
+    let mac = cfg!(target_os = "macos");
+    let before = "one\n\ntwo\n\nthree";
+    let mut desk = open(before, 1320., cx).await;
+    desk.focus();
+    let ends = [
+        ("secondary-up", "secondary-down"),
+        ("ctrl-home", "ctrl-end"),
+    ];
+    for (start, end) in ends.into_iter().take(if mac { 1 } else { 2 }) {
+        for blocks in [false, true] {
+            for (key, written) in [(end, format!("{before}!")), (start, format!("!{before}"))] {
+                desk.keys("secondary-up down end");
+                if blocks {
+                    desk.press("escape");
+                }
+                desk.press(key);
+                desk.write("!");
+                assert_eq!(desk.text().await, written, "{key}, whole blocks: {blocks}");
+                desk.press("secondary-z");
+                assert_eq!(desk.text().await, before);
+            }
+        }
+    }
+
+    let selects = [
+        ("secondary-shift-up", "secondary-shift-down"),
+        ("ctrl-shift-home", "ctrl-shift-end"),
+    ];
+    for (start, end) in selects.into_iter().take(if mac { 1 } else { 2 }) {
+        for (key, opposite, left) in [(start, "shift-down", "three"), (end, "shift-up", "one")] {
+            for blocks in [false, true] {
+                desk.keys("secondary-up down end");
+                if blocks {
+                    desk.press("escape");
+                    desk.press(opposite);
+                }
+                desk.press(key);
+                desk.press("backspace");
+                assert_eq!(desk.text().await, left, "{key}, whole blocks: {blocks}");
+                desk.press("secondary-z");
+                assert_eq!(desk.text().await, before);
+            }
+        }
+    }
+
+    let redo = ["secondary-shift-z", "ctrl-y"];
+    for key in redo.into_iter().take(if mac { 1 } else { 2 }) {
+        desk.press("secondary-down");
+        desk.write("!");
+        desk.press("secondary-z");
+        assert_eq!(desk.text().await, before);
+        desk.press(key);
+        assert_eq!(desk.text().await, format!("{before}!"), "{key}");
+        desk.press("secondary-z");
+    }
+}
+
+#[gpui_kit::test]
+async fn number_keys_say_what_a_line_is(cx: &mut TestAppContext) {
+    let mut desk = open("a", 1320., cx).await;
+    desk.focus();
+    let linux = cfg!(target_os = "linux");
+    let modifiers = ["secondary-shift", "ctrl-alt"];
+    for held in modifiers.into_iter().take(if linux { 2 } else { 1 }) {
+        for (number, written) in [
+            (1, "# a"),
+            (2, "## a"),
+            (3, "### a"),
+            (7, "1. a"),
+            (8, "- a"),
+            (9, "- [ ] a"),
+            (0, "a"),
+        ] {
+            desk.press(&format!("{held}-{number}"));
+            assert_eq!(desk.text().await, written, "{held}-{number}");
+        }
+    }
+    desk.keys("end 2->@ ctrl-alt-7->{ 8->[ 9->] ctrl-alt-0->}");
+    assert_eq!(desk.text().await, "a@{[]}");
+}
+
+#[gpui_kit::test]
 async fn blocks_are_split_and_joined(cx: &mut TestAppContext) {
     let mut desk = open("one **two** three\n\n- four", 1320., cx).await;
     desk.focus();
