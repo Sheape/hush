@@ -74,47 +74,42 @@ impl Rich {
     /// end of bold words is bold, so it is not.
     pub fn tidy(&mut self) {
         let text = &self.text;
-        let whole = std::mem::take(&mut self.marks);
-        for (range, mark) in whole {
-            // Code does not go over a line break, as `\\` means nothing in it.
-            let lines = match mark {
-                Mark::Code => text[range.clone()].split('\n').collect(),
-                _ => vec![&text[range.clone()]],
-            };
-            let mut at = range.start;
-            for line in lines {
-                self.marks.push((at..at + line.len(), mark.clone()));
-                at += line.len() + 1;
-            }
-        }
+        let mut split = Marks::new();
         self.marks.retain_mut(|(range, mark)| {
             let words = &text[range.clone()];
-            if !matches!(mark, Mark::Code) {
+            if *mark != Mark::Code {
                 range.end = range.start + words.trim_end().len();
                 range.start += words.len() - words.trim_start().len();
+            } else if words.contains('\n') {
+                // Code does not go over a line break, as `\\` means nothing in it.
+                let mut at = range.start;
+                for line in words.split('\n') {
+                    if !line.is_empty() {
+                        split.push((at..at + line.len(), Mark::Code));
+                    }
+                    at += line.len() + 1;
+                }
+                return false;
             }
             range.start < range.end
         });
+        self.marks.extend(split);
         self.marks
             .sort_by_key(|(range, mark)| (mark.depth(), range.start, range.end));
-        let mut joined: Marks = Vec::with_capacity(self.marks.len());
-        for (range, mark) in self.marks.drain(..) {
-            match joined.last_mut() {
-                Some((last, kind)) if *kind == mark && range.start <= last.end => {
-                    last.end = last.end.max(range.end);
-                }
-                // Two addresses for one word: the first one wins.
-                Some((last, kind)) if kind.is_like(&mark) && range.start < last.end => {
-                    let start = last.end;
-                    if range.end > start {
-                        joined.push((start..range.end, mark));
-                    }
-                }
-                _ => joined.push((range, mark)),
+        self.marks.dedup_by(|(range, mark), (last, kind)| {
+            if !kind.is_like(mark) || range.start > last.end {
+                return false;
             }
-        }
-        joined.sort_by_key(|(range, mark)| (range.start, mark.depth()));
-        self.marks = joined;
+            if kind == mark {
+                last.end = last.end.max(range.end);
+                return true;
+            }
+            // Two addresses for one word: the first one wins.
+            range.start = last.end;
+            range.start >= range.end
+        });
+        self.marks
+            .sort_by_key(|(range, mark)| (range.start, mark.depth()));
     }
 
     /// Whether all of `range` looks like this.
@@ -207,14 +202,8 @@ impl Rich {
     }
 
     fn write_with(&self, escape: bool, italic: &str) -> String {
-        let mut edges: Vec<usize> = self
-            .marks
-            .iter()
-            .flat_map(|(range, _)| [range.start, range.end])
-            .chain([0, self.text.len()])
-            .collect();
-        edges.sort_unstable();
-        edges.dedup();
+        let mut marks = self.marks.iter().peekable();
+        let mut here: Vec<&(Range<usize>, Mark)> = Vec::new();
         let sign = |mark: &Mark| match mark {
             Mark::Bold => "**",
             Mark::Italic => italic,
@@ -227,14 +216,18 @@ impl Rich {
             Mark::Link(address) => out.extend(["](", address, ")"]),
             mark => out.push_str(sign(mark)),
         };
-        for edge in edges.windows(2) {
-            let (start, end) = (edge[0], edge[1]);
-            let ended = open.iter().position(|(range, _)| range.end <= start);
-            for (_, mark) in open.drain(ended.unwrap_or(open.len())..).rev() {
-                close(mark, &mut out);
+        let mut start = 0;
+        while start < self.text.len() {
+            here.retain(|(range, _)| range.end > start);
+            while let Some(mark) = marks.next_if(|(range, _)| range.start == start) {
+                here.push(mark);
             }
-            let covers = |range: &Range<usize>| range.start <= start && range.end >= end;
-            let mut here: Vec<_> = self.marks.iter().filter(|(r, _)| covers(r)).collect();
+            let mut end = marks
+                .peek()
+                .map_or(self.text.len(), |(range, _)| range.start);
+            for (range, _) in &here {
+                end = end.min(range.end);
+            }
             // The ones that last longer go outside, so that they stay open.
             here.sort_by_key(|(range, mark)| {
                 (
@@ -268,6 +261,7 @@ impl Rich {
                 }
                 false => out.push_str(words),
             }
+            start = end;
         }
         for (_, mark) in open.into_iter().rev() {
             close(mark, &mut out);
@@ -301,15 +295,20 @@ pub struct Trace {
 }
 
 pub fn read(source: &str) -> Rich {
-    trace(source).rich
+    parse(source, false).rich
 }
 
 pub fn trace(source: &str) -> Trace {
+    parse(source, true)
+}
+
+fn parse(source: &str, tracing: bool) -> Trace {
     let mut reader = Reader {
+        tracing,
         source,
         trace: Trace {
-            rich: Rich::default(),
-            from: Vec::with_capacity(source.len()),
+            rich: Rich::plain(String::with_capacity(source.len())),
+            from: Vec::with_capacity(if tracing { source.len() } else { 0 }),
             marks: Vec::new(),
         },
     };
@@ -319,6 +318,7 @@ pub fn trace(source: &str) -> Trace {
 }
 
 struct Reader<'a> {
+    tracing: bool,
     source: &'a str,
     trace: Trace,
 }
@@ -326,7 +326,9 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn words(&mut self, range: Range<usize>) {
         self.trace.rich.text.push_str(&self.source[range.clone()]);
-        self.trace.from.extend(range.map(|at| at..at + 1));
+        if self.tracing {
+            self.trace.from.extend(range.map(|at| at..at + 1));
+        }
     }
 
     /// `whole` is `range` with the signs around it.
@@ -338,7 +340,9 @@ impl Reader<'_> {
         }
         let words = start..self.trace.rich.text.len();
         self.trace.rich.marks.push((words.clone(), mark));
-        self.trace.marks.push((words, whole));
+        if self.tracing {
+            self.trace.marks.push((words, whole));
+        }
     }
 
     fn read(&mut self, range: Range<usize>, within: &[&str]) {
@@ -389,7 +393,8 @@ impl Reader<'_> {
                 at += end;
                 continue;
             }
-            if let Some((sign, mark)) = opens(rest, self.source[..at].chars().last())
+            if matches!(first, b'*' | b'_' | b'~')
+                && let Some((sign, mark)) = opens(rest, self.source[..at].chars().last())
                 && !within.contains(&sign)
                 && let Some(len) = closes(
                     &rest[sign.len()..],
@@ -411,7 +416,10 @@ impl Reader<'_> {
             // A run of signs that mean nothing is taken as a whole.
             let len = match first {
                 b'*' | b'_' | b'~' => run(rest, first as char),
-                _ => rest.chars().next().map_or(1, char::len_utf8),
+                _ => rest.as_bytes()[1..]
+                    .iter()
+                    .position(|c| matches!(c, b'\\' | b'`' | b'!' | b'[' | b'*' | b'_' | b'~'))
+                    .map_or(rest.len(), |n| n + 1),
             };
             self.words(at..at + len);
             at += len;
@@ -536,4 +544,69 @@ fn closes(text: &str, sign: &str, after: Option<char>) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaped_ticks_and_nested_marks_keep_their_source_bytes() {
+        let source = r"🦀\`x\` [**é *🦀***](url)";
+        let trace = trace(source);
+        assert_eq!(trace.rich, read(source));
+        assert_eq!(trace.rich.text, "🦀`x` é 🦀");
+        assert_eq!(trace.rich.write(), source);
+        assert_eq!(trace.from.len(), trace.rich.text.len());
+        assert_eq!(&trace.from[4..8], &[4..6, 6..7, 7..9, 9..10]);
+        assert_eq!(&trace.from[11..], &[17..18, 18..19, 19..20, 20..21]);
+        assert_eq!(
+            trace.marks,
+            [(11..15, 16..22), (8..15, 11..24), (8..15, 10..30)]
+        );
+    }
+
+    #[test]
+    fn many_touching_links_keep_their_own_styles_after_an_edit() {
+        let mut source = "[**abc**](a)[*🦀*](b) ~~c~~ `` `d` `` ".repeat(4096);
+        let mut rich = read(&source);
+        assert_eq!(rich.marks.len(), 6 * 4096);
+        let mut text = rich.text.clone();
+        text.insert(1, 'x');
+        rich.edited(text, 1..1, 2);
+        source.insert(4, 'x');
+        assert_eq!(rich.write(), source);
+    }
+
+    #[test]
+    fn crossing_styles_reopen_the_inner_one() {
+        let mut rich = Rich::plain("abcd");
+        rich.set(0..3, Mark::Bold, true);
+        rich.set(1..4, Mark::Italic, true);
+        assert_eq!(rich.write(), "**a**_**bc**d_");
+    }
+
+    #[test]
+    fn tidy_splits_code_and_keeps_the_first_of_overlapping_links() {
+        let mut rich = Rich::plain("ab\n\n 🦀 \ncd");
+        let first = Mark::Link("a".into());
+        let second = Mark::Link("b".into());
+        rich.marks = vec![
+            (0..13, Mark::Code),
+            (0..5, first.clone()),
+            (0..5, second.clone()),
+            (1..13, second.clone()),
+        ];
+        rich.tidy();
+        assert_eq!(
+            rich.marks,
+            [
+                (0..2, first),
+                (0..2, Mark::Code),
+                (2..13, second),
+                (4..10, Mark::Code),
+                (11..13, Mark::Code),
+            ]
+        );
+    }
 }
