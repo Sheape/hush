@@ -69,10 +69,11 @@ impl Page {
         }
     }
 
-    pub fn show_spot(&self, cx: &mut App) {
-        if let (Route::Thread(thread), Some(focused)) = (self.route, &self.focused) {
-            focused.update(cx, |focused, cx| focused.show_spot(thread, cx));
-        }
+    pub fn show_spot(&self, cx: &mut App) -> bool {
+        let (Route::Thread(thread), Some(focused)) = (self.route, &self.focused) else {
+            return false;
+        };
+        focused.update(cx, |focused, cx| focused.show_spot(thread, cx))
     }
 
     fn is_thread(&self) -> bool {

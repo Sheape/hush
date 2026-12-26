@@ -59,24 +59,6 @@ pub struct Handoff {
     pub about: Option<String>,
 }
 
-impl Focused {
-    /// Open the form for a task, or close it. What was written there is kept.
-    pub fn hand_off(&mut self, handoff: Option<Handoff>, cx: &mut Context<Self>) {
-        if self.hand != handoff {
-            self.hand = handoff;
-            cx.notify();
-        }
-    }
-
-    /// Whether someone is being dragged. Nothing says when that ends, but the window is
-    /// drawn again.
-    pub(crate) fn is_carrying(&self) -> bool {
-        self.carried
-            .as_ref()
-            .is_some_and(|it| it.upgrade().is_some())
-    }
-}
-
 /// What is dragged.
 #[derive(Clone)]
 pub struct Carried {

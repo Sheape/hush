@@ -246,7 +246,14 @@ impl Shell {
             self.look_for_missing(cx);
             cx.notify();
         }
-        self.current.show_spot(cx);
+        if self.current.show_spot(cx) {
+            self.talk = None;
+            self.handing = false;
+            if self.over.take().is_some() {
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
+        }
     }
 
     /// Who starts to talk about something or hands over a task wants to see the panel where

@@ -464,11 +464,33 @@ async fn an_agent_on_the_fleet_page_opens_in_its_thread(cx: &mut TestAppContext)
     assert!(page.shows(of("message", second)));
     page.send_to(lead, "For the lead");
 
+    page.click("view-page");
+    assert!(page.shows("page-blocks"));
+    page.act(|_, cx| nav::go(Route::Fleet, cx));
+    page.act(|_, cx| nav::go(Route::Thread(thread), cx));
+    assert!(page.shows("page-blocks"));
     page.act(|_, cx| nav::go(Route::Fleet, cx));
     click(&mut page);
+    assert!(!page.shows("page-blocks"));
     assert!(page.shows(of("message", second)));
     assert!(!page.shows(of("message", first)));
     page.send_to(agent, "Back to the worker");
+    page.click("view-map");
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Agent(agent), cx));
+    assert!(page.shows(of("message", second)));
+    assert!(!page.shows(of("message", first)));
+}
+
+#[gpui_kit::test]
+async fn a_link_to_this_thread_closes_the_project_drawer(cx: &mut TestAppContext) {
+    let mut page = open("thread", 820., cx).await;
+    let thread = page.thread;
+    let (item, _) = messages(&page.items()).pop().unwrap();
+    page.press("secondary-b");
+    assert!(page.shows("rail-drawer"));
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(item), cx));
+    assert!(!page.shows("rail-drawer"));
+    assert!(page.shows(of("message", item)));
 }
 
 #[gpui_kit::test]

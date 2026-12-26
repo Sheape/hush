@@ -297,7 +297,12 @@ impl Transcript {
     }
 
     fn seek(&mut self, cx: &mut Context<Self>) {
-        let Some(wanted) = self.focused.read(cx).item.filter(|_| self.head.is_none()) else {
+        let Some(wanted) = self
+            .focused
+            .read(cx)
+            .pending_item
+            .filter(|_| self.head.is_none())
+        else {
             return;
         };
         let (owner, head) = {
@@ -309,10 +314,9 @@ impl Transcript {
             (item.agent, item.reply_to.filter(|_| !self.mixed))
         };
         if let Some(head) = head {
-            return self.focused.update(cx, |focused, cx| {
-                focused.item = Some(head);
-                focused.talk_about(Some(head), cx);
-            });
+            return self
+                .focused
+                .update(cx, |focused, cx| focused.reveal_reply(head, cx));
         }
         let here = self
             .focused
@@ -455,7 +459,7 @@ impl Transcript {
             self.feed(text, cx);
         }
         self.show(new, sent, cx);
-        if self.focused.read(cx).item.is_some() {
+        if self.focused.read(cx).pending_item.is_some() {
             cx.notify();
         }
     }
@@ -640,8 +644,9 @@ impl Transcript {
             (known, fleet.transcript_is_complete(self.thread))
         };
         let top = self.scroller.read(cx).logical_scroll_top().item_ix;
-        let near =
-            top < NEAR_START || self.rows.len() < FULL || self.focused.read(cx).item.is_some();
+        let near = top < NEAR_START
+            || self.rows.len() < FULL
+            || self.focused.read(cx).pending_item.is_some();
         if !known || complete || !near {
             return;
         }

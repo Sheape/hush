@@ -3,6 +3,7 @@
 
 mod agent_strip;
 mod echo;
+mod focus;
 mod forms;
 mod handoff;
 mod header;
@@ -15,6 +16,7 @@ mod side_panel;
 mod spent;
 mod transcript;
 
+pub use focus::{Focused, View};
 pub use header::Header;
 pub use side_panel::SidePanel;
 
@@ -40,10 +42,10 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use handoff::{Carried, Ghost, Handoff, Who};
+use handoff::{Carried, Who};
 use hush_core::{
     agent::{Agent, AgentStatus},
-    ids::{AgentId, ItemId, ThreadId},
+    ids::{AgentId, ThreadId},
     orchestration::Orchestration,
 };
 use hush_protocol::Request;
@@ -209,106 +211,6 @@ pub fn open_agent(agent: AgentId, cx: &mut App) {
     let thread = cx.fleet().agent(agent).map(|a| a.thread);
     if let Some(thread) = thread {
         nav::go_to(thread, Spot::Agent(agent), cx);
-    }
-}
-
-/// How the user looks at a thread.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Chat,
-    Map,
-    Page,
-}
-
-/// What of a thread the user is looking at, and whom they talk to. The thread view, its
-/// composer and its side panel share one: observe it, and change it with its methods.
-#[derive(Default)]
-pub struct Focused {
-    /// `None` is everyone; the composer then talks to the thread's lead.
-    pub agent: Option<AgentId>,
-    pub view: View,
-    /// The message whose side conversation is open beside the chat.
-    pub talk: Option<ItemId>,
-    /// The task that is being handed to someone, in the side panel.
-    pub(crate) hand: Option<Handoff>,
-    carried: Option<WeakEntity<Ghost>>,
-    /// What the composer covers of the lower end of every view.
-    pub room: Pixels,
-    item: Option<ItemId>,
-    /// The latest item when the user left the chat.
-    read_to: Option<ItemId>,
-}
-
-impl Focused {
-    pub(crate) fn new(thread: ThreadId, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::default();
-        this.show_spot(thread, cx);
-        this
-    }
-
-    pub(crate) fn show_spot(&mut self, thread: ThreadId, cx: &mut Context<Self>) {
-        match nav::take_spot(thread, cx) {
-            Some(Spot::Agent(agent)) => self.select(Some(agent), cx),
-            Some(Spot::Item(item)) => {
-                self.agent = None;
-                self.open_item(item, cx);
-            }
-            None => {}
-        }
-    }
-
-    /// Go to something that was said or done.
-    fn open_item(&mut self, item: ItemId, cx: &mut Context<Self>) {
-        self.view = View::Chat;
-        self.item = Some(item);
-        cx.notify();
-    }
-
-    fn show(&mut self, view: View, thread: ThreadId, cx: &mut Context<Self>) {
-        if self.view == view {
-            return;
-        }
-        if self.view == View::Chat {
-            let fleet = cx.fleet();
-            let items = fleet.transcript(thread).map(|t| &t.items[..]);
-            self.read_to = items.and_then(<[_]>::last).map(|item| item.id);
-        }
-        self.view = view;
-        cx.notify();
-    }
-
-    pub(crate) fn talk_about(&mut self, head: Option<ItemId>, cx: &mut Context<Self>) {
-        if self.talk != head {
-            self.talk = head;
-            self.hand = None;
-            cx.notify();
-        }
-    }
-
-    fn resolve(&mut self, lane: Option<AgentId>, owner: AgentId, cx: &mut Context<Self>) -> bool {
-        if lane.is_some() && self.agent != Some(owner) {
-            self.agent = Some(owner);
-            cx.notify();
-        }
-        if lane != self.agent {
-            return false;
-        }
-        self.item = None;
-        true
-    }
-
-    pub(crate) fn recipient(&self, lead: AgentId) -> AgentId {
-        self.agent.unwrap_or(lead)
-    }
-
-    pub fn select(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
-        if self.agent != agent || self.item.is_some() || self.hand.is_some() {
-            self.item = None;
-            self.hand = None;
-            self.agent = agent;
-            cx.notify();
-        }
     }
 }
 
