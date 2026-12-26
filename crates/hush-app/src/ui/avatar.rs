@@ -1,6 +1,3 @@
-//! Faces and animals. Each picture is drawn once per size, in the background, and
-//! kept as a bitmap for as long as the app runs (12 KB for a small face).
-
 use super::{HarnessGlyph, status};
 use crate::{fleet::Of, theme::ActiveHush as _};
 use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
@@ -9,7 +6,7 @@ use hush_core::{
     fleet::{Machine, MachineStatus, Os},
     harness::HarnessKind,
 };
-use std::{sync::Arc, time::Duration};
+use std::{cell::RefCell, collections::HashMap, sync::Arc, time::Duration};
 
 pub use hush_avatar::{Mascot as MascotKind, Mood};
 
@@ -47,6 +44,66 @@ impl Asset for Drawing {
     }
 }
 
+const RECENT: usize = 128;
+
+#[derive(Default)]
+struct Drawings(RefCell<Recent>);
+impl Global for Drawings {}
+
+#[derive(Default)]
+struct Recent {
+    pictures: HashMap<(Picture, u32), bool>,
+    used: usize,
+    scheduled: bool,
+}
+
+fn drawing(
+    picture: Picture,
+    size: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
+    let key = (picture, f32::from(size).ceil() as u32);
+    remember(key, cx);
+    window.use_asset::<Drawing>(&key, cx).flatten()
+}
+
+fn remember(key: (Picture, u32), cx: &mut App) {
+    let drawings = match cx.try_global::<Drawings>() {
+        Some(drawings) => drawings,
+        None => cx.default_global::<Drawings>(),
+    };
+    let mut recent = drawings.0.borrow_mut();
+    if recent.pictures.insert(key, true) != Some(true) {
+        recent.used += 1;
+    }
+    if !recent.scheduled && (recent.used >= RECENT || recent.pictures.len() > 2 * RECENT) {
+        recent.scheduled = true;
+        drop(recent);
+        cx.defer(trim_drawings);
+    }
+}
+
+fn trim_drawings(cx: &mut App) {
+    let mut recent = cx.global::<Drawings>().0.take();
+    recent.pictures.retain(|key, used| {
+        if std::mem::take(used) {
+            return true;
+        }
+        let Some(image) = cx.fetch_asset::<Drawing>(key) else {
+            return true;
+        };
+        cx.remove_asset::<Drawing>(key);
+        if let Some(image) = image {
+            cx.drop_image(image, None);
+        }
+        false
+    });
+    recent.used = 0;
+    recent.scheduled = false;
+    cx.global::<Drawings>().0.replace(recent);
+}
+
 /// A face as a bitmap, for elements that paint faces themselves. `None` until it is
 /// drawn, and then the current view renders again.
 pub fn face(
@@ -55,18 +112,11 @@ pub fn face(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
-    let points = f32::from(size).ceil() as u32;
-    window
-        .use_asset::<Drawing>(&(Picture::Agent(seed), points), cx)
-        .flatten()
+    drawing(Picture::Agent(seed), size, window, cx)
 }
 
 fn picture(picture: Picture, size: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
-    let points = f32::from(size).ceil() as u32;
-    match window
-        .use_asset::<Drawing>(&(picture, points), cx)
-        .flatten()
-    {
+    match drawing(picture, size, window, cx) {
         Some(image) => img(image)
             .size(size)
             .flex_none()
@@ -403,5 +453,84 @@ impl Mascot {
 impl RenderOnce for Mascot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         picture(Picture::Mascot(self.who, self.mood), self.size, window, cx)
+    }
+}
+
+#[cfg(all(test, feature = "shots"))]
+mod tests {
+    use super::{Drawing, Picture, RECENT, face, picture, remember, trim_drawings};
+    use gpui_kit::{
+        Context, IntoElement, ParentElement as _, Render, TestAppContext, Window, div, px,
+    };
+    use std::sync::Arc;
+
+    struct Gallery(u64);
+
+    impl Render for Gallery {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let _ = face(0, px(28.), window, cx);
+            for seed in self.0 + 1..self.0 + RECENT as u64 - 1 {
+                let _ = face(seed, px(20.), window, cx);
+            }
+            div().child(picture(Picture::Agent(self.0), px(20.), window, cx))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn old_faces_leave_the_app_and_atlas_without_replacing_hot_sizes(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Gallery(0));
+        cx.run_until_parked();
+        let (old, hot) = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let mut image = |size| {
+                cx.fetch_asset::<Drawing>(&(Picture::Agent(0), size))
+                    .flatten()
+                    .unwrap()
+            };
+            let old = image(20);
+            assert!(window.has_image_atlas_entry(&old));
+            (old, image(28))
+        });
+        view.update(cx, |view, cx| {
+            view.0 = RECENT as u64;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(!cx.has_asset::<Drawing>(&(Picture::Agent(0), 20)));
+            assert!(!window.has_image_atlas_entry(&old));
+            let kept = cx
+                .fetch_asset::<Drawing>(&(Picture::Agent(0), 28))
+                .flatten()
+                .unwrap();
+            assert!(Arc::ptr_eq(&hot, &kept));
+            let new = cx
+                .fetch_asset::<Drawing>(&(Picture::Agent(RECENT as u64), 20))
+                .flatten()
+                .unwrap();
+            assert!(window.has_image_atlas_entry(&new));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn trimming_preserves_pending_drawings_until_they_finish(cx: &mut TestAppContext) {
+        let key = (Picture::Agent(2), 20);
+        cx.update(|cx| {
+            remember(key, cx);
+            assert!(cx.fetch_asset::<Drawing>(&key).is_none());
+            trim_drawings(cx);
+            trim_drawings(cx);
+            assert!(cx.has_asset::<Drawing>(&key));
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let image = cx.fetch_asset::<Drawing>(&key).flatten().unwrap();
+            let weak = Arc::downgrade(&image);
+            drop(image);
+            trim_drawings(cx);
+            assert!(!cx.has_asset::<Drawing>(&key));
+            assert!(weak.upgrade().is_none());
+        });
     }
 }
