@@ -28,7 +28,7 @@ use crate::{
     fleet::{self, DaemonId, FleetExt as _, Topic, Watching},
     nav::{self, Route},
     probe,
-    ui::{Empty, ForFingers as _, margin},
+    ui::{Empty, ForFingers as _, is_touch, margin},
 };
 use add::AddMachine;
 use gpui_kit::{
@@ -345,7 +345,11 @@ impl Render for FleetView {
         probe::rendered("fleet", cx);
         if self.entries.is_empty() {
             return Empty::new("No machines yet")
-                .detail("This machine appears here as soon as its daemon has started.")
+                .detail(if is_touch(cx) {
+                    "Pair with a machine to see its agents and activity."
+                } else {
+                    "This machine appears here as soon as its daemon has started."
+                })
                 .action(
                     Button::new("add-machine")
                         .for_fingers(cx)

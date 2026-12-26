@@ -21,6 +21,10 @@ use std::rc::Rc;
 const WIDTH: Pixels = px(411.);
 
 async fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
+    open_with(cx, demo::install).await
+}
+
+async fn open_with(cx: &mut TestAppContext, install: fn(&mut gpui_kit::App)) -> AnyWindowHandle {
     let opened = cx.update(|cx| {
         cx.set_global(Touch {
             open_url: Rc::new(|_| {}),
@@ -28,7 +32,7 @@ async fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
             notifications: Rc::new(|_| Empty.into_any_element()),
         });
         hush_app::init(Prefs::default(), cx);
-        demo::install(cx);
+        install(cx);
         let bounds = Bounds::new(Point::default(), size(WIDTH, px(914.)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -41,6 +45,26 @@ async fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
     let window = opened.await.expect("the window opens").0;
     draw(window, cx);
     window
+}
+
+#[gpui_kit::test]
+async fn an_unpaired_phone_can_start_pairing_from_fleet(cx: &mut TestAppContext) {
+    let window = open_with(cx, |cx| demo::install_views(Vec::new(), cx)).await;
+    press("Fleet", window, cx);
+    let pairing_hint = cx
+        .update_window(window, |_, window, _| {
+            window
+                .find_all("empty")
+                .iter()
+                .any(|e| e.visible() && e.label().is_some_and(|text| text.contains("Pair")))
+        })
+        .unwrap();
+    assert!(pairing_hint);
+    press("Add machine", window, cx);
+    assert!(shows("Pair", window, cx));
+    back(window, cx);
+    assert_eq!(now(cx), Route::Fleet);
+    assert!(!shows("Pair", window, cx));
 }
 
 fn draw(window: AnyWindowHandle, cx: &mut TestAppContext) {
