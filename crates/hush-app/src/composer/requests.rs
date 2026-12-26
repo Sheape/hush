@@ -7,6 +7,7 @@ use super::card::{Answered, Card};
 use crate::{
     fleet::{FleetExt as _, Of, Topic},
     theme::ActiveHush as _,
+    thread::Focused,
     ui::{AgentAvatar, AvatarSize, ForFingers as _, fmt},
 };
 use gpui_kit::{
@@ -29,6 +30,7 @@ pub struct Cleared;
 
 pub struct Requests {
     thread: ThreadId,
+    focused: Entity<Focused>,
     /// Oldest first. A card keeps what was filled in while another one is open.
     cards: Vec<(RequestId, Entity<Card>)>,
     open: Option<RequestId>,
@@ -38,14 +40,24 @@ pub struct Requests {
     reveal: bool,
     _answers: BTreeMap<RequestId, [Subscription; 2]>,
     _changes: Subscription,
+    _target: Subscription,
 }
 
 impl EventEmitter<Cleared> for Requests {}
 
 impl Requests {
-    pub fn new(thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        thread: ThreadId,
+        focused: Entity<Focused>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
             thread,
+            _target: cx.observe_in(&focused, window, |this, _, window, cx| {
+                this.visit(window, cx);
+            }),
+            focused,
             cards: Vec::new(),
             open: None,
             scroll: ScrollHandle::new(),
@@ -60,6 +72,17 @@ impl Requests {
         };
         this.sync(window, cx);
         this
+    }
+
+    fn visit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.focused.read(cx).pending_request
+            && self.cards.iter().any(|(card, _)| *card == id)
+        {
+            self.focused
+                .update(cx, |focus, _| focus.pending_request = None);
+            self.show(Some(id), false, window, cx);
+            cx.notify();
+        }
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,6 +121,7 @@ impl Requests {
         for id in known.keys() {
             self._answers.remove(id);
         }
+        self.visit(window, cx);
         if self.card().is_none() {
             let next = self.cards.first().map(|(id, _)| *id);
             self.show(next, had_focus, window, cx);

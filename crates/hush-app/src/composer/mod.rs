@@ -204,7 +204,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::plain(thread, focused, thread.to_string(), 2, window, cx);
-        let requests = cx.new(|cx| Requests::new(thread, window, cx));
+        let requests = cx.new(|cx| Requests::new(thread, this.focused.clone(), window, cx));
         this._subscriptions.extend([
             cx.subscribe_in(&requests, window, |this, _, Cleared, window, cx| {
                 if !is_touch(cx) {

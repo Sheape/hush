@@ -33,7 +33,8 @@ public class MainActivity extends GpuiInputActivity {
 
     private void follow(Intent intent) {
         String thread = intent.getStringExtra("thread");
-        if (thread != null) Phone.open(thread);
+        String request = intent.getStringExtra("request");
+        if (thread != null) Phone.open(thread, request == null ? "" : request);
         Uri link = intent.getData();
         if (link != null) Phone.link(link.toString());
     }

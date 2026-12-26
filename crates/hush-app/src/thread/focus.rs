@@ -1,10 +1,11 @@
 use super::handoff::{Ghost, Handoff};
 use crate::{
     fleet::FleetExt as _,
-    nav::{self, Spot},
+    nav::{self, Route, Spot},
+    ui::is_touch,
 };
 use gpui_kit::{Context, Pixels, WeakEntity};
-use hush_core::ids::{AgentId, ItemId, ThreadId};
+use hush_core::ids::{AgentId, ItemId, RequestId, ThreadId};
 
 /// How the user looks at a thread.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub struct Focused {
     /// What the composer covers of the lower end of every view.
     pub room: Pixels,
     pub(super) pending_item: Option<ItemId>,
+    pub(crate) pending_request: Option<RequestId>,
     /// The latest item when the user left the chat.
     pub(super) read_to: Option<ItemId>,
 }
@@ -48,9 +50,17 @@ impl Focused {
         self.view = View::Chat;
         self.hand = None;
         self.talk = None;
-        (self.agent, self.pending_item) = match spot {
-            Spot::Agent(agent) => (Some(agent), None),
-            Spot::Item(item) => (None, Some(item)),
+        (self.agent, self.pending_item, self.pending_request) = match spot {
+            Spot::Agent(agent) => (Some(agent), None, None),
+            Spot::Item(item) => (None, Some(item), None),
+            Spot::Request(id) => {
+                let agent = cx
+                    .fleet()
+                    .thread_requests(thread)
+                    .find(|r| r.id == id)
+                    .map(|r| r.agent);
+                (agent, None, Some(id))
+            }
         };
         cx.notify();
         true
@@ -65,7 +75,13 @@ impl Focused {
 
     /// Go to something that was said or done.
     pub(super) fn open_item(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        if is_touch(cx)
+            && let Route::Thread(thread) = nav::current(cx)
+        {
+            return nav::go_to(thread, Spot::Item(item), cx);
+        }
         self.view = View::Chat;
+        self.pending_request = None;
         self.pending_item = Some(item);
         cx.notify();
     }
@@ -80,6 +96,7 @@ impl Focused {
             self.read_to = items.and_then(<[_]>::last).map(|item| item.id);
         }
         self.view = view;
+        self.pending_request = None;
         cx.notify();
     }
 
@@ -113,8 +130,13 @@ impl Focused {
     }
 
     pub fn select(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
-        if self.agent != agent || self.pending_item.is_some() || self.hand.is_some() {
+        if self.agent != agent
+            || self.pending_item.is_some()
+            || self.pending_request.is_some()
+            || self.hand.is_some()
+        {
             self.pending_item = None;
+            self.pending_request = None;
             self.hand = None;
             self.agent = agent;
             cx.notify();

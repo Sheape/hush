@@ -5,7 +5,7 @@ use crate::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
-use hush_core::ids::{AgentId, ItemId, ProjectId, ThreadId};
+use hush_core::ids::{AgentId, ItemId, ProjectId, RequestId, ThreadId};
 use serde::{Deserialize, Serialize};
 
 actions!(
@@ -96,6 +96,7 @@ pub enum Spot {
     /// Scroll here, as from a search hit.
     Item(ItemId),
     Agent(AgentId),
+    Request(RequestId),
 }
 
 struct GlobalNavigator(Entity<Navigator>);

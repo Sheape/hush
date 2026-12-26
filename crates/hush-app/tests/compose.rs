@@ -504,6 +504,24 @@ fn a_denial_can_say_why() {
 }
 
 #[test]
+fn visiting_a_request_opens_that_card_without_answering_it() {
+    let mut desk = Desk::new();
+    let thread = desk.thread("solo");
+    let first = desk.ask(thread, run("first", true));
+    let second = desk.ask(thread, run("second", true));
+    desk.settle();
+    desk.read(|cx| nav::go_to(thread, nav::Spot::Request(second), cx));
+    desk.draw();
+    assert!(answers().is_empty());
+    desk.settle();
+    desk.click("allow");
+    assert_eq!(answers(), [(second, Answer::Allow { always: false })]);
+    desk.settle();
+    desk.click("allow");
+    assert_eq!(answers(), [(first, Answer::Allow { always: false })]);
+}
+
+#[test]
 fn a_new_card_moves_no_button_and_a_changed_one_waits() {
     let mut desk = Desk::new();
     let thread = desk.thread("solo");

@@ -29,7 +29,7 @@ final class Phone {
     static native void front(boolean yes);
     static native void wake();
     static native void answer(String machine, String request, boolean allow);
-    static native void open(String thread);
+    static native void open(String thread, String request);
     static native void link(String url);
 
     static synchronized void start(Context context) {
@@ -79,7 +79,7 @@ final class Phone {
                 .setSubText(place)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setContentIntent(open(tag, thread))
+                .setContentIntent(open(tag, thread, request))
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setOnlyAlertOnce(true)
                 .setLocalOnly(true)
@@ -90,7 +90,7 @@ final class Phone {
             notice.addAction(answer("Allow", ALLOW, tag));
             notice.addAction(answer("Deny", DENY, tag));
         } else {
-            notice.addAction(new Notification.Action.Builder(null, "Open", open(tag, thread)).build());
+            notice.addAction(new Notification.Action.Builder(null, "Open", open(tag, thread, request)).build());
         }
         manager().notify(tag, ASK, notice.build());
         return null;
@@ -119,7 +119,7 @@ final class Phone {
                 .setContentTitle("Your answer was not sent")
                 .setContentText(why + " Open hush to answer.")
                 .setStyle(new Notification.BigTextStyle().bigText(why + " Open hush to answer."))
-                .setContentIntent(open(tag, null))
+                .setContentIntent(open(tag, null, null))
                 .setAutoCancel(true)
                 .setLocalOnly(true)
                 .build());
@@ -178,7 +178,7 @@ final class Phone {
         return new Notification.Builder(app, "link")
                 .setSmallIcon(R.drawable.notice)
                 .setContentTitle(linked == null ? "No machine is connected" : linked)
-                .setContentIntent(open("link", null))
+                .setContentIntent(open("link", null, null))
                 .setGroup("link") // or Android puts it among what needs the user
                 .setOngoing(true)
                 .build();
@@ -194,9 +194,11 @@ final class Phone {
         return button.build();
     }
 
-    private static PendingIntent open(String tag, String thread) {
+    private static PendingIntent open(String tag, String thread, String request) {
         Intent intent = new Intent(app, MainActivity.class)
-                .setAction("dev.hush.OPEN/" + tag).putExtra("thread", thread);
+                .setAction("dev.hush.OPEN/" + tag)
+                .putExtra("thread", thread)
+                .putExtra("request", request);
         return PendingIntent.getActivity(app, 0, intent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }

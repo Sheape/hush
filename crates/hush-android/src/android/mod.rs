@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use hush_app::{
     Assets, fleet, fleet_view,
-    nav::{self, Route},
+    nav::{self, Route, Spot},
     prefs::Prefs,
     settings::setting,
     ui::{ForFingers as _, Touch},
@@ -48,7 +48,7 @@ struct Process {
 
 /// What an Android intent asks the window for.
 enum Call {
-    Open(ThreadId),
+    Open(ThreadId, Option<RequestId>),
     Pair(PairingUrl),
 }
 
@@ -127,10 +127,12 @@ extern "system" fn Java_dev_hush_Phone_open<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
     thread: JString<'a>,
+    request: JString<'a>,
 ) {
     env.with_env(|env| -> Result<(), Error> {
         if let Ok(thread) = ThreadId::from_str(&thread.try_to_string(env)?) {
-            ask_window(Call::Open(thread));
+            let request = RequestId::from_str(&request.try_to_string(env)?).ok();
+            ask_window(Call::Open(thread, request));
         }
         Ok(())
     })
@@ -263,7 +265,8 @@ fn open(process: &'static Process, cx: &mut App) {
         let Some(mut calls) = calls else { return };
         while let Some(call) = calls.next().await {
             let done = window.update(cx, |_, window, cx| match call {
-                Call::Open(thread) => nav::go(Route::Thread(thread), cx),
+                Call::Open(thread, Some(request)) => nav::go_to(thread, Spot::Request(request), cx),
+                Call::Open(thread, None) => nav::go(Route::Thread(thread), cx),
                 Call::Pair(link) => fleet_view::follow_link(link, window, cx),
             });
             if done.is_err() {
