@@ -296,14 +296,7 @@ impl ThreadPage {
         }
         match key {
             "backspace" | "delete" => self.remove(start..end, window, cx),
-            "escape" => {
-                self.chosen = None;
-                self.go(head, To::End, window, cx);
-                if self.chosen.is_some() {
-                    self.chosen = None;
-                    window.focus(&self.focus, cx);
-                }
-            }
+            "escape" => self.go(head, To::End, window, cx),
             "enter" if end - start == 1 && self.kind(start) != Kind::Divider => {
                 self.go(start, To::End, window, cx);
             }

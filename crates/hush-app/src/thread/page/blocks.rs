@@ -340,6 +340,7 @@ impl ThreadPage {
     pub(super) fn go_to(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
         let last = self.blocks() - 1;
         match spot {
+            Spot::Nowhere if self.here().is_none() => self.go(0, To::Start, window, cx),
             Spot::Nowhere => {}
             Spot::Blocks(start, end) => {
                 self.choose(start.min(last), (end - 1).min(last), window, cx);

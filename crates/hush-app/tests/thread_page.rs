@@ -695,6 +695,23 @@ async fn a_page_that_is_read_is_not_changed(cx: &mut TestAppContext) {
     assert!(desk.shows("page-blocks"));
 }
 
+#[gpui_kit::test]
+async fn the_pointer_moves_and_selects_blocks(cx: &mut TestAppContext) {
+    let mut desk = open("one\n\ntwo\n\nthree\n\nfour", 1320., cx).await;
+    let page = desk.act(|window, _| window.find("page-blocks").bounds());
+    let left = page.center().x - px(400.).min(page.size.width / 2.);
+    // Lines of one row each, from the top.
+    let at =
+        move |x: f32, line: usize| point(left + px(x), page.top() + px(26. + 36. * line as f32));
+    desk.act(|window, cx| window.drag(at(34., 2), at(34., 0) - point(px(0.), px(12.)), cx));
+    assert_eq!(desk.text().await, "three\n\none\n\ntwo\n\nfour");
+    desk.press("secondary-z");
+    assert_eq!(desk.text().await, "one\n\ntwo\n\nthree\n\nfour");
+    desk.act(|window, cx| window.drag(at(60., 1), at(60., 2), cx));
+    desk.press("backspace");
+    assert_eq!(desk.text().await, "one\n\nfour");
+}
+
 /// Drop someone from the side panel on the middle of the `at`-th block.
 fn drop_on_line(desk: &mut Desk, who: impl Into<ElementId>, at: usize) {
     desk.act(|window, cx| {
@@ -750,18 +767,23 @@ async fn a_helper_dropped_on_a_line_gets_it_with_its_task(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-async fn nothing_that_is_pressed_breaks_the_page(cx: &mut TestAppContext) {
+async fn keyboard_edits_keep_focus_and_save_seed_1(cx: &mut TestAppContext) {
     press_anything(1, cx).await;
 }
 
 #[gpui_kit::test]
-async fn nothing_else_that_is_pressed_breaks_it(cx: &mut TestAppContext) {
+async fn keyboard_edits_keep_focus_and_save_seed_2(cx: &mut TestAppContext) {
     press_anything(2, cx).await;
 }
 
 #[gpui_kit::test]
-async fn and_nothing_else_either(cx: &mut TestAppContext) {
+async fn keyboard_edits_keep_focus_and_save_seed_3(cx: &mut TestAppContext) {
     press_anything(3, cx).await;
+}
+
+#[gpui_kit::test]
+async fn keyboard_edits_keep_focus_and_save_seed_12(cx: &mut TestAppContext) {
+    press_anything(12, cx).await;
 }
 
 /// The page keeps the keyboard, and what is saved is what is shown.
@@ -822,13 +844,15 @@ async fn press_anything(seed: u8, cx: &mut TestAppContext) {
     desk.focus();
     for (at, (key, what)) in steps.current().into_iter().enumerate() {
         // This fails if the keyboard is no longer on the page.
-        desk.act(|window, cx| match key {
-            true => window.within("page-blocks").press(what, cx),
-            false => window.within("page-blocks").input(what, cx),
+        desk.act(|window, cx| {
+            match key {
+                true => window.within("page-blocks").press(what, cx),
+                false => window.within("page-blocks").input(what, cx),
+            }
+            if window.try_find("page-formatted").is_some() {
+                window.press("secondary-shift-r", cx);
+            }
         });
-        if desk.shows("page-formatted") {
-            desk.press("secondary-shift-r");
-        }
         if at % 25 == 24 {
             let text = desk.text().await;
             let state = if text.is_empty() {
@@ -836,7 +860,11 @@ async fn press_anything(seed: u8, cx: &mut TestAppContext) {
             } else {
                 "Saved"
             };
-            assert_eq!(desk.state(), state);
+            assert_eq!(
+                desk.state(),
+                state,
+                "seed {seed}, step {at}, input {what:?}"
+            );
         }
     }
 }

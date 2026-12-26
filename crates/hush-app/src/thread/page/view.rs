@@ -263,13 +263,15 @@ impl ThreadPage {
                 .ghost()
                 .small()
                 .h(px(35.))
-                .px(px(11.))
                 .rounded_full()
                 .for_fingers(cx)
                 .selected(on)
                 .icon(icon)
                 .accessibility_label(label)
-                .when(named, |this| this.label(label))
+                .map(|this| match named {
+                    true => this.px(px(11.)).label(label),
+                    false => this.w(px(35.)).px_0(),
+                })
         };
         h_flex()
             .flex_none()

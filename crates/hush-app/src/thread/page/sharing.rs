@@ -59,7 +59,6 @@ impl ThreadPage {
             .ghost()
             .small()
             .h(px(35.))
-            .px(px(11.))
             .rounded_full()
             .for_fingers(cx)
             .icon(match shared {
@@ -67,8 +66,11 @@ impl ThreadPage {
                 false => IconName::BotOff,
             })
             .when(shared, |this| this.text_color(cx.theme().primary))
-            .when(self.has_room_for_names(), |this| {
-                this.label(if shared { "Agents can edit" } else { "Agents" })
+            .map(|this| match self.has_room_for_names() {
+                true => this
+                    .px(px(11.))
+                    .label(if shared { "Agents can edit" } else { "Agents" }),
+                false => this.w(px(35.)).px_0(),
             })
             .accessibility_label(says)
             .tooltip(says);
