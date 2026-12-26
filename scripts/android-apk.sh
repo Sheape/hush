@@ -66,6 +66,7 @@ pkg, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "gpui-mobile
 print(pathlib.Path(pkg["manifest_path"]).parent)')
 cp "$port/example/android/gradle/app/src/main/assets/fonts/NotoColorEmoji.ttf" "$work/assets/fonts/"
 cp crates/hush-app/assets/fonts/*-OFL.txt "$work/assets/fonts/"
+cp crates/hush-android/android/NotoColorEmoji-OFL.txt "$work/assets/fonts/"
 cp LICENSE "$work/assets/"
 
 # The crab of the Mac's icon, without the room that macOS wants around it.
@@ -101,7 +102,9 @@ javac -nowarn -source 17 -target 17 -Xlint:-options -cp "$android" -d "$work/cla
 )
 "$tools/zipalign" -P 16 4 "$work/hush.apk" "$work/aligned.apk"
 "$tools/zipalign" -c -P 16 4 "$work/aligned.apk"
-unzip -tq "$work/aligned.apk" AndroidManifest.xml resources.arsc classes.dex "$lib" assets/fonts/NotoColorEmoji.ttf
+unzip -tq "$work/aligned.apk" AndroidManifest.xml resources.arsc classes.dex "$lib" assets/LICENSE \
+    assets/fonts/NotoColorEmoji.ttf assets/fonts/NotoColorEmoji-OFL.txt \
+    assets/fonts/IBMPlexSans-OFL.txt assets/fonts/JetBrainsMono-OFL.txt
 "$tools/aapt2" dump badging "$work/aligned.apk" | grep -F "package: name='dev.hush' versionCode='$code' versionName='$version'"
 if [ "$#" = 1 ]; then
     cp "$work/aligned.apk" dist/hush-unsigned.apk
