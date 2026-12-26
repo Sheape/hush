@@ -12,7 +12,10 @@ use gpui_kit::{
     TestAppContext, Window, div, px, test::TestWindowExt as _,
 };
 use hush_core::ids::{AttachmentId, ThreadId};
-use hush_protocol::Request;
+use hush_protocol::{
+    Request,
+    page::{attachment_ids, markdown},
+};
 use proptest::prelude::*;
 use std::{fs, path::PathBuf, time::Duration};
 
@@ -171,9 +174,14 @@ fn only_a_line_that_is_one_file_is_one() {
 
 proptest! {
     #[test]
-    fn any_caption_survives_the_markdown(words in "[^\r\n]{0,40}", picture: bool) {
+    fn any_caption_survives_the_markdown(
+        words in prop_oneof!["[^\r\n]{0,40}", r"[a-z 🎬\\\[\]]{0,16}\]: [a-z]{0,16}"],
+        picture: bool,
+    ) {
         let id = AttachmentId::new();
         let written = Line::stored(&words, id, picture).write();
+        prop_assert_eq!(markdown::take(&written).1, markdown::Kind::Media, "{}", written);
+        prop_assert!(attachment_ids(&written).eq([id]), "{}", written);
         let read = Line::read(&written);
         prop_assert_eq!(read.map(|line| line.words), Some(words), "{}", written);
     }

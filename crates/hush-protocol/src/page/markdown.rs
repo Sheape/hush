@@ -54,6 +54,21 @@ fn closes_fence(line: &str, open: &str) -> bool {
     line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty()
 }
 
+pub(super) fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => _ = chars.next(),
+            '[' => depth += 1,
+            ']' if depth == 0 => return Some(at),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn is_raw(line: &str) -> bool {
     let html = line.strip_prefix('<').is_some_and(|rest| {
         let name = rest.trim_start_matches(['/', '!']);
@@ -62,10 +77,9 @@ pub fn is_raw(line: &str) -> bool {
         let named = name.starts_with(|c: char| c.is_ascii_alphabetic());
         (named && matches!(after, Some('>' | ' ' | '/') | None)) || rest.starts_with("!--")
     });
-    let definition = line.starts_with('[')
-        && line
-            .find("]:")
-            .is_some_and(|at| at > 1 && !line[1..at].contains(']'));
+    let definition = line.strip_prefix('[').is_some_and(|label| {
+        closing_bracket(label).is_some_and(|end| end > 0 && label[end..].starts_with("]:"))
+    });
     html || definition
 }
 

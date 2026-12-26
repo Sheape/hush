@@ -923,7 +923,7 @@ fn a_deleted_thread_leaves_search_but_not_the_charts() {
 }
 
 #[test]
-fn a_visible_page_attachment_after_raw_html_outlives_the_original_revision() {
+fn visible_page_attachments_outlive_the_original_revision() {
     use hush_protocol::page::{Attachment, HISTORY_LIMIT};
 
     let dir = tempfile::tempdir().unwrap();
@@ -932,15 +932,23 @@ fn a_visible_page_attachment_after_raw_html_outlives_the_original_revision() {
     let world = World::new();
     store.commit(world.setup()).unwrap();
     let thread = world.thread;
-    let file = Attachment::start("photo.png".into(), 123).unwrap();
-    let id = file.id;
-    assert!(store.reserve_attachment(thread, &file).unwrap());
-    store
-        .finish_attachment(thread, &file, Timestamp(i64::MAX))
-        .unwrap();
-    let link = format!("![photo](hush-media:{id})");
+    let photo = Attachment::start("photo.png".into(), 123).unwrap();
+    let file = Attachment::start("report.pdf".into(), 1234).unwrap();
+    for media in [&photo, &file] {
+        assert!(store.reserve_attachment(thread, media).unwrap());
+        store
+            .finish_attachment(thread, media, Timestamp(i64::MAX))
+            .unwrap();
+    }
+    let link = format!(
+        "![photo](hush-media:{})\n\n[report.pdf](hush-media:{})",
+        photo.id, file.id
+    );
     store.save_page(thread, 0, link, None).unwrap();
-    let page = format!("<pre>\n~~~\n</pre>\n\n![photo](<hush-media:{id}> \"title\")\n");
+    let page = format!(
+        "<pre>\n~~~\n</pre>\n\n![photo](<hush-media:{}> \"title\")\n\n[\\[draft\\]: notes](hush-media:{})\n",
+        photo.id, file.id
+    );
     for base in 1..=HISTORY_LIMIT as u64 {
         store.save_page(thread, base, page.clone(), None).unwrap();
     }
@@ -948,7 +956,9 @@ fn a_visible_page_attachment_after_raw_html_outlives_the_original_revision() {
     let store = Store::open(&path).unwrap();
     assert_eq!(store.read_page(thread, None).unwrap().markdown, page);
     assert!(store.expired_attachments(true).unwrap().is_empty());
-    assert_eq!(store.page_attachment(thread, id).unwrap(), file);
+    for media in [photo, file] {
+        assert_eq!(store.page_attachment(thread, media.id).unwrap(), media);
+    }
 }
 
 #[test]

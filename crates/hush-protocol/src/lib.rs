@@ -1,5 +1,4 @@
 pub mod page;
-mod page_media;
 pub mod sync;
 pub mod usage;
 

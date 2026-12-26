@@ -9,7 +9,7 @@ case "$term" in
     focus) term='thread/(focus|agent_strip|lanes|transcript/mod)|shell/page|composer/mod|/nav.rs|tests/(thread|handoff).rs' ;;
     queue) term='src/agent.rs|hub/(turns|client_requests)|composer/(mod|prompt)|tests/(compose|modes|properties).rs' ;;
     worker-removal) term='fleet/removal|worker_removal|fleet_view/machine_actions|hub/fleet|tests/fleet.rs|hush-protocol/src/lib' ;;
-    page) term='thread/page[./]|/page[s_.]|thread_page' ;;
+    page) term='/page[s_./]|thread_page' ;;
 esac
 export LC_ALL=C
 git ls-files -co --exclude-standard | sort -u |

@@ -30,6 +30,18 @@ fn every_editor_target_is_retained_in_pictures_and_links() {
 }
 
 #[test]
+fn a_colon_after_a_quoted_bracket_is_part_of_the_caption() {
+    let id = AttachmentId::new();
+    for caption in [r"\[draft\]: notes", r"a\]:", "[v1]: release", r"\\\]: v2"] {
+        let link = format!("[{caption}](hush-media:{id})");
+        assert_eq!(take(&link), (link.len(), Kind::Media, 0), "{link}");
+        assert!(attachment_ids(&link).eq([id]), "{link}");
+        let definition = format!("[{caption}]: manual.pdf");
+        assert_eq!(take(&definition).1, Kind::Raw, "{definition}");
+    }
+}
+
+#[test]
 fn unrelated_text_bad_destinations_and_code_are_not_attachments() {
     let id = AttachmentId::new();
     let url = format!("hush-media:{id}");

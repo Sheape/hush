@@ -153,7 +153,7 @@ impl<'a> MediaLine<'a> {
         let text = text.trim();
         let picture = text.starts_with('!');
         let rest = text.strip_prefix('!').unwrap_or(text).strip_prefix('[')?;
-        let close = closing(rest)?;
+        let close = super::markdown::closing_bracket(rest)?;
         let (words, tail) = rest.split_at(close);
         let target = if let Some((id, "")) = attachment_target(tail) {
             MediaTarget::Stored(id)
@@ -172,21 +172,6 @@ impl<'a> MediaLine<'a> {
             tail,
         })
     }
-}
-
-fn closing(text: &str) -> Option<usize> {
-    let mut depth = 0;
-    let mut chars = text.char_indices();
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '\\' => _ = chars.next(),
-            '[' => depth += 1,
-            ']' if depth == 0 => return Some(at),
-            ']' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
 }
 
 fn address(inside: &str) -> Option<&str> {
@@ -258,7 +243,7 @@ pub fn attachment_ids(mut markdown: &str) -> impl Iterator<Item = AttachmentId> 
     }
     std::iter::from_fn(move || {
         while !markdown.is_empty() {
-            let (len, kind, _) = crate::page::markdown::take(markdown);
+            let (len, kind, _) = super::markdown::take(markdown);
             let (text, rest) = markdown.split_at(len);
             markdown = rest.strip_prefix('\n').unwrap_or(rest);
             if !kind.is_verbatim() && text.contains(MEDIA_SCHEME) {
