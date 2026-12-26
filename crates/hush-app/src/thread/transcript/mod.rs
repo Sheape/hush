@@ -49,6 +49,8 @@ const TEXTS_KEPT: usize = 32;
 const NEAR_START: usize = 12;
 /// How long something that was looked for stays marked.
 const MARKED: Duration = Duration::from_secs(3);
+/// How far what was looked for may reach into the gap above the composer.
+const REACH: Pixels = px(10.);
 /// Enough rows to fill any window.
 const FULL: usize = 60;
 
@@ -83,7 +85,9 @@ pub struct Transcript {
     /// The oldest item when the last page was asked for.
     nothing_before: Option<ItemId>,
     /// What was found, marked for a moment.
-    found: Option<(ItemId, Task<()>)>,
+    found: Option<Found>,
+    /// Where the rows were drawn last.
+    area: Bounds<Pixels>,
     /// Chosen with the keys, to be copied.
     picked: Option<Picked>,
     /// Room kept for the composer when the end was last measured.
@@ -105,6 +109,13 @@ struct Text {
     /// When it was last on screen, by [`Transcript::clock`].
     seen: u64,
     _observe: Subscription,
+}
+
+struct Found {
+    item: ItemId,
+    /// Kept in view until the reader moves on.
+    held: bool,
+    _fade: Task<()>,
 }
 
 enum Older {
@@ -163,6 +174,7 @@ impl Transcript {
             older: Older::Idle,
             nothing_before: None,
             found: None,
+            area: Bounds::default(),
             picked: None,
             covered: focused.read(cx).room,
             stale: false,
@@ -199,6 +211,9 @@ impl Transcript {
                     if this.covered != focused.read(cx).room {
                         this.covered = focused.read(cx).room;
                         this.measure_end(cx);
+                        if let Some(found) = this.found.as_ref().filter(|found| found.held) {
+                            this.bring(found.item, cx);
+                        }
                     }
                     cx.notify();
                 }),
@@ -305,21 +320,16 @@ impl Transcript {
         if !here {
             return;
         }
-        let row = |this: &Self| {
-            let after = this.rows.partition_point(|row| row.key.item <= wanted);
-            let at = after.checked_sub(1)?;
-            Some((at, this.rows[at].key.item))
-        };
         // Folded away, it stands behind the line of its run.
-        if let Some((at, item)) = row(self)
+        if let Some(at) = self.row_of(wanted)
             && matches!(&self.rows[at].what, What::Run(run) if !run.open)
         {
-            self.unfolded.runs.insert(item);
+            self.unfolded.runs.insert(self.rows[at].key.item);
             self.sync(cx);
         }
-        let Some((at, _)) = row(self) else { return };
-        self.scroller
-            .update(cx, |scroller, cx| scroller.scroll_to_item(at, cx));
+        if !self.bring(wanted, cx) {
+            return;
+        }
         let fade = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARKED).await;
             let _ = this.update(cx, |this, cx| {
@@ -327,11 +337,61 @@ impl Transcript {
                 cx.notify();
             });
         });
-        self.found = Some((wanted, fade));
+        self.found = Some(Found {
+            item: wanted,
+            held: true,
+            _fade: fade,
+        });
         cx.notify();
     }
 
+    fn row_of(&self, item: ItemId) -> Option<usize> {
+        let after = self.rows.partition_point(|row| row.key.item <= item);
+        after.checked_sub(1)
+    }
+
+    /// Scroll to an item, if there is a row for it.
+    fn bring(&self, item: ItemId, cx: &mut Context<Self>) -> bool {
+        self.row_of(item).is_some_and(|at| {
+            self.scroller
+                .update(cx, |scroller, cx| scroller.scroll_to_item(at, cx))
+        })
+    }
+
+    /// Scroll on if the end of what was found is covered though all of it has room. The
+    /// row begins with a name, which matters less.
+    fn fit(&self, message: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let Some(found) = self.found.as_ref().filter(|found| found.held) else {
+            return;
+        };
+        let lowest = self.area.bottom() - self.room(cx) + REACH;
+        let hidden = message.bottom() - lowest;
+        if hidden <= px(0.) || message.size.height > lowest - self.area.top() {
+            return;
+        }
+        let at = self.row_of(found.item);
+        let scroller = self.scroller.clone();
+        // The rows are being laid out.
+        cx.defer(move |cx| {
+            scroller.update(cx, |scroller, cx| {
+                let mut top = scroller.logical_scroll_top();
+                if Some(top.item_ix) == at {
+                    top.offset_in_item += hidden;
+                    scroller.scroll_to_offset(top, cx);
+                }
+            });
+        });
+    }
+
+    /// The reader goes elsewhere.
+    fn let_go(&mut self) {
+        if let Some(found) = &mut self.found {
+            found.held = false;
+        }
+    }
+
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.let_go();
         self.scroller
             .update(cx, |scroller, cx| scroller.scroll_to_end(cx));
     }
@@ -428,6 +488,9 @@ impl Transcript {
         self.rows = new;
         // What the user just sent is worth seeing, wherever they were reading.
         let sent = sent && self.rows.last().map(|row| row.key) > last;
+        if sent {
+            self.let_go();
+        }
         let count = self.rows.len() + 1; // and the end
         self.scroller.update(cx, |scroller, cx| {
             if last.is_none() {
@@ -706,6 +769,29 @@ enum Fed {
     All(ItemId, String, bool),
 }
 
+/// Notes where the rows are, and when the reader takes over from what was found.
+fn watch(view: Entity<Transcript>) -> impl IntoElement {
+    let measured = view.clone();
+    canvas(
+        move |area, _, cx| measured.update(cx, |this, _| this.area = area),
+        move |area, (), window, _| {
+            let scrolled = view.clone();
+            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                if phase.capture() && area.contains(&event.position) {
+                    scrolled.update(cx, |this, _| this.let_go());
+                }
+            });
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase.capture() && area.contains(&event.position) {
+                    view.update(cx, |this, _| this.let_go());
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 fn find(items: &[Item], id: ItemId) -> Option<&Item> {
     let at = items.binary_search_by_key(&id, |item| item.id).ok()?;
     Some(&items[at])
@@ -730,6 +816,7 @@ impl Render for Transcript {
             .test_support()
             .relative()
             .size_full()
+            .when(self.found.is_some(), |div| div.child(watch(this.clone())))
             .child(
                 MessageScroller::new("rows", self.scroller.clone(), move |at, _, cx| {
                     this.update(cx, |this, cx| this.prepare(at, cx));

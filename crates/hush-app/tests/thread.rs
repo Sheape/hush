@@ -1295,3 +1295,100 @@ async fn older_pages_come_without_a_jump(cx: &mut TestAppContext) {
         "{first} came at once, {moved} pages while reading"
     );
 }
+
+#[gpui_kit::test]
+async fn a_message_that_has_room_is_not_covered_by_an_approval(cx: &mut TestAppContext) {
+    let (wide, high) = (820., 700.);
+    let mut page = open_sized("thread", wide, high, cx).await;
+    let thread = page.thread;
+    let all = messages(&page.items());
+    let mut tight = 0;
+    for new_window in [true, false] {
+        for (id, _) in &all {
+            page.act(|_, cx| nav::go(Route::Fleet, cx));
+            if new_window {
+                // Nothing has said yet how much of the thread is covered.
+                let old = page.window;
+                let closed = page
+                    .cx
+                    .update_window(old, |_, window, _| window.remove_window());
+                closed.expect("the window is open");
+                page.cx.run_until_parked();
+                page.cx
+                    .update(|cx| nav::go_to(thread, nav::Spot::Item(*id), cx));
+                page.window = show(page.cx, wide, high).await;
+                page.settle();
+            } else {
+                page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(*id), cx));
+            }
+            let (view, message, over) = page.act(|window, _| {
+                let place = |id: ElementId| window.find(id).bounds();
+                (
+                    place("transcript".into()),
+                    place(of("message", *id)),
+                    place("requests".into()),
+                )
+            });
+            assert!(message.top() >= view.top(), "{message:?} above {view:?}");
+            let free = over.top() - view.top();
+            if message.size.height <= free - px(8.) {
+                assert!(message.bottom() <= over.top(), "{message:?} under {over:?}");
+                tight += usize::from(message.size.height > free * 0.8);
+            } else {
+                assert!(message.top() < view.top() + px(80.), "it begins at the top");
+            }
+        }
+    }
+    assert_eq!(tight, 2, "one of them needs almost all the room");
+}
+
+#[gpui_kit::test]
+async fn a_found_message_stays_in_view_until_the_reader_moves_on(cx: &mut TestAppContext) {
+    let mut page = open_sized("solo", 820., 700., cx).await;
+    let (thread, agent) = (page.thread, page.agents()[0].id);
+    let Event::Item { item } = said(thread, agent, "The last word".into()) else {
+        unreachable!()
+    };
+    let id = item.id;
+    page.happens(Event::Item { item });
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(id), cx));
+    let request = Request {
+        id: RequestId::new(),
+        agent,
+        thread,
+        at: Timestamp::now(),
+        item: None,
+        body: RequestBody::Approval {
+            title: "push".into(),
+            detail: None,
+            always: None,
+        },
+    };
+    let closed = Event::RequestClosed {
+        request: request.id,
+        thread,
+    };
+    let place = |window: &Window, id: ElementId| window.find(id).bounds();
+    let before = page.act(|window, _| place(window, of("message", id)));
+    page.happens(Event::RequestOpened { request });
+    let (after, over) = page.act(|window, _| {
+        let message = place(window, of("message", id));
+        (message, place(window, "requests".into()))
+    });
+    assert!(before.bottom() > over.top(), "it would be covered");
+    assert!(after.bottom() <= over.top(), "{after:?} under {over:?}");
+
+    // All of this while it is still marked.
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(id), cx));
+    page.scroll(4000.);
+    let top = page.items()[0].id;
+    let before = page.act(|window, cx| {
+        demo::happen(DaemonId::LOCAL, closed, cx);
+        place(window, of("message", top))
+    });
+    let after = page.act(|window, _| {
+        assert!(window.try_find("requests").is_none());
+        place(window, of("message", top))
+    });
+    assert_eq!(before.top(), after.top(), "the reader has moved on");
+}

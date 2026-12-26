@@ -98,6 +98,17 @@ impl Paint<'_> {
             .min_w_0()
             .group(group.clone())
             .child(body)
+            .when(
+                self.this.found.as_ref().is_some_and(|f| f.item == item.id),
+                |this| {
+                    let view = self.view.clone();
+                    let measure = canvas(
+                        move |bounds, _, cx| view.update(cx, |this, cx| this.fit(bounds, cx)),
+                        |_, (), _, _| {},
+                    );
+                    this.child(measure.absolute().inset_0())
+                },
+            )
             .when(touch || noted, |this| {
                 this.child(
                     h_flex()

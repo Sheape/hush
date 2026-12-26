@@ -80,7 +80,7 @@ pub fn row(view: &Entity<Transcript>, at: usize, cx: &App) -> AnyElement {
                 .min_w_0()
                 .max_w(px(WIDEST))
                 .when(
-                    matches!(&this.found, Some((found, _)) if *found == item.id),
+                    this.found.as_ref().is_some_and(|f| f.item == item.id),
                     |this| {
                         let theme = cx.theme();
                         this.rounded(theme.radius)
