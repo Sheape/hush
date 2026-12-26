@@ -1,5 +1,3 @@
-# Prints facts about this machine, one per line, fields separated by tabs. Changes nothing.
-# Set before: BINS, VARS (printed) and NAMES (only whether they are set), as words.
 line() { head -n 1 | tr '\t\r' '  '; }
 
 printf 'hush\nos\t%s\n' "$(uname -s)"
@@ -16,7 +14,6 @@ for b in $BINS; do
   case $p in /*) ;; *) continue ;; esac
   r=$(readlink -f "$p" 2>/dev/null)
   v=$("$p" --version </dev/null 2>/dev/null | line)
-  # What the path alone does not tell.
   x=
   case $p:$r in
     */mise/*) x=$(mise which "$b" --plugin </dev/null 2>/dev/null | line) ;;

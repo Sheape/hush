@@ -1,7 +1,3 @@
-# Replaces what is at P. Prints done, changed (P was not as expected, nothing was done), or
-# an error on stderr.
-# Set before: P, STATE, BACKUP, KEEP, OLD and NEW (none, file, dir or link), and the
-# functions old and new, printing the content: a file's bytes, a tar or a link's text.
 set -eu
 [ -d "$STATE" ] || mkdir -p -m 700 "$STATE"
 if command -v flock >/dev/null; then

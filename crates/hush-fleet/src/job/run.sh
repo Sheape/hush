@@ -1,15 +1,4 @@
-# Runs one command and ends its whole process tree when stdin closes, whether hush
-# cancelled, went away, or lost the connection. Defined before this text:
-#   name    workspace below ~/.cache/hush/work, empty to run in place
-#   folder  where to run: in the workspace's tree, or a full path without a workspace
-#   unit    label of the process tree, and its name for systemd
-#   cores   list for taskset, or empty
-#   hush_env    exports the job's variables
-#   "$@"    the command
-#
-# Prints `waiting` and `locked` lines, or `failed WHY`. Starts the command when it reads
-# `run`; every other line only says that the client is still there.
-
+# Wait for run on stdin. EOF or a heartbeat timeout ends the whole process tree.
 fail() { echo "failed $*"; exit 1; }
 
 lock() {
@@ -22,7 +11,6 @@ lock() {
   fi
 }
 
-# Process ids of the running command and everything it started.
 members() {
   case $how in
   systemd)
@@ -31,7 +19,6 @@ members() {
   mark)
     grep -ls "HUSH_SCOPE=$unit" /proc/[0-9]*/environ | cut -d / -f 3 ;;
   ps)
-    # Children of members, and whoever is in a process group a member was ever in.
     ps -A -o pid=,ppid=,pgid= | awk -v root="$(cat "$state/pid")" -v file="$state/groups" '
       BEGIN { while ((getline g < file) > 0) known[g]; close(file); known[root] }
       { parent[$1] = $2; group[$1] = $3 }
@@ -48,7 +35,6 @@ members() {
   esac 2>/dev/null
 }
 
-# TERM, then KILL for what is left after two seconds.
 end_tree() {
   tell=TERM until=$(($(date +%s) + 2))
   while pids=$(members) && [ -n "$pids" ]; do
@@ -82,7 +68,6 @@ run() {
   code=$?
   # Its pid can now go to somebody else. Its process group cannot while it has members.
   echo $! >> "$state/groups"; : > "$state/pid"
-  # What it left in the background would keep running unseen, and hold the output open.
   end_tree
   : > "$state/over"
   hush_end $code
@@ -116,7 +101,6 @@ if [ -n "$name" ]; then
   lock try 9 || { echo waiting; lock wait 9; } || fail "cannot lock $all/$name"
   folder=$all/$name/tree/$folder
 
-  # A dead link closes stdin only after many minutes. Silence for two minutes is the end.
   : > "$state/seen"
   (
     while sleep 20; do
@@ -128,7 +112,6 @@ if [ -n "$name" ]; then
   ) </dev/null >/dev/null 2>&1 9>&- &
   watch=$!
 
-  # Copies nobody used for two weeks go, build cache and all.
   touch .
   find "$all" -mindepth 1 -maxdepth 1 -mtime +14 | while read -r old; do
     ( exec 8>> "$old/lock" && lock try 8 && rm -rf "$old" ) 2>/dev/null
@@ -140,7 +123,6 @@ echo locked
 while read -r line; do
   : > "$state/seen"
   if [ "$line" = run ] && [ -z "$job" ]; then
-    # What this shell itself says about jobs and signals is not the command's output.
     { cd "$folder" 2>&1 && run "$@" || hush_end 1; } </dev/null 2>/dev/null 9>&- &
     job=$!
   fi

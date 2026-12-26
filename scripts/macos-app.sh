@@ -1,11 +1,4 @@
 #!/bin/sh
-# Builds dist/hush.app, with the `hush` command inside so that the app can start the
-# daemon. macOS shows notifications and an icon only for an app like this.
-#
-#     scripts/macos-app.sh && open dist/hush.app
-#
-# It is signed for this machine only. macOS sees each build as a new program, so it
-# asks again about the keychain. Set SIGN to a certificate's name to avoid that.
 set -eu
 cd "$(dirname "$0")/.."
 

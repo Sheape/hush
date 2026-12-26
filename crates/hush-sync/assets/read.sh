@@ -1,7 +1,4 @@
-# file, servers and tree each print one line about a path:
-#   KIND <tab> LINK <tab> REAL <tab> CONTENT
-# KIND is - (nothing there), f, d, t or ! (unreadable). LINK is the link's text if the path
-# is one, REAL the path behind all links. All but KIND are base64.
+# KIND, LINK, REAL, CONTENT separated by tabs. All fields after KIND are base64.
 export COPYFILE_DISABLE=1
 b64() { base64 | tr -d '\n'; }
 look() {

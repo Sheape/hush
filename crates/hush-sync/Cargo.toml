@@ -17,7 +17,6 @@ base64.workspace = true
 jsonc-parser.workspace = true
 rustix.workspace = true
 serde.workspace = true
-# The order of keys in the user's files stays, and is the same however hush is built.
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
 tar.workspace = true

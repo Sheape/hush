@@ -1,48 +1,18 @@
 #!/bin/sh
-# hush-probe, wire version 1. Agentless per-core / memory / process sampler.
-#
-#   ssh HOST sh -s -- [WHEN] [COUNT] < probe.sh          WHEN defaults to 1
-#
-# WHEN   a number of seconds (sampler sleeps between samples), or `tick`: one
-#        sample per newline received on stdin, exit on stdin EOF. In tick mode the
-#        client must not send a tick before it has read the first `E` line, because
-#        some shells read ahead while loading the script.
-# COUNT  stop after this many samples, 0 = never (default).
-#
-# Needs only sh, awk (gawk, mawk, busybox), grep, /proc and /sys on Linux, and only
-# /usr/bin/osascript, ps and ioreg on macOS. Never needs root, writes no files.
-#
-# OUTPUT: one record per line, fields separated by one space, ASCII only. Every
-# string that came from the machine is percent-encoded (anything outside
-# [A-Za-z0-9._+@/-]), so a field never holds a space, newline or escape sequence.
-# `-` = unknown. Readers must ignore unknown record letters, unknown m/l keys and
-# extra trailing fields. Command lines are never read: argv can hold secrets.
-#
+# Probe v1. A dash means unknown. Percent-encode text. Never read command lines.
+# WHEN is seconds or tick. Wait for E before the first tick or shell read-ahead eats it.
+# COUNT defaults to 0 for unlimited sampling.
 #   H 1 OS WHEN HZ PAGE ARCH PID BOOT NODE
-#        first line. OS linux|darwin. HZ = ticks per second for every tick field.
-#        PAGE bytes. PID = the probe itself. BOOT = boot id, changes on reboot.
 #   C CPU ONLINE KIND CORE CLUSTER PKG NODE MAXKHZ
-#        one per present CPU, sent before the first sample and sent again in full
-#        whenever the online set changes. ONLINE 0|1. KIND P|E|L (L = low-power
-#        E core), or `-` if all cores are alike. CORE = SMT sibling list,
-#        CLUSTER = CPUs sharing the cluster/L2, both in cpulist syntax (0,5 or 8-11).
-#   S SEQ UPTIME_CS            opens a sample; UPTIME_CS = monotonic centiseconds
+#   S SEQ UPTIME_CS
 #   c CPU USER NICE SYSTEM IDLE IOWAIT IRQ SOFTIRQ STEAL    cumulative ticks
-#   m KEY=VALUE ...            KiB unless named otherwise. total and avail always
+#   m KEY=VALUE ...            KiB by default
 #   l ONE FIVE FIFTEEN         load averages
 #   N PID PPID START UID TAG COMM
-#        process is new, or its parent/comm changed. START distinguishes reused
-#        pids. TAG = its hush-*.scope/.service cgroup unit, else `-`.
 #   X PID                      process is gone
 #   p PID TICKS CHILD RSS_KB WHERE
-#        CPU used since the previous sample, only for processes that used any.
-#        CHILD = ticks of children that exited and were reaped in the interval.
-#        WHERE = CPU:TICKS,... Linux: ticks are booked on the CPU each thread was
-#        last seen on; `?` = threads that already exited. macOS: no per-CPU data
-#        exists, so CPU is P or E (cluster type), or `?` for other users' processes.
 #   E SEQ                      closes a sample; only complete samples count
-#   ! CODE TEXT                warning (10 other users' processes are hidden,
-#                              20 unsupported OS, 21 missing tool, 22 bad argument)
+#   ! CODE TEXT
 
 main() {
 LC_ALL=C; export LC_ALL
@@ -66,11 +36,9 @@ linux() {
 for tool in awk grep; do
   command -v $tool >/dev/null 2>&1 || { echo "! 21 $tool"; exit 21; }
 done
-# HUSH_PROC / HUSH_SYS exist so tests can point the probe at a recorded tree.
 HUSH_PROC=${HUSH_PROC:-/proc} HUSH_SYS=${HUSH_SYS:-/sys}
 HUSH_NODE=$(uname -n)
 export HUSH_PROC HUSH_SYS HUSH_NODE
-# exec: $$ becomes awk, so no wrapper shell can be left behind.
 exec awk -v when="$1" -v count="$2" -v self="$$" -v arch="$(uname -m)" \
   -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" \
   -v page="$(getconf PAGESIZE 2>/dev/null || echo 4096)" '
@@ -88,7 +56,6 @@ function slurp(f,   l, s, n) {
   return s
 }
 function val(f,   s) { s = slurp(f); return s == "" ? "-" : s }
-# "0-3,5" -> set["0"].. ; returns how many
 function expand(list, set,   n, a, i, b, j, k) {
   split("", set)
   if (list == "-") return 0
@@ -99,15 +66,9 @@ function expand(list, set,   n, a, i, b, j, k) {
   }
   return k
 }
-# Files of processes are read by grep, never by awk: mawk quits when a process ends
-# between the open and the read. This makes a command that prints PATH:LINE.
 function reader(pattern, files) {
   return "cd \"$HUSH_PROC\" && exec grep -sH " pattern " " files " 2>/dev/null"
 }
-# Takes one such line of a stat file. Returns 1 when the file is complete, with its
-# path in "path" and the fields after comm in F: F[n] is field n+2 of proc(5) stat.
-# comm may hold spaces, newlines and ")", so anchor on the LAST ")". It is too short
-# to pass for the 37 fields that must follow.
 function stat(l,   i, p) {
   i = index(l, ":"); p = substr(l, 1, i - 1); l = substr(l, i + 1)
   held = p == path ? held "\n" l : l
@@ -117,7 +78,6 @@ function stat(l,   i, p) {
   sub(/^[^(]*\(/, "", comm)
   return split(substr(held, RSTART + 2), F, " ") >= 37
 }
-# Print the N records of processes met for the first time.
 function introduce(nn,   i, cmd, l, pid, files) {
   for (i = 1; i <= nn; i++) {
     pid = new[i]; files = files " " pid "/status " pid "/cgroup"
@@ -158,7 +118,6 @@ function topology(   n, i, d, on, kind, cap, best, low, l3any, k) {
     if (!(i in present)) continue
     d = S "/cpu" i
     kind = "-"
-    # Intel hybrid: PMU cpu lists. LP-E cores sit on the SoC tile without L3.
     if (i in core) kind = "P"
     else if (i in low) kind = "L"
     else if (i in atom) kind = (l3any && l3[i] == "-" && (i in on)) ? "L" : "E"
@@ -220,7 +179,6 @@ function sample(first,   l, a, n, i, up, cmd, pid, t, tid, busy, nb, nn, d, dc, 
     d = t - cpu[pid]; dc = F[14] + F[15] - kid[pid]
     cpu[pid] = t; kid[pid] = F[14] + F[15]
     if (first) {
-      # baseline every thread once; later an unseen tid is known to be new
       if (F[18] > 1) { busy[++nb] = pid; D[pid] = 0; continue }
       T[pid] = t; own[pid] = pid
       continue
@@ -236,7 +194,6 @@ function sample(first,   l, a, n, i, up, cmd, pid, t, tid, busy, nb, nn, d, dc, 
     split("", sum); split("", left)
     for (i = 1; i <= nb; i++) {
       files = files " " busy[i] "/task/[0-9]*/stat"; if (!first) order[++no] = busy[i]
-      # In batches, as a command line has a maximal length
       if (i % 200 && i < nb) continue
       cmd = reader("\"\"", files); files = ""; path = ""
       while ((cmd | getline l) > 0) {
@@ -281,7 +238,6 @@ BEGIN {
   seq = 0
   sample(1)
   while (count == 0 || seq < count) {
-    # system() so that the shell reads exactly one line; awk itself may read ahead
     if (system(when == "tick" ? "read -r x" : "sleep " when) != 0) break
     sample(0)
   }
@@ -291,8 +247,6 @@ BEGIN {
 darwin() {
 [ -x /usr/bin/osascript ] || { echo "! 21 osascript"; exit 21; }
 HUSH_WHEN=$1 HUSH_COUNT=$2 HUSH_NODE=$(uname -n) HUSH_ARCH=$(uname -m) HUSH_PID=$$
-# logical-cpu-id -> cluster-type (P/E/...) and cluster id. perflevel order is NOT
-# logical CPU order (on M1 Pro CPUs 0-1 are the E cores), so ask the device tree.
 HUSH_CPUS=$(ioreg -p IODeviceTree -r -n cpus -l -w 0 2>/dev/null | awk '
   function put() { if (id != "") print id ":" t ":" cl; id = ""; t = "-"; cl = "-" }
   /\+-o cpu[0-9]/ { put() }

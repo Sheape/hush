@@ -7,7 +7,6 @@ import android.os.Build;
 import android.os.Bundle;
 import dev.gpui.mobile.GpuiInputActivity;
 
-/** The window. GPUI draws all of it. */
 public class MainActivity extends GpuiInputActivity {
     private static volatile MainActivity shown;
 
@@ -17,7 +16,6 @@ public class MainActivity extends GpuiInputActivity {
         if (state == null) follow(getIntent());
     }
 
-    /** Asks for notifications as soon as there is a machine that may need the user. */
     static void paired() {
         MainActivity window = shown;
         String notices = "android.permission.POST_NOTIFICATIONS";
@@ -33,7 +31,6 @@ public class MainActivity extends GpuiInputActivity {
         follow(intent);
     }
 
-    /** A notification leads to a thread, a pairing link to the form for a new machine. */
     private void follow(Intent intent) {
         String thread = intent.getStringExtra("thread");
         if (thread != null) Phone.open(thread);
@@ -55,15 +52,10 @@ public class MainActivity extends GpuiInputActivity {
         super.onStop();
     }
 
-    /** GPUI has taken every Back that has a meaning inside the app. */
     @Override public void onBackPressed() {
         moveTaskToBack(true);
     }
 
-    /**
-     * GPUI cannot start twice in one process (gpui-mobile #121), so a process whose window
-     * is gone is of no use for the next one. Android starts the service again by itself.
-     */
     @Override protected void onDestroy() {
         super.onDestroy();
         android.os.Process.killProcess(android.os.Process.myPid());

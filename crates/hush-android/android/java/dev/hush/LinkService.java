@@ -11,11 +11,9 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
-/** Keeps Android from ending the process, and with it the connections. */
 public class LinkService extends Service {
     private static LinkService running;
 
-    /** By the service itself, because Android ends an app that stops one before it is up. */
     static void stop() {
         new Handler(Looper.getMainLooper()).post(() -> {
             if (running != null && !Phone.isLinked()) running.stopSelf();
@@ -37,7 +35,6 @@ public class LinkService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        // First, whatever it was started for: Android ends an app that is late with this.
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(Phone.LINK, Phone.link(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
@@ -45,7 +42,6 @@ public class LinkService extends Service {
         }
         String action = intent == null ? null : intent.getAction();
         boolean answers = Phone.ALLOW.equals(action) || Phone.DENY.equals(action);
-        // Android 12 asks for the lock by itself. Before, the press does nothing.
         if (answers && !getSystemService(KeyguardManager.class).isDeviceLocked()) {
             String[] which = intent.getData().getSchemeSpecificPart().split("/");
             Phone.withdraw(which[0], which[1]); // seen, and no second press

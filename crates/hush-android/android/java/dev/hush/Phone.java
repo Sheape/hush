@@ -12,7 +12,6 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 
-/** What Rust asks of Android, and Android of Rust. The Rust half is in src/android. */
 final class Phone {
     static final int LINK = 1;
     private static final int ASK = 2;
@@ -20,14 +19,11 @@ final class Phone {
     static final String DENY = "dev.hush.DENY";
 
     private static Context app;
-    /** The words of the lasting notification, `null` without a machine to listen to. */
     private static String linked;
 
     static {
         System.loadLibrary("hush_android");
     }
-
-    // To Rust --------------------------------------------------------------------------
 
     private static native void start(String files, float textScale);
     static native void front(boolean yes);
@@ -50,8 +46,6 @@ final class Phone {
         manager().createNotificationChannel(ask);
         start(app.getFilesDir().getPath(), app.getResources().getConfiguration().fontScale);
     }
-
-    // From Rust, on any thread. All take and give text. ---------------------------------
 
     static String name() {
         String given = Settings.Global.getString(app.getContentResolver(), "device_name");
@@ -88,7 +82,6 @@ final class Phone {
                 .setContentIntent(open(tag, thread))
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setOnlyAlertOnce(true)
-                // Another device may cut the text short and keep the buttons.
                 .setLocalOnly(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(quiet);
@@ -103,7 +96,6 @@ final class Phone {
         return null;
     }
 
-    /** What of a machine is on show, one request a line. */
     static String shown(String machine) {
         StringBuilder all = new StringBuilder();
         for (StatusBarNotification one : manager().getActiveNotifications()) {
@@ -134,7 +126,6 @@ final class Phone {
         return null;
     }
 
-    /** What the lasting notification says. Nothing: there is no machine to listen to. */
     static synchronized String say(String words) {
         boolean listening = linked != null;
         linked = words.isEmpty() ? null : words;
@@ -153,13 +144,11 @@ final class Phone {
         return linked != null;
     }
 
-    /** Start the service, if there is something to listen to and Android allows it now. */
     static synchronized void listen() {
         if (linked == null) return;
         try {
             app.startForegroundService(new Intent(app, LinkService.class));
         } catch (IllegalStateException tooLate) {
-            // Not on screen any more. The next look at the app starts it.
         }
     }
 
@@ -180,13 +169,10 @@ final class Phone {
         return null;
     }
 
-    /** Whether Android lets the connection be while the phone sleeps: "yes" or "no". */
     static String unrestricted() {
         PowerManager power = app.getSystemService(PowerManager.class);
         return power.isIgnoringBatteryOptimizations(app.getPackageName()) ? "yes" : "no";
     }
-
-    // ----------------------------------------------------------------------------------
 
     static synchronized Notification link() {
         return new Notification.Builder(app, "link")
@@ -204,7 +190,6 @@ final class Phone {
         PendingIntent press =
                 PendingIntent.getForegroundService(app, 0, intent, PendingIntent.FLAG_IMMUTABLE);
         Notification.Action.Builder button = new Notification.Action.Builder(null, label, press);
-        // Whoever finds the phone locked must not allow things.
         if (Build.VERSION.SDK_INT >= 31) button.setAuthenticationRequired(true);
         return button.build();
     }

@@ -1,5 +1,4 @@
 #!/usr/bin/python3 -I
-"""Run one explicitly approved live test. Never called by the offline runner."""
 
 import json
 import os

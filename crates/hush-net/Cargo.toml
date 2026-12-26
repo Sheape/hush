@@ -11,7 +11,6 @@ workspace = true
 
 [features]
 default = ["server"]
-# Clients that are never a daemon (Android) build without it.
 server = ["dep:async-trait", "dep:sha2", "dep:subtle"]
 
 [dependencies]

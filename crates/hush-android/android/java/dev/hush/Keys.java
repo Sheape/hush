@@ -12,10 +12,6 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/**
- * Pairing tokens, encrypted with a key that never leaves the Android Keystore. Each is tied
- * to its machine, so one cannot be passed off as another's.
- */
 final class Keys {
     private static final String KEY = "pairing";
 

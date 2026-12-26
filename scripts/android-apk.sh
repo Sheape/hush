@@ -1,12 +1,4 @@
 #!/bin/sh
-# Builds dist/hush.apk, to be put on a phone by hand:
-#
-#     scripts/android-apk.sh && adb install -r dist/hush.apk
-#     scripts/android-apk.sh --unsigned  # dist/hush-unsigned.apk, for apksigner
-#
-# Needs a JDK, Android SDK with NDK and build tools, ImageMagick on Linux, and
-# `rustup target add aarch64-linux-android`. No Gradle: see docs/research/android.md.
-# Keep the local signing key and password: Android requires the same key for updates.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -59,7 +51,6 @@ lib=lib/arm64-v8a/libhush_android.so
 "$clang/llvm-strip" -o "$work/apk/$lib" "$target/aarch64-linux-android/release/libhush_android.so"
 "$clang/llvm-readelf" -h "$work/apk/$lib" | grep -q 'Machine:.*AArch64'
 
-# The port's Java half and emoji font are in the repository Cargo fetched.
 port=$(cargo metadata --locked --format-version 1 --filter-platform aarch64-linux-android |
     python3 -c 'import json, pathlib, sys
 pkg, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "gpui-mobile")
@@ -69,7 +60,6 @@ cp crates/hush-app/assets/fonts/*-OFL.txt "$work/assets/fonts/"
 cp crates/hush-android/android/NotoColorEmoji-OFL.txt "$work/assets/fonts/"
 cp LICENSE "$work/assets/"
 
-# The crab of the Mac's icon, without the room that macOS wants around it.
 cargo run --locked --quiet --release -p hush-avatar --example icon -- "$work/icon.png"
 icon=$work/res/drawable-nodpi/crab.png
 if [ "$(uname -s)" = Darwin ]; then

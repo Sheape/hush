@@ -72,5 +72,4 @@ dbg_macro = "deny"
 disallowed_methods = "deny"
 todo = "deny"
 unimplemented = "deny"
-# Events and requests are moved, not stored in bulk, so boxing them buys nothing.
 large_enum_variant = "allow"

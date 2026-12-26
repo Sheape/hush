@@ -1,5 +1,4 @@
 #!/usr/bin/python3 -I
-"""Cargo runner for Unix tests. Leave cargo run and its arguments alone."""
 
 from contextlib import contextmanager
 import os
@@ -22,7 +21,6 @@ stat sync tail tar taskset touch tr true uname wc xargs xcrun yes
 
 
 def test_tmp(executable):
-    # Cargo places tests under deps, or under build/<crate>/<hash>/out on newer Rust.
     parent = executable.parent
     if parent.name == 'deps':
         return parent.parents[1] / 'tmp'
@@ -56,7 +54,6 @@ def isolated(target_tmp):
         root = Path(root).resolve()
         if ':' in str(root) or '\n' in str(root):
             sys.exit('The test folder must be usable on PATH.')
-        # macOS socket names are too short for the shared Cargo target path.
         (root / 'tmp').symlink_to(tmp)
         home, bin_dir, tools = root / 'home', root / 'bin', root / 'tools'
         for directory in (home, bin_dir, tools):
