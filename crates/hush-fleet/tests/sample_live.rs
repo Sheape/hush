@@ -155,18 +155,29 @@ async fn an_agent_is_charged_what_it_used() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_pinned_process_shows_on_its_core() {
+    let status = std::fs::read_to_string("/proc/thread-self/status").unwrap();
+    let list = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+        .unwrap();
+    let allowed = list.parse::<hush_core::fleet::CoreSet>().unwrap();
+    let pinned = allowed.iter().last().unwrap();
     for (name, mut sampler) in samplers() {
-        let script = Script::run("exec taskset -c 1 sh -c 'while :; do :; done'");
+        let script = Script::run(&format!(
+            "exec taskset -c {pinned} sh -c 'while :; do :; done'"
+        ));
         let root = [script.root()];
-        sampler.next(&root).await.unwrap();
+        let first = sampler.next(&root).await.unwrap();
         sleep(Duration::from_millis(700)).await;
-        let sample = sampler.next(&root).await.unwrap().sample;
+        let Reading { info, sample } = sampler.next(&root).await.unwrap();
+        let info = info.or(first.info).unwrap();
+        let at = info.cores.iter().position(|c| c.index == pinned).unwrap();
         let load = &sample.agents[0];
         assert_eq!(load.cores.len(), 1, "{name}: {load:?}");
         let (core, percent) = load.cores[0];
-        assert_eq!(core, 1);
+        assert_eq!(core, pinned);
         assert!((load.cpu_percent - percent).abs() < 5.0, "{name}: {load:?}");
-        assert!(percent <= sample.cores[1] + 0.1, "{name}: {sample:?}");
+        assert!(percent <= sample.cores[at] + 0.1, "{name}: {sample:?}");
     }
 }
 

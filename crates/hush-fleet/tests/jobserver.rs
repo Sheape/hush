@@ -12,7 +12,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 /// A cargo project of `count` independent packages whose build scripts each hold a slot
 /// for a while and record when.
@@ -81,6 +81,19 @@ fn peak(events: &[(u64, i32)]) -> i32 {
     events.iter().map(|e| e.1).max().unwrap_or(0)
 }
 
+async fn wait_for(builds: &mut [Child], what: &str, ready: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while !ready() {
+        for build in &mut *builds {
+            if let Some(status) = build.try_wait().unwrap() {
+                panic!("Cargo exited with {status} while waiting for {what}");
+            }
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn cargo_builds_share_a_pool_and_follow_its_size() {
     let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
@@ -95,19 +108,12 @@ async fn cargo_builds_share_a_pool_and_follow_its_size() {
     let mut builds = dirs
         .each_ref()
         .map(|d| cargo(d.path(), &log, &env).spawn().unwrap());
-    let started = |count: usize| {
-        let log = log.clone();
-        async move {
-            let since = Instant::now();
-            while running(&log).len() < count {
-                assert!(since.elapsed() < Duration::from_secs(300), "no progress");
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        }
-    };
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
 
-    started(14).await;
+    wait_for(&mut builds, "14 build script events", || {
+        running(&log).len() >= 14
+    })
+    .await;
     server.resize(7).unwrap();
     let grown = now().unwrap().as_micros() as u64;
     for build in &mut builds {
@@ -137,9 +143,10 @@ async fn slots_of_killed_builds_can_be_put_back() {
     let env = build_env(3, Some(&server));
     let log = dir.path().join("killed");
     let mut build = cargo(dir.path(), &log, &env).spawn().unwrap();
-    while peak(&running(&log)) < 3 {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    wait_for(std::slice::from_mut(&mut build), "three busy slots", || {
+        peak(&running(&log)) >= 3
+    })
+    .await;
     build.kill().await.unwrap();
     // The build scripts it had started end by themselves.
     tokio::time::sleep(Duration::from_millis(1500)).await;

@@ -17,15 +17,6 @@ use std::{
     time::Duration,
 };
 
-/// Cores this test may use, which in a container are not all of them.
-fn usable() -> Vec<u16> {
-    let status = fs::read_to_string("/proc/self/status").unwrap();
-    let list = status
-        .lines()
-        .find_map(|l| l.strip_prefix("Cpus_allowed_list:"));
-    list.unwrap().parse::<CoreSet>().unwrap().iter().collect()
-}
-
 fn spawn(wrapper: Vec<String>, script: &str) -> Child {
     let argv = [&wrapper[..], &["sh".into(), "-c".into(), script.into()]].concat();
     let mut command = Command::new(&argv[0]);
@@ -41,22 +32,26 @@ fn line(child: &mut Child) -> String {
     line.trim().into()
 }
 
-fn allowed(pid: &str) -> Option<String> {
+fn allowed(pid: &str) -> Option<CoreSet> {
     let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let mut lines = status.lines();
     if lines.clone().any(|l| l.starts_with("State:\tZ")) {
         return None;
     }
     let list = lines.find_map(|l| l.strip_prefix("Cpus_allowed_list:"));
-    Some(list.unwrap().trim().into())
+    Some(list.unwrap().parse().unwrap())
 }
 
 #[tokio::test]
 async fn a_tree_starts_on_its_cores_moves_while_forking_and_ends_whole() {
     let scopes = Scopes::detect().await;
-    let cores = usable();
-    assert!(cores.len() >= 3, "needs three cores");
-    let [one, two] = [&cores[..1], &cores[1..3]].map(|c| CoreSet::from_iter(c.iter().copied()));
+    let cores = allowed("thread-self").unwrap();
+    let one = CoreSet::from_iter([cores.iter().next().unwrap()]);
+    let other = if cores.len() == 1 {
+        one.clone()
+    } else {
+        CoreSet::from_iter(cores.iter().skip(1).take(2))
+    };
     let scope = Scope::agent(AgentId::new());
 
     // One child leaves the session and ignores TERM, and one forks all the time.
@@ -71,24 +66,33 @@ async fn a_tree_starts_on_its_cores_moves_while_forking_and_ends_whole() {
         "arguments are kept: {printed}"
     );
     for pid in &pids {
-        assert_eq!(allowed(pid).unwrap(), one.to_string());
+        assert_eq!(allowed(pid).unwrap(), one);
     }
 
-    for cores in [&two, &one, &two] {
+    for cores in [&other, &one, &other] {
         let hold = scopes.pin(&scope, Some(cores)).await.unwrap();
         assert_eq!(hold, Hold::Bound(cores.clone()));
         // Whoever was forked since then has the new cores too.
         assert_eq!(scopes.pin(&scope, Some(cores)).await.unwrap(), hold);
         for pid in &pids {
-            assert_eq!(allowed(pid).unwrap(), cores.to_string());
+            assert_eq!(allowed(pid).unwrap(), *cores);
         }
     }
-    let all = CoreSet::from_iter(cores);
-    assert_eq!(scopes.pin(&scope, None).await.unwrap(), Hold::Bound(all));
+    // Unpinning may also release a narrower affinity inherited from the test runner.
+    let Hold::Bound(all) = scopes.pin(&scope, None).await.unwrap() else {
+        panic!("the scope was not bound")
+    };
+    assert!(cores.iter().all(|core| all.contains(core)));
+    for pid in &pids {
+        assert_eq!(allowed(pid).unwrap(), all);
+    }
 
     // Cores that do not exist are refused, and change nothing.
-    let nowhere = CoreSet::from_iter([4000]);
+    let nowhere = CoreSet::from_iter([all.iter().max().unwrap() + 1]);
     assert!(scopes.pin(&scope, Some(&nowhere)).await.is_err());
+    for pid in &pids {
+        assert_eq!(allowed(pid).unwrap(), all);
+    }
 
     scopes.kill(&scope).await.unwrap();
     assert_eq!(
@@ -115,7 +119,8 @@ async fn a_tree_without_a_claim_is_still_labelled() {
 
 #[tokio::test]
 async fn a_cancelled_job_ends_a_child_in_its_own_session() {
-    let cores = CoreSet::from_iter([usable()[1]]);
+    let usable = allowed("thread-self").unwrap();
+    let cores = CoreSet::from_iter([usable.iter().last().unwrap()]);
     let script = "setsid sh -c 'trap \"\" TERM; echo $$; while :; do sleep 60; done' & wait";
     let spec = JobSpec {
         id: JobId::new(),
@@ -133,7 +138,7 @@ async fn a_cancelled_job_ends_a_child_in_its_own_session() {
             other => println!("{other:?}"),
         }
     };
-    assert_eq!(allowed(&pid).unwrap(), cores.to_string());
+    assert_eq!(allowed(&pid).unwrap(), cores);
     handle.cancel();
     while tokio::time::timeout(Duration::from_secs(60), events.recv())
         .await
