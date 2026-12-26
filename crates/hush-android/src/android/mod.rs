@@ -40,6 +40,7 @@ use std::{
 struct Process {
     link: Arc<Link>,
     prefs: PathBuf,
+    cache: PathBuf,
     text_scale: f32,
     /// For the window, which may come later.
     calls: mpsc::UnboundedSender<Call>,
@@ -61,6 +62,7 @@ extern "system" fn Java_dev_hush_Phone_start<'a>(
     mut env: EnvUnowned<'a>,
     class: JClass<'a>,
     files: JString<'a>,
+    cache: JString<'a>,
     text_scale: jfloat,
 ) {
     env.with_env(|env| -> Result<(), Error> {
@@ -71,6 +73,7 @@ extern "system" fn Java_dev_hush_Phone_start<'a>(
         );
         java::remember(env, &class)?;
         let prefs = PathBuf::from(files.try_to_string(env)?).join("app.json");
+        let cache = PathBuf::from(cache.try_to_string(env)?);
         PROCESS.get_or_init(|| {
             let (calls, waiting) = mpsc::unbounded();
             Process {
@@ -79,6 +82,7 @@ extern "system" fn Java_dev_hush_Phone_start<'a>(
                     fleet::paired(&Prefs::load(prefs.clone())),
                 ),
                 prefs,
+                cache,
                 text_scale,
                 calls,
                 waiting: Mutex::new(Some(waiting)),
@@ -243,6 +247,12 @@ fn open(process: &'static Process, cx: &mut App) {
         text_scale: process.text_scale,
         notifications: Rc::new(|cx| notifications(cx).into_any_element()),
     });
+    Touch::page_files(
+        process.cache.clone(),
+        |path, cx| java::page_file(path, "open", cx),
+        |path, cx| java::page_file(path, "save", cx),
+        cx,
+    );
     hush_app::init(Prefs::load(process.prefs.clone()), cx);
     more_fonts(cx);
     fleet::connect_paired(process.link.clone(), cx);

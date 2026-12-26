@@ -27,6 +27,10 @@
         <data android:scheme="hush"/>
       </intent-filter>
     </activity>
+    <activity android:name="dev.gpui.mobile.GpuiPathPicker" android:exported="false"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment"/>
+    <provider android:name=".PageFile" android:authorities="dev.hush.page"
+        android:exported="false" android:grantUriPermissions="true"/>
     <service android:name=".LinkService" android:exported="false"
         android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

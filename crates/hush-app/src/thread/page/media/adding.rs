@@ -50,8 +50,41 @@ struct File {
 
 #[derive(Clone)]
 enum From {
-    Disk(PathBuf),
+    Disk(Arc<Local>),
     Memory(Arc<[u8]>),
+}
+
+pub(super) struct Local {
+    pub path: PathBuf,
+    release: Option<BackgroundExecutor>,
+}
+
+impl Local {
+    pub fn new(path: PathBuf, picker: Option<&App>) -> Arc<Self> {
+        let release = picker.and_then(|cx| {
+            let cache = &cx.try_global::<super::PageFiles>()?.cache;
+            let dir = path.parent()?;
+            (dir.parent() == Some(cache) && dir.file_name()?.to_str()?.starts_with("gpui-import-"))
+                .then(|| cx.background_executor().clone())
+        });
+        Arc::new(Self { path, release })
+    }
+}
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        if let Some(executor) = &self.release {
+            let path = std::mem::take(&mut self.path);
+            executor
+                .spawn(async move {
+                    let _ = std::fs::remove_file(&path);
+                    if let Some(dir) = path.parent() {
+                        let _ = std::fs::remove_dir(dir);
+                    }
+                })
+                .detach();
+        }
+    }
 }
 
 /// Ask the user for files.
@@ -75,7 +108,7 @@ pub fn choose(
             let chosen = chosen.await;
             let _ = this.update(cx, |this: &mut Adding, cx| {
                 match chosen {
-                    Ok(Ok(Some(paths))) => this.add_paths(&paths),
+                    Ok(Ok(Some(paths))) => this.add_paths(&paths, Some(cx)),
                     Ok(Err(e)) => crate::toast::failed(format!("Could not choose files: {e}."), cx),
                     _ => {}
                 }
@@ -116,7 +149,7 @@ pub fn from_clipboard(
                 this.add(name, From::Memory(bytes.into()), bytes.len() as u64);
             }
         }
-        this.add_paths(&paths);
+        this.add_paths(&paths, None);
         this.start(cx);
         this
     }))
@@ -125,7 +158,7 @@ pub fn from_clipboard(
 pub fn from_files(paths: &[PathBuf], thread: ThreadId, cx: &mut App) -> Entity<Adding> {
     cx.new(|cx| {
         let mut this = Adding::new(thread, cx);
-        this.add_paths(paths);
+        this.add_paths(paths, None);
         this.start(cx);
         this
     })
@@ -182,9 +215,13 @@ impl Adding {
         self.next += 1;
     }
 
-    fn add_paths(&mut self, paths: &[PathBuf]) {
+    fn add_paths(&mut self, paths: &[PathBuf], picker: Option<&App>) {
         for path in paths {
-            self.add(file_name(path), From::Disk(path.clone()), 0);
+            self.add(
+                file_name(path),
+                From::Disk(Local::new(path.clone(), picker)),
+                0,
+            );
         }
     }
 
@@ -210,14 +247,14 @@ impl Adding {
             let sent = async {
                 let (name, source) = match from {
                     From::Memory(bytes) => (pasted, transfer::Source::Bytes(bytes)),
-                    From::Disk(path) => {
-                        let file = path.clone();
+                    From::Disk(local) => {
+                        let file = local.path.clone();
                         let look = cx.background_spawn(async move { look(&file) });
                         let (name, len) = look.await?;
                         let _ = this.update(cx, |this, cx| {
                             this.change(id, cx, |file| file.total = len);
                         });
-                        (name, transfer::Source::File(path))
+                        (name, transfer::Source::File(local.path.clone()))
                     }
                 };
                 let progress = this.clone();

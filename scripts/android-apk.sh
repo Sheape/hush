@@ -75,10 +75,33 @@ cp -R crates/hush-android/android/res/. "$work/res/"
     --replace-version --version-code "$code" --version-name "$version" \
     --manifest crates/hush-android/android/AndroidManifest.xml "$work/res.zip"
 
+python3 - "$port/src/android/java/dev/gpui/mobile/GpuiPathPicker.java" "$work/GpuiPathPicker.java" <<'PY'
+from pathlib import Path
+import sys
+
+picker = Path(sys.argv[1]).read_text()
+method = 'private File importFile(Uri uri) throws IOException {'
+copy = 'while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);'
+if picker.count(method) != 1 or picker.count(copy) != 1:
+    sys.exit('Review Android document limits for the new GPUI picker.')
+picker = picker.replace(method, 'private long importedBytes;\n    ' + method + '''
+        if (!"content".equals(uri.getScheme())) throw new IOException("Not a document");''')
+picker = picker.replace(copy, '''long bytes = 0;
+            while ((count = input.read(buffer)) != -1) {
+                bytes += count;
+                importedBytes += count;
+                if (bytes > (256L << 20) || importedBytes > (512L << 20)) {
+                    throw new IOException("Selected files too large");
+                }
+                output.write(buffer, 0, count);
+            }''')
+Path(sys.argv[2]).write_text(picker)
+PY
+
 javac -nowarn -source 17 -target 17 -Xlint:-options -cp "$android" -d "$work/classes" \
     "$work"/gen/dev/hush/R.java crates/hush-android/android/java/dev/hush/*.java \
     "$port"/src/android/java/dev/gpui/mobile/GpuiInputActivity.java \
-    "$port"/src/android/java/dev/gpui/mobile/GpuiPathPicker.java \
+    "$work"/GpuiPathPicker.java \
     "$port"/src/packages/clipboard/java/dev/gpui/mobile/GpuiClipboard.java
 "$tools/d8" --release --min-api 26 --lib "$android" --output "$work/apk" \
     "$work"/classes/dev/hush/*.class "$work"/classes/dev/gpui/mobile/*.class

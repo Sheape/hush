@@ -1,5 +1,6 @@
 //! Calls to the class `dev.hush.Phone`, whose methods take and give text.
 
+use gpui_kit::{App, Task};
 use jni::{
     Env, JavaVM,
     errors::Error,
@@ -7,7 +8,11 @@ use jni::{
     signature::RuntimeMethodSignature,
     strings::JNIString,
 };
-use std::{fmt::Write as _, sync::OnceLock};
+use std::{
+    fmt::Write as _,
+    path::Path,
+    sync::{Arc, OnceLock},
+};
 
 static PHONE: OnceLock<(JavaVM, Global<JClass<'static>>)> = OnceLock::new();
 
@@ -55,4 +60,26 @@ pub fn call(method: &str, words: &[&str]) -> Result<Option<String>, String> {
 /// The same, where nobody can do anything about a failure.
 pub fn tell(method: &str, words: &[&str]) -> Option<String> {
     call(method, words).ok().flatten()
+}
+
+pub fn page_file(
+    path: Arc<Path>,
+    action: &'static str,
+    cx: &mut App,
+) -> Task<Result<bool, String>> {
+    let (tx, rx) = futures_channel::oneshot::channel();
+    let started = std::thread::Builder::new()
+        .name("page-file".into())
+        .spawn(move || {
+            let answer = call("pageFile", &[&path.to_string_lossy(), action]);
+            let _ = tx.send(answer);
+        });
+    cx.spawn(async move |_| {
+        started.map_err(|e| e.to_string())?;
+        match rx.await.map_err(|_| "The file operation stopped.")?? {
+            None => Ok(false),
+            Some(result) if result == "saved" => Ok(true),
+            Some(why) => Err(why),
+        }
+    })
 }

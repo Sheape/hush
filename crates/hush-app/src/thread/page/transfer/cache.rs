@@ -86,16 +86,23 @@ pub(super) fn reserve(
     }
     let reservation = Arc::new(());
     cache.writing.push((Arc::downgrade(&reservation), info.len));
+    let root = cx
+        .try_global::<super::super::media::PageFiles>()
+        .map(|files| files.cache.clone());
     let info = info.clone();
     Ok(Slot::New(cx.background_spawn(async move {
         for old in evicted {
             old.close().map_err(failed)?;
         }
-        let directory = tempfile::Builder::new()
+        let mut builder = tempfile::Builder::new();
+        builder
             .prefix("hush-page-")
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir()
-            .map_err(failed)?;
+            .permissions(fs::Permissions::from_mode(0o700));
+        let directory = match root {
+            Some(root) => builder.tempdir_in(root),
+            None => builder.tempdir(),
+        }
+        .map_err(failed)?;
         let path = Arc::from(directory.path().join(&info.name));
         let (file, partial) = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o600))

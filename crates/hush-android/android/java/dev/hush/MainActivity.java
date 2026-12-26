@@ -53,6 +53,15 @@ public class MainActivity extends GpuiInputActivity {
         super.onStop();
     }
 
+    static MainActivity current() {
+        return shown;
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == PageFile.REQUEST) PageFile.finish(result, data);
+    }
+
     @Override public void onBackPressed() {
         moveTaskToBack(true);
     }

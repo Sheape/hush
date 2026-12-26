@@ -681,3 +681,106 @@ async fn stopping_one_file_goes_on_with_the_next(cx: &mut TestAppContext) {
     let stopped = count(|request| matches!(request, Request::CancelPageUpload { .. }));
     assert_eq!(started - stopped, 1);
 }
+
+#[derive(Default)]
+struct PhoneFiles {
+    opened: Vec<std::sync::Arc<std::path::Path>>,
+    saved: Vec<std::sync::Arc<std::path::Path>>,
+}
+impl gpui_kit::Global for PhoneFiles {}
+
+fn install_files(desk: &mut Desk) {
+    let root = desk.dir.path().to_owned();
+    desk.act(|_, cx| {
+        cx.set_global(PhoneFiles::default());
+        crate::ui::Touch::page_files(
+            root,
+            |path, cx| {
+                cx.global_mut::<PhoneFiles>().opened.push(path);
+                gpui_kit::Task::ready(Ok(false))
+            },
+            |path, cx| {
+                cx.global_mut::<PhoneFiles>().saved.push(path);
+                gpui_kit::Task::ready(Ok(false))
+            },
+            cx,
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn a_phone_opens_only_the_chosen_cached_file(cx: &mut TestAppContext) {
+    let mut desk = open(360., cx).await;
+    install_files(&mut desk);
+    let bytes = b"\0\0\0\x1cftypmp42\0\0\0\x01";
+    let video = desk.file("clip.mp4", bytes);
+    desk.add_files(&[video]);
+    assert!(
+        desk.cx
+            .update(|cx| cx.global::<PhoneFiles>().opened.is_empty())
+    );
+    desk.click("main");
+    let path = desk
+        .cx
+        .update(|cx| cx.global::<PhoneFiles>().opened[0].clone());
+    assert_eq!(path.parent().unwrap().parent(), Some(desk.dir.path()));
+    assert!(path.ends_with("clip.mp4"));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    desk.click("save-file");
+    desk.cx.update(|cx| {
+        let files = cx.global::<PhoneFiles>();
+        assert_eq!(files.opened, files.saved);
+        assert!(
+            crate::toast::toasts(cx)
+                .update(cx, |t, _| t.take())
+                .is_empty()
+        );
+    });
+    assert!(desk.cx.opened_path().is_none());
+}
+
+#[gpui_kit::test]
+async fn a_phone_keeps_html_local_and_exports_it_only_on_request(cx: &mut TestAppContext) {
+    let mut desk = open(360., cx).await;
+    install_files(&mut desk);
+    let bytes = b"<html><script>alert(1)</script><p>Plan</p></html>";
+    let page = desk.file("Plan.HTML", bytes);
+    desk.add_files(&[page]);
+    assert!(!desk.shows("open"));
+    desk.click("main");
+    assert!(desk.shows("page-words"));
+    desk.cx.update(|cx| {
+        let files = cx.global::<PhoneFiles>();
+        assert!(files.opened.is_empty() && files.saved.is_empty());
+    });
+    desk.click("save-file");
+    desk.cx.update(|cx| {
+        let files = cx.global::<PhoneFiles>();
+        assert_eq!(fs::read(&files.saved[0]).unwrap(), bytes);
+        assert!(files.opened.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+async fn only_picker_copies_are_removed_after_adding_or_dismissing(cx: &mut TestAppContext) {
+    let mut desk = open(360., cx).await;
+    install_files(&mut desk);
+    let copied = desk.dir.path().join("gpui-import-picture");
+    let empty = desk.dir.path().join("gpui-import-empty");
+    fs::create_dir(&copied).unwrap();
+    fs::create_dir(&empty).unwrap();
+    let one = desk.file("gpui-import-picture/one.txt", b"one");
+    let two = desk.file("gpui-import-empty/two.txt", b"");
+    let original = desk.file("original.txt", b"original");
+    let (host, thread) = (desk.host.clone(), desk.thread);
+    desk.act(|window, cx| {
+        let adding = choose(None, thread, window, cx);
+        host.update(cx, |host, cx| host.add(adding, window, cx));
+    });
+    desk.cx
+        .simulate_path_prompt_response(|_| Some(vec![one, two, original.clone()]));
+    desk.act(|_, _| {});
+    assert!(!copied.exists() && empty.exists() && original.exists());
+    desk.click(("stop", 1usize));
+    assert!(!empty.exists() && original.exists());
+}

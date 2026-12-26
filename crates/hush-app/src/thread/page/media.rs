@@ -8,6 +8,7 @@
 mod adding;
 mod files;
 mod line;
+mod mobile;
 mod native;
 mod picture;
 #[cfg(all(test, feature = "shots"))]
@@ -29,6 +30,7 @@ use gpui_kit::{
 use hush_core::ids::ThreadId;
 use hush_protocol::page::{Attachment, MediaKind};
 use line::{Line, Target};
+pub(super) use mobile::PageFiles;
 use picture::Picture;
 use std::{
     path::{Path, PathBuf},
@@ -109,7 +111,7 @@ struct Problem {
 #[derive(Clone)]
 enum Again {
     Get(Then),
-    Send(PathBuf),
+    Send(Arc<adding::Local>),
 }
 
 /// What the user wants the file for.
@@ -120,6 +122,7 @@ enum Then {
     Page,
     Open,
     Save(PathBuf),
+    Export,
 }
 
 enum Got {
@@ -128,6 +131,7 @@ enum Got {
     Page { html: String, harmless: String },
     Open(Arc<Path>),
     Saved,
+    Export(Arc<Path>),
 }
 
 impl Media {
@@ -347,6 +351,12 @@ impl Media {
             }
             // The user went elsewhere while it was on its way.
             Got::Play(_) if self.seat.upgrade().is_none() => {}
+            Got::Play(path) | Got::Open(path) if cx.has_global::<PageFiles>() => {
+                if self.can_open(cx) {
+                    self.system_file(path, false, cx);
+                }
+            }
+            Got::Export(path) => self.system_file(path, true, cx),
             Got::Play(path) => match native::Player::new(&path, window, cx) {
                 Some(player) => {
                     window.focus(&self.focus, cx);
@@ -469,8 +479,35 @@ impl Media {
         }
     }
 
+    fn system_file(&self, path: Arc<Path>, save: bool, cx: &mut App) {
+        if self.seat.upgrade().is_none() {
+            return;
+        }
+        let files = cx.global::<PageFiles>();
+        let action = if save { files.save } else { files.open };
+        let result = action(path, cx);
+        let name = self.name();
+        cx.spawn(async move |cx| {
+            let result = result.await;
+            cx.update(|cx| match result {
+                Ok(true) if save => toast::done(format!("Saved {name}"), cx),
+                Err(why) => toast::failed(why, cx),
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
+    fn can_open(&self, cx: &App) -> bool {
+        self.file().is_some_and(|file| {
+            files::opens(&file.name)
+                && (!cx.has_global::<PageFiles>()
+                    || (file.kind != MediaKind::Html && !files::runs(&file.name)))
+        })
+    }
+
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.file().is_some_and(|file| files::opens(&file.name)) {
+        match self.can_open(cx) {
             true => self.get(Then::Open, window, cx),
             false => self.save(window, cx),
         }
@@ -480,6 +517,9 @@ impl Media {
         let Some(name) = self.file().map(|file| file.name.clone()) else {
             return;
         };
+        if cx.has_global::<PageFiles>() {
+            return self.get(Then::Export, window, cx);
+        }
         // An empty folder leaves it to the system, which knows the last one.
         let chosen = cx.prompt_for_new_path(Path::new(""), Some(&name));
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
@@ -499,7 +539,7 @@ impl Media {
             let _ = this.update_in(cx, |this, window, cx| match chosen {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
-                        this.send(path, window, cx);
+                        this.send(adding::Local::new(path, Some(cx)), window, cx);
                     }
                 }
                 Ok(Err(e)) => toast::failed(format!("Could not choose a file: {e}."), cx),
@@ -509,10 +549,11 @@ impl Media {
     }
 
     /// Put another file in the place of this one.
-    fn send(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, local: Arc<adding::Local>, window: &mut Window, cx: &mut Context<Self>) {
         self.problem = None;
         let thread = self.thread;
-        let again = Again::Send(path.clone());
+        let path = local.path.clone();
+        let again = Again::Send(local);
         let task = cx.spawn_in(window, async move |this, cx| {
             let look = path.clone();
             let sent = async {
@@ -651,6 +692,7 @@ async fn use_file(path: Arc<Path>, then: Then, svg: SvgRenderer) -> Result<Got, 
             files::prepare(&path)?;
             Got::Open(path)
         }
+        Then::Export => Got::Export(path),
         Then::Save(to) => {
             files::save(&path, &to)?;
             Got::Saved

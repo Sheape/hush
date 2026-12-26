@@ -25,7 +25,7 @@ final class Phone {
         System.loadLibrary("hush_android");
     }
 
-    private static native void start(String files, float textScale);
+    private static native void start(String files, String cache, float textScale);
     static native void front(boolean yes);
     static native void wake();
     static native void answer(String machine, String request, boolean allow);
@@ -44,7 +44,8 @@ final class Phone {
         ask.setDescription("An agent wants to be allowed something or has a question.");
         manager().createNotificationChannel(link);
         manager().createNotificationChannel(ask);
-        start(app.getFilesDir().getPath(), app.getResources().getConfiguration().fontScale);
+        start(app.getFilesDir().getPath(), app.getCacheDir().getPath(),
+                app.getResources().getConfiguration().fontScale);
     }
 
     static String name() {
@@ -150,6 +151,11 @@ final class Phone {
             app.startForegroundService(new Intent(app, LinkService.class));
         } catch (IllegalStateException tooLate) {
         }
+    }
+
+    static String pageFile(String path, String action) throws Exception {
+        if (!action.equals("save") && !action.equals("open")) return "Unknown file action.";
+        return PageFile.ask(MainActivity.current(), path, action.equals("save"));
     }
 
     static String openUrl(String url) {

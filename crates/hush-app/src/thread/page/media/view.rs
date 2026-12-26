@@ -109,7 +109,7 @@ impl Media {
         let mut tools = Vec::new();
         if let Some(file) = self.file() {
             // The card has a button with words for what there is only one way to use.
-            if files::opens(&file.name) && self.kind() != Some(MediaKind::File) {
+            if self.can_open(cx) && self.kind() != Some(MediaKind::File) {
                 let label = match files::runs(&file.name) {
                     true => "Open in your browser, which runs its scripts",
                     false => "Open in another app",
@@ -284,10 +284,10 @@ impl Media {
             (Stage::Missing(_), _) => "Try again",
             (Stage::New | Stage::Asking(_), _) => return None,
             (_, Some(Shown::Player(_) | Shown::Page { .. })) => "Close",
-            (Stage::Known(file), _) => match self.kind()? {
+            (Stage::Known(_), _) => match self.kind()? {
                 MediaKind::Image | MediaKind::Html => "Show",
                 MediaKind::Video | MediaKind::Audio => "Play",
-                MediaKind::File if files::opens(&file.name) => "Open",
+                MediaKind::File if self.can_open(cx) => "Open",
                 MediaKind::File => return None,
             },
         };
