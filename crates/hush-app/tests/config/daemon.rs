@@ -1,5 +1,4 @@
-//! A daemon that answers what the test tells it to, behind a real server.
-#![allow(dead_code)] // The pictures and the tests each use their own part.
+#![allow(dead_code)]
 
 use gpui_kit::Task;
 use hush_app::fleet::{self, DaemonId, FleetExt as _, Secrets};
@@ -25,10 +24,8 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 
-/// A manifest.
 pub const TOML: &str = "version = 1\n\n[harness.claude]\nversion = \"latest\"\n";
 
-/// `None` keeps the app waiting until [`Scripted::release`].
 type Script = Box<dyn FnMut(&Request) -> Option<Answer> + Send>;
 
 #[derive(Default)]
@@ -39,7 +36,6 @@ struct Inside {
     waiting: Vec<(Request, oneshot::Sender<Answer>)>,
     clients: Vec<mpsc::Sender<Push>>,
     seq: u64,
-    /// The latest it answered with.
     plan: Option<Plan>,
 }
 
@@ -53,12 +49,10 @@ impl Inside {
             .retain(|client| client.try_send(push.clone()).is_ok());
     }
 
-    /// What follows from an answer, before the app gets it.
     fn note(&mut self, request: &Request, answer: &Answer) {
         match (request, answer) {
             (_, Ok(Response::SyncPlan(plan))) => self.plan = Some(plan.clone()),
             (Request::ApplySync { plan, picked }, Ok(Response::Done)) => {
-                // Unless the test has begun it.
                 if self.state.sync.as_ref().is_none_or(|run| run.plan != *plan) {
                     let latest = self.plan.take().expect("planned before");
                     self.set_run(ended(begun(&latest, picked)));
@@ -102,13 +96,11 @@ fn serve(
 }
 
 impl Scripted {
-    /// A daemon on `machine` with this state.
     pub fn new(
         machine: MachineId,
         state: State,
         script: impl FnMut(&Request) -> Option<Answer> + Send + 'static,
     ) -> Self {
-        // Directly below /tmp: a socket path has room for about 100 characters.
         let dir = tempfile::Builder::new()
             .prefix("hush-config")
             .tempdir_in("/tmp")
@@ -134,7 +126,6 @@ impl Scripted {
         fleet::connect(socket(&self.dir), secrets, cx);
     }
 
-    /// Pair with it as with a daemon on another machine.
     pub fn pair(&self, cx: &mut gpui_kit::App) -> Task<Result<DaemonId, Failure>> {
         let address = "127.0.0.1:0".parse().unwrap();
         let listening = self.runtime.block_on(self.server.listen_tcp(address));
@@ -153,13 +144,11 @@ impl Scripted {
         self.inside.lock().unwrap()
     }
 
-    /// Everything asked so far that `is` holds for.
     pub fn asked(&self, is: impl Fn(&Request) -> bool) -> Vec<Request> {
         let inside = self.inside();
         inside.asked.iter().filter(|r| is(r)).cloned().collect()
     }
 
-    /// Answer the request that has waited longest.
     pub fn release(&self, answer: impl FnOnce(&Request) -> Answer) {
         let mut inside = self.inside();
         let (request, reply) = inside.waiting.remove(0);
@@ -168,19 +157,16 @@ impl Scripted {
         reply.send(answer).expect("the app still waits");
     }
 
-    /// The run that goes on, or went last.
     pub fn set_run(&self, run: Run) {
         self.inside().set_run(run);
     }
 
-    /// A run that begins as the connection breaks.
     pub fn begin_unheard(&self, run: Run) {
         let mut inside = self.inside();
         inside.clients.clear();
         inside.set_run(run);
     }
 
-    /// Every connection is lost, and nobody hears the answers to come.
     pub fn restart(self) -> Self {
         let Self {
             inside,
@@ -255,7 +241,6 @@ impl Daemon for Behind {
     }
 }
 
-/// What an ordinary daemon with this manifest and plan says to everything else.
 pub fn usual(request: &Request, toml: &str, plan: &Plan) -> Option<Answer> {
     Some(Ok(match request {
         Request::GetManifest => Response::Manifest {
@@ -276,7 +261,6 @@ pub fn copy(toml: &str) -> Configuration {
     }
 }
 
-/// A run of this plan that has just begun.
 pub fn begun(plan: &Plan, picked: &[Pick]) -> Run {
     let picks = Picks::from(picked.to_vec());
     let steps = plan.machines.iter().flat_map(|part| {
@@ -294,7 +278,6 @@ pub fn begun(plan: &Plan, picked: &[Pick]) -> Run {
     }
 }
 
-/// All that was still to do went well.
 pub fn ended(mut run: Run) -> Run {
     for step in &mut run.steps {
         if !step.state.is_over() {

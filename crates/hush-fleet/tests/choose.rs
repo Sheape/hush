@@ -1,5 +1,3 @@
-//! Choosing cores for a claim, over machines of every shape.
-
 use hush_core::fleet::*;
 use hush_fleet::cores::{NoCores, choose};
 use proptest::prelude::*;
@@ -10,7 +8,6 @@ fn class() -> impl Strategy<Value = CoreClass> {
     prop::sample::select(vec![Performance, Efficiency, LowPower, Uniform])
 }
 
-/// Up to 12 physical cores of 1 to 4 threads, numbered in any order.
 fn machine() -> impl Strategy<Value = MachineInfo> {
     prop::collection::vec((class(), 1..=4usize), 1..12)
         .prop_flat_map(|cores| {
@@ -43,13 +40,11 @@ fn setup() -> impl Strategy<Value = (MachineInfo, CoreSet)> {
     machine().prop_flat_map(|info| {
         let all: Vec<u16> = info.cores.iter().map(|c| c.index).collect();
         let some = prop::sample::subsequence(all.clone(), 0..=all.len());
-        // Often nothing is claimed, which random subsets rarely give.
         let taken = prop_oneof![Just(vec![]), some].prop_map(CoreSet::from_iter);
         (Just(info), taken)
     })
 }
 
-/// Logical cores by physical core.
 fn physical(info: &MachineInfo) -> BTreeMap<u16, BTreeSet<u16>> {
     let mut map = BTreeMap::<u16, BTreeSet<u16>>::new();
     for core in &info.cores {
@@ -85,7 +80,6 @@ proptest! {
                 prop_assert!(got.iter().all(|c| usize::from(c) < total));
                 prop_assert!(untouched(&info, &union(&got, &taken)) >= 1);
 
-                // At most one core is broken up, and only when whole ones cannot do it.
                 let groups = physical(&info);
                 let split = groups.values().filter(|g| {
                     let mine = g.iter().filter(|c| got.contains(**c)).count();
@@ -94,8 +88,6 @@ proptest! {
                 });
                 prop_assert!(split.count() <= 1);
 
-                // Nothing else is used while the preferred class still has a free core to
-                // spare: one may be held back.
                 if let Some(prefer) = prefer {
                     let class = |c: u16| info.cores.iter().find(|x| x.index == c).unwrap().class;
                     let elsewhere = got.iter().any(|c| class(c) != prefer);
@@ -110,7 +102,6 @@ proptest! {
             Err(NoCores::TooMany { limit, .. }) => {
                 prop_assert!(usize::from(count) > limit);
                 prop_assert!(limit < free.max(1));
-                // The limit it names is one it keeps.
                 if limit > 0 {
                     let retry = CoreRequest::Count { count: limit as u16, prefer };
                     prop_assert!(choose(&info, &taken, &retry).is_ok());
@@ -138,7 +129,6 @@ proptest! {
     }
 }
 
-/// The user's NUC: 4 hyperthreaded performance cores, 8 efficiency, 2 low-power.
 #[test]
 fn agents_share_a_hybrid_machine() {
     let core = |(index, physical, class)| Core {

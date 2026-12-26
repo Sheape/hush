@@ -1,5 +1,3 @@
-//! What stands around the text: its tools, and what is beside it.
-
 use super::{
     AskAboutPassage, Bold, CONTEXT, Checklist, ClosePanel, Code, Duplicate, Heading, Italic,
     LinkWords, List, MoveBlockDown, MoveBlockUp, Numbers, PlainText, ReadPage, SavePage,
@@ -28,14 +26,12 @@ use gpui_kit::{
     *,
 };
 
-/// From here on there is room for the notes beside the text.
 const WIDE: Pixels = px(820.);
 const ASIDE: Pixels = px(282.);
 const NAMED: Pixels = px(1080.);
 
 type KindEntry = (Kind, IconName, &'static str, Option<Box<dyn Action>>);
 
-/// What a block can be turned into, with its key.
 fn kinds() -> [KindEntry; 9] {
     [
         (
@@ -90,7 +86,6 @@ impl ThreadPage {
         self.area.size.width >= WIDE
     }
 
-    /// Beside the state and the formats, so that all of it stays on one line.
     pub(super) fn has_room_for_names(&self) -> bool {
         self.formatted || self.area.size.width >= NAMED
     }
@@ -395,7 +390,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    /// What the block with the caret is, and what else it could be.
     fn kind_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let kind = self.here().map(|ix| self.kind(ix));
         let kind = kind.map(|kind| match kind {
@@ -457,7 +451,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    /// Which revision this is, and what became of the text since.
     fn state(&self, cx: &mut Context<Self>) -> AnyElement {
         let (quiet, failed) = (cx.theme().muted_foreground, cx.hush().failed);
         let revision = self.page.revision;
@@ -540,7 +533,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    /// Someone else saved while the user wrote.
     fn conflict(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theirs = self.theirs.as_ref()?;
         let touch = is_touch(cx);
@@ -648,7 +640,6 @@ impl ThreadPage {
         )
     }
 
-    /// Below the selection, or above it where the composer is in the way.
     fn ask_button(
         &self,
         room: Pixels,
@@ -723,7 +714,6 @@ impl ThreadPage {
         )
     }
 
-    /// The history or the notes, if they are to be seen.
     fn beside(&self, room: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
         let wide = self.is_wide();
         let touch = is_touch(cx);
@@ -914,7 +904,6 @@ impl ThreadPage {
                     return;
                 }
                 let measure = measure.clone();
-                // What is notified while drawing is not drawn again.
                 window.defer(cx, move |_, cx| {
                     let _ = measure.update(cx, |this, cx| {
                         this.area = area;
@@ -1032,7 +1021,6 @@ impl Render for ThreadPage {
             }))
             .on_action(cx.listener(|this, _: &Duplicate, window, cx| this.duplicate(window, cx)))
             .on_action(cx.listener(|this, _: &LinkWords, window, cx| {
-                // With nothing to link it is the key for the palette.
                 if !this.open_link_card(window, cx) {
                     cx.propagate();
                 }

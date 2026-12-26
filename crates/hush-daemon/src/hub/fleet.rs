@@ -1,5 +1,3 @@
-//! Machines: adding them, and keeping an eye on their load.
-
 use super::{Answered, ConnId, Hub, Msg, tools::answer};
 use crate::machine;
 use hush_core::{
@@ -20,7 +18,6 @@ use std::{
 };
 use tokio::{net::TcpStream, sync::watch, task::JoinSet, time::Instant};
 
-/// Load is never stored. The hub keeps the latest sample of each machine.
 #[derive(Default)]
 pub(super) struct Fleet {
     samplers: HashMap<MachineId, Watcher>,
@@ -29,23 +26,17 @@ pub(super) struct Fleet {
 }
 
 struct Watcher {
-    /// Tells it apart from an earlier one of the same machine, whose last reading may
-    /// still be on its way.
     number: u64,
-    /// Dropping it ends the sampler.
     wanted: watch::Sender<Wanted>,
 }
 
-/// What a sampler should do.
 #[derive(Clone, PartialEq, Default)]
 struct Wanted {
-    /// Someone looks at the fleet right now.
     watched: bool,
     roots: Vec<Root>,
 }
 
 const WATCHED: Duration = Duration::from_secs(1);
-/// Enough to notice that a machine went away and to pick one for a job.
 const UNWATCHED: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_secs(5);
 
@@ -152,8 +143,6 @@ impl Hub {
         answer(reply, result);
     }
 
-    // Machines -----------------------------------------------------------------------
-
     pub(super) fn known_machine(&self, id: MachineId) -> Result<&Machine, Failure> {
         let gone = || {
             Failure::new(
@@ -164,7 +153,6 @@ impl Hub {
         self.state.machines.get(&id).ok_or_else(gone)
     }
 
-    /// The machine an agent means. Without a name, the one the agent runs on.
     pub(super) fn machine_named(&self, name: Option<&str>) -> Result<MachineId, String> {
         let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
             return Ok(self.host.machine);
@@ -211,7 +199,6 @@ impl Hub {
             Ok(host) => host,
             Err(e) => return drop(reply.send(invalid(e.to_string()))),
         };
-        // Reached right away, so that a mistake shows while the user is looking.
         let look = async move {
             let found = machine::identify(&host).await;
             found.map_err(|e| Failure::new(ErrorCode::Failed, sentence(&e.to_string())))
@@ -223,7 +210,6 @@ impl Hub {
                 Ok((id, _)) if id == hub.host.machine => {
                     invalid("That is the machine this daemon runs on.".into())
                 }
-                // Its jobs and samples go over the link it has, which may be the better one.
                 Ok((id, _)) if known(id).is_some_and(|m| m.link != link) => {
                     let known = known(id).expect("just found");
                     let why = format!(
@@ -273,8 +259,6 @@ impl Hub {
         Ok(Response::Done)
     }
 
-    // Load --------------------------------------------------------------------------
-
     fn watch_fleet(&mut self, conn: ConnId, on: bool) {
         let Some(client) = self.clients.get_mut(&conn) else {
             return;
@@ -289,7 +273,6 @@ impl Hub {
         self.check_samplers();
     }
 
-    /// Have a sampler for every machine, and tell each what to look for.
     pub(super) fn check_samplers(&mut self) {
         let watched = self.clients.values().any(|c| c.fleet);
         let machines: Vec<_> = self.state.machines.values().cloned().collect();
@@ -334,7 +317,6 @@ impl Hub {
         }
     }
 
-    /// Say so, and start over with a new one in a while.
     fn sampler_broke(&mut self, id: MachineId, sampler: u64) {
         let bug = SampleError::Lost("a bug in hush, see its log".into());
         self.sampled(id, sampler, Err(bug));
@@ -351,7 +333,6 @@ impl Hub {
         });
     }
 
-    /// How to recognise the processes of agents on a machine.
     fn roots(&self, machine: MachineId) -> Vec<Root> {
         let agents = self.live.keys().filter_map(|id| self.state.agents.get(id));
         let agents = agents.filter(|_| machine == self.host.machine);
@@ -406,7 +387,6 @@ impl Hub {
         }
     }
 
-    /// Cores a machine probably has to spare: nobody claimed them, and they are idle.
     pub(super) fn spare(&self, machine: &Machine) -> f32 {
         let Some(info) = &machine.info else {
             return 0.0;
@@ -480,7 +460,6 @@ impl Hub {
     }
 }
 
-/// Take samples until the machine is removed or the hub stops.
 async fn watch_machine(
     mut sampler: Sampler,
     mut wanted: watch::Receiver<Wanted>,
@@ -512,7 +491,6 @@ async fn watch_machine(
     }
 }
 
-/// An agent's harness and its jobs are measured apart and shown as one.
 fn merge_loads(sample: &mut MachineSample) {
     let mut agents: BTreeMap<AgentId, hush_core::fleet::AgentLoad> = BTreeMap::new();
     for load in sample.agents.drain(..) {
@@ -590,10 +568,8 @@ async fn discover() -> Result<Vec<Peer>, Failure> {
     Ok(peers.into_iter().map(|(_, peer)| peer).collect())
 }
 
-/// Errors are worded to follow a colon. The user sees them alone.
 pub(super) fn sentence(error: &str) -> String {
     let mut text = error.trim().to_string();
-    // Others may begin with a name, which must stay as it is.
     let plain = ["cannot ", "lost ", "sampling ", "the ", "this "];
     if plain.iter().any(|word| text.starts_with(word)) {
         text[..1].make_ascii_uppercase();

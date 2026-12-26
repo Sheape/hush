@@ -1,6 +1,3 @@
-//! The core grid's layout and what a gesture on it selects, for any machine at any width,
-//! and the sums at the top of the page, for any fleet.
-
 use hush_app::{
     fleet::Fleet,
     fleet_view::{
@@ -29,8 +26,6 @@ fn class() -> impl Strategy<Value = CoreClass> {
     ]
 }
 
-/// Physical cores of any class with one to eight threads, numbered in any order, as on
-/// machines where siblings are not neighbours.
 fn machine() -> impl Strategy<Value = Vec<Core>> {
     let physical = (
         class(),
@@ -89,8 +84,6 @@ type AnyMachine = (
     Option<Vec<f32>>,
 );
 
-/// Its cores, claims that may overlap or name cores it lacks, and a reading that may be
-/// of another size.
 fn any_machine() -> impl Strategy<Value = AnyMachine> {
     let status = prop_oneof![
         3 => Just(MachineStatus::Online),
@@ -195,14 +188,12 @@ proptest! {
 
         prop_assert_eq!(&selected, &grid.select(to, from, free), "either direction");
         prop_assert!(selected.iter().all(|place| free(grid.cells[*place].core)));
-        // Both ends' siblings come along, unless somebody has them, and nothing else.
         let physical = |place: usize| cores[grid.cells[place].core].physical;
         for (place, cell) in grid.cells.iter().enumerate() {
             let between = (from.min(to)..=from.max(to)).contains(&place);
             let sibling = physical(place) == physical(from) || physical(place) == physical(to);
             prop_assert_eq!(selected.contains(&place), free(cell.core) && (between || sibling));
         }
-        // Dragging on never lets go of what is behind.
         if (from <= to) == (to <= further) {
             let more = grid.select(from, further, free);
             prop_assert!(selected.iter().all(|place| more.contains(place)));
@@ -242,7 +233,6 @@ proptest! {
         }
     }
 
-    /// No core is counted twice and none is left out, whatever is known of its machine.
     #[test]
     fn the_totals_have_every_core_in_one_part(
         machines in prop::collection::vec(any_machine(), 0..6),

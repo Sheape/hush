@@ -1,5 +1,3 @@
-//! Whole plans and applies on made-up machines.
-
 mod support;
 
 use hush_core::harness::HarnessKind;
@@ -26,7 +24,6 @@ fn both() -> [Lab; 2] {
     [Lab::local(), Lab::ssh()]
 }
 
-/// Adds entries to every harness's own file, then takes them away again.
 #[tokio::test]
 async fn entries_come_and_go_without_a_trace() {
     for lab in both() {
@@ -45,7 +42,6 @@ async fn entries_come_and_go_without_a_trace() {
         let changes = lab.changes().await;
         assert!(changes.is_empty(), "{changes:#?}");
 
-        // What each one ended up with, for the eye.
         let mut all = String::new();
         for (kind, path, _) in CONFIGS {
             all += &format!("==== {}\n{}\n", kind.label(), lab.read(path));
@@ -67,7 +63,6 @@ async fn entries_come_and_go_without_a_trace() {
     }
 }
 
-/// Id, action and conflict of every change.
 fn brief(changes: &[Change]) -> Vec<(&str, Action, Option<Conflict>)> {
     let changes = changes.iter();
     changes
@@ -101,7 +96,6 @@ async fn the_user_is_asked_before_their_side_is_lost() {
         assert_eq!(brief(&lab.changes().await), [(id, Action::Change, None)]);
         lab.sync(false).await;
 
-        // Edited by hand: kept, until picked.
         edit("\"two\"", "\"mine\"");
         server("three");
         let changes = lab.changes().await;
@@ -119,7 +113,6 @@ async fn the_user_is_asked_before_their_side_is_lost() {
         lab.sync(true).await;
         assert!(lab.read(".codex/config.toml").contains("three"));
 
-        // Settings hush knows nothing about are no conflict, and stay.
         edit("\"three\"]", "\"three\"]\nstartup_timeout_sec = 99 # slow");
         assert!(lab.changes().await.is_empty());
         server("four");
@@ -129,7 +122,6 @@ async fn the_user_is_asked_before_their_side_is_lost() {
                 .contains("[\"four\"]\nstartup_timeout_sec = 99 # slow")
         );
 
-        // Removed by hand.
         lab.write(".codex/config.toml", include_str!("fixtures/codex.toml"));
         assert_eq!(
             brief(&lab.changes().await),
@@ -137,7 +129,6 @@ async fn the_user_is_asked_before_their_side_is_lost() {
         );
         assert!(lab.sync(false).await.is_empty());
 
-        // Of the same name, but never hush's.
         let files = "[mcp.files]\ncommand = \"files\"\nharnesses = [\"codex\"]";
         lab.manifest(files);
         let changes = lab.changes().await;
@@ -151,8 +142,6 @@ async fn the_user_is_asked_before_their_side_is_lost() {
             include_str!("fixtures/codex.toml")
         );
 
-        // Agreeing with the user is not owning it. Dropped from the manifest, it is
-        // offered for removal once and then theirs again.
         lab.manifest(
             "[mcp.files]\ncommand = \"npx\"\nargs = [\"-y\", \"files-mcp\"]\n\
              env = { ROOT = \"/srv/files\" }\nharnesses = [\"codex\"]",
@@ -220,7 +209,6 @@ async fn links_modes_and_backups() {
         );
         assert_eq!(mode(".local/state/hush"), 0o700);
 
-        // Files that hush creates are private, as some of them hold keys.
         lab.harness(HarnessKind::Pi);
         lab.sync(false).await;
         assert_eq!(mode(".pi/agent/mcp.json"), 0o600);
@@ -240,11 +228,9 @@ async fn skills_travel_whole() {
         fs::write(skill.join("logo.png"), [0u8, 159, 146, 150, 10]).unwrap();
         symlink("scripts/run.sh", skill.join("run")).unwrap();
         put(&skill.join(".git/HEAD"), "ref: x\n");
-        // A checkout elsewhere, linked into the folder.
         let elsewhere = lab.config.join("checkout/deploy");
         put(&elsewhere.join("SKILL.md"), "# Deploy\n");
         symlink(&elsewhere, lab.config.join("skills/deploy")).unwrap();
-        // Would hand out whatever is there on this machine only.
         put(&lab.config.join("skills/leaky/SKILL.md"), "# Leaky\n");
         symlink("/etc/hosts", lab.config.join("skills/leaky/hosts")).unwrap();
         lab.manifest("[skills]\ninclude = [\"*\"]");
@@ -279,11 +265,9 @@ async fn skills_travel_whole() {
         assert_eq!(lab.read(".claude/skills/deploy/SKILL.md"), "# Deploy\n");
         assert!(!lab.exists(".agents/skills/leaky"));
 
-        // What runs leave behind is no edit.
         put(&at.join("scripts/__pycache__/x.pyc"), "");
         assert!(lab.changes().await.is_empty());
 
-        // The record is lost, the marker is not.
         fs::remove_file(lab.home.join(".local/state/hush/applied.json")).unwrap();
         lab.skill("review", "# Review 2\n");
         assert_eq!(
@@ -293,7 +277,6 @@ async fn skills_travel_whole() {
         assert_eq!(errors(&lab.sync(false).await), [""; 0]);
         assert_eq!(lab.read(".claude/skills/review/SKILL.md"), "# Review 2\n");
 
-        // The old folder is in the backups, and no working files are left.
         let backups = lab.home.join(".local/state/hush/backups");
         let mut times: Vec<_> = fs::read_dir(backups)
             .unwrap()
@@ -324,7 +307,6 @@ async fn a_skill_folder_gone_missing_empties_no_machine() {
     assert_eq!(error, "skill `two` is not in skills/");
 }
 
-/// A broken file, a missing variable and a harness that lacks a feature stop nothing else.
 #[tokio::test]
 async fn what_cannot_be_done_is_said_and_the_rest_is_done() {
     for mut lab in both() {
@@ -445,7 +427,6 @@ async fn instructions_go_where_each_harness_looks() {
         ] {
             assert_eq!(lab.read(path), block, "{path}");
         }
-        // A file here would keep OpenCode from reading the user's CLAUDE.md.
         assert!(!lab.exists(".config/opencode/AGENTS.md"));
 
         lab.manifest("[instructions]\nfile = \"all.md\"\nharnesses = [\"opencode\"]");
@@ -456,7 +437,6 @@ async fn instructions_go_where_each_harness_looks() {
             .unwrap();
         assert!(open.note.as_ref().unwrap().contains("only while it has no"));
         lab.sync(false).await;
-        // Files that were only hush's are gone, an empty one would still count.
         assert!(!lab.exists(".pi/agent/AGENTS.md"));
         assert_eq!(lab.read(".claude/CLAUDE.md"), "@RTK.md\n");
     }
@@ -654,7 +634,6 @@ fn a_bad_manifest_is_explained_with_its_line() {
             assert!(!error.to_string().contains(secret), "{error}");
         }
     }
-    // Long, but no keys.
     for text in [
         "@modelcontextprotocol/server-filesystem@2026.12.1",
         "/opt/homebrew/Cellar/python@3.14/3.14.2/bin/python3",
@@ -667,12 +646,10 @@ fn a_bad_manifest_is_explained_with_its_line() {
     }
 }
 
-/// What the user added to a server stays when hush changes how it is reached.
 #[tokio::test]
 async fn the_users_own_settings_of_a_server_stay() {
     for lab in both() {
         for (kind, path, text) in CONFIGS {
-            // dsh's example is outside of hush's block, where hush does not go.
             if kind != HarnessKind::DeepSeek {
                 lab.harness(kind);
                 lab.write(path, text);
@@ -701,7 +678,6 @@ async fn the_users_own_settings_of_a_server_stay() {
     }
 }
 
-/// Comments above a removed table: its own go too, those of the section stay in place.
 #[tokio::test]
 async fn section_comments_outlive_the_first_entry_of_the_section() {
     let lab = Lab::local();
@@ -727,7 +703,6 @@ fn the_documented_manifest_is_valid() {
     hush_sync::Manifest::parse(rest.split_once("```").unwrap().0).unwrap();
 }
 
-/// A server that hush wrote may have got settings from the user since.
 #[tokio::test]
 async fn removing_a_server_asks_first_if_the_user_added_to_it() {
     for lab in both() {
@@ -760,8 +735,6 @@ async fn removing_a_server_asks_first_if_the_user_added_to_it() {
     }
 }
 
-/// The user finds another way to give Claude Code the skills. What is behind it is the
-/// skill itself, not something to clean up.
 #[tokio::test]
 async fn a_link_that_is_no_longer_needed_takes_nothing_with_it() {
     for whole in [true, false] {
@@ -784,7 +757,6 @@ async fn a_link_that_is_no_longer_needed_takes_nothing_with_it() {
     }
 }
 
-/// Agreeing with the manifest once does not make the user's server hush's to remove.
 #[tokio::test]
 async fn an_entry_that_was_the_users_is_never_removed_unasked() {
     for lab in both() {
@@ -807,7 +779,6 @@ async fn an_entry_that_was_the_users_is_never_removed_unasked() {
     }
 }
 
-/// Claude Code can only remove an entry and add another.
 #[tokio::test]
 async fn a_server_that_claude_code_does_not_take_leaves_the_old_one() {
     for lab in both() {
@@ -833,7 +804,6 @@ async fn a_server_that_claude_code_does_not_take_leaves_the_old_one() {
         let same = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
         assert_eq!(same(&lab.read(".claude.json")), same(old));
 
-        // It takes nothing at all any more.
         lab.program("claude", &script.replace("in args[5]", "in '\"bad\"'"));
         let said = errors(&lab.sync(true).await).join("");
         let kept = said

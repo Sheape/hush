@@ -1,5 +1,3 @@
-//! Ink and Latte, the embedded fonts, and the colours that mean something in hush.
-
 use crate::{prefs, ui::Touch};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::{ActiveTheme as _, Root, Theme, ThemeMode, ThemeRegistry};
@@ -15,18 +13,15 @@ const FONTS: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
 ];
 
-/// Stored under the preference `appearance`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance {
     #[default]
     Dark,
     Light,
-    /// Whatever the system shows, also when it changes at sunset.
     System,
 }
 
-/// Stored under the preference `text_size`. Everything measured in rems grows with it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TextSize {
@@ -48,14 +43,11 @@ impl TextSize {
     }
 }
 
-/// Stored under the preference `motion`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Motion {
-    /// As the system's accessibility settings say.
     #[default]
     System,
-    /// Animations show one still picture and ask for no frames.
     Reduced,
     Full,
 }
@@ -71,7 +63,6 @@ pub fn init(cx: &mut App) {
         .expect("hush.json parses");
     fit_text(cx);
     apply(appearance(cx), cx);
-    // Asked again when a window opens, because on Linux only a window knows.
     cx.observe_new(|_: &mut Root, window, cx| {
         let Some(window) = window else { return };
         follow_system(window, cx);
@@ -94,11 +85,9 @@ pub fn appearance(cx: &App) -> Appearance {
     prefs::get("appearance", cx)
 }
 
-/// Change the appearance and remember it.
 pub fn set(appearance: Appearance, cx: &mut App) {
     prefs::set("appearance", &appearance, cx);
     apply(appearance, cx);
-    // On Linux and Android only a window knows. This may run inside one of them.
     cx.defer(|cx| {
         for window in cx.windows() {
             let _ = window.update(cx, |_, window, cx| follow_system(window, cx));
@@ -116,9 +105,7 @@ pub fn set_text_size(size: TextSize, cx: &mut App) {
     Theme::change(cx.theme().mode, None, cx);
 }
 
-/// Puts the size into both themes, so that switching between them keeps it.
 fn fit_text(cx: &mut App) {
-    // A phone is held further away than its pixels are made for.
     let touch = cx
         .try_global::<Touch>()
         .map(|touch| touch.text_scale * 1.08);
@@ -141,7 +128,6 @@ pub fn motion(cx: &App) -> Motion {
     prefs::get("motion", cx)
 }
 
-/// Everything that repeats or eases asks GPUI's `App::reduce_motion`, which this sets.
 pub fn set_motion(motion: Motion, cx: &mut App) {
     prefs::set("motion", &motion, cx);
     let preference = match motion {
@@ -167,11 +153,9 @@ fn apply(appearance: Appearance, cx: &mut App) {
         Appearance::Light => ThemeMode::Light,
         Appearance::System => cx.window_appearance().into(),
     };
-    Theme::change(mode, None, cx); // refreshes every window
+    Theme::change(mode, None, cx);
 }
 
-/// Colours the component theme has no role for. For what they stand for, see
-/// `ui::status`.
 #[derive(Clone, Copy)]
 pub struct HushColors {
     pub working: Hsla,
@@ -179,43 +163,29 @@ pub struct HushColors {
     pub failed: Hsla,
     pub done: Hsla,
     pub idle: Hsla,
-    /// Low, mid and high load.
     pub load: [Hsla; 3],
     pub added: Hsla,
     pub removed: Hsla,
-    /// Text one step quieter than `muted_foreground`.
     pub faint: Hsla,
-    /// Lines between things on the same surface.
     pub hairline: Hsla,
-    /// To tell apart things that have no colour of their own, such as the agents that
-    /// hold cores. Never green, yellow or red, which mean a status.
     pub accents: [Hsla; 8],
-    /// What stands on the page: a card, a field, a floating control.
     pub card: Hsla,
-    /// Buttons, and what stands on a card.
     pub raise: Hsla,
     pub raise_hover: Hsla,
-    /// Under the pointer.
     pub wash: Hsla,
     pub wash_strong: Hsla,
-    /// The user's own words, with `paper_ink` on it.
     pub paper: Hsla,
     pub paper_ink: Hsla,
-    /// The second light on the page, across from the primary colour.
     pub second: Hsla,
-    /// Light on the upper edge of glass, and the rim around it.
     pub gleam: Hsla,
     pub rim: Hsla,
 }
 
-/// `cx.hush()` beside the kit's `cx.theme()`.
 pub trait ActiveHush {
     fn hush(&self) -> HushColors;
 }
 
 impl ActiveHush for App {
-    // Derived from the mode, not stored, so nothing that changes the theme can leave
-    // it behind.
     fn hush(&self) -> HushColors {
         let c = |hex: u32| Hsla::from(rgb(hex));
         if self.theme().is_dark() {

@@ -1,6 +1,3 @@
-//! Who works for whom: a card for each agent, with a line from the one who gave it the
-//! work, on the machine it runs on.
-
 mod lines;
 mod plan;
 
@@ -35,23 +32,17 @@ use lines::{Kind, Line, lines};
 use plan::{Node, Plan, Rect, plan};
 use std::collections::{HashMap, HashSet};
 
-/// Space beside the board.
 const MARGIN: f32 = 16.;
-/// Where a line meets a card, from its top.
 const ARRIVES: f32 = 58.;
 
 pub struct Map {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// Agents whose subagents are hidden.
     folded: HashSet<AgentId>,
     readings: Readings,
     scroll: ScrollHandle,
-    /// Whom it last scrolled to.
     revealed: Option<AgentId>,
-    /// For the arrow keys, which move from card to card.
     cards: HashMap<AgentId, FocusHandle>,
-    /// As drawn last: each agent, its place, and whom its line comes from.
     drawn: Vec<(AgentId, Rect, Option<usize>)>,
     _subscriptions: [Subscription; 2],
 }
@@ -87,9 +78,7 @@ impl Map {
         }
     }
 
-    /// Everyone who is not folded away, each after the one its line comes from.
     fn nodes(&self, fleet: &Fleet, thread: &Thread) -> (Vec<AgentId>, Vec<Node>) {
-        // Their agents hand the work on, though nobody started the next one.
         let chained = matches!(
             thread.orchestration,
             Orchestration::Pipeline { .. } | Orchestration::ReviewLoop { .. }
@@ -160,7 +149,6 @@ impl Map {
         cx.notify();
     }
 
-    /// Scroll as little as needed to have all of a card in view.
     fn reveal(&self, card: Rect, view: Size<Pixels>, window: &Window, cx: &App) {
         let scale = scale(window);
         let covered = self.focused.read(cx).room;
@@ -206,7 +194,6 @@ impl Map {
             let handle = || cx.focus_handle().tab_stop(true);
             self.cards.entry(*id).or_insert_with(handle);
         }
-        // The composer covers much of a small window: begin with whoever leads.
         let wanted = chosen.or(ids.first().copied().filter(|_| self.revealed.is_none()));
         if wanted.is_some() && self.revealed != wanted {
             self.revealed = wanted;
@@ -239,7 +226,7 @@ impl Map {
             .on_key_down(cx.listener(Self::on_key))
             .on_drag_move(|event: &DragMoveEvent<Carried>, _, cx| {
                 let carried = event.drag(cx).clone();
-                carried.says("", cx); // a card below the pointer says more
+                carried.says("", cx);
             })
             .child(
                 v_flex()
@@ -266,10 +253,8 @@ impl Map {
     }
 }
 
-/// The line above the board.
 const SUMMARY: f32 = 28.;
 
-/// Text can be larger than usual, and the board grows with it.
 fn scale(window: &Window) -> f32 {
     window.rem_size() / px(16.)
 }
@@ -403,7 +388,6 @@ impl Board<'_> {
             .collect()
     }
 
-    /// What the user wanted. A click shows everyone again.
     fn you(&self) -> AnyElement {
         let (hush, ring) = (self.cx.hush(), self.cx.theme().ring);
         let title = self.fleet.thread(self.map.thread).map(|t| t.title.clone());
@@ -448,7 +432,6 @@ impl Board<'_> {
             .into_any_element()
     }
 
-    /// Its machine, where no zone says it.
     fn elsewhere(&self, at: usize) -> Option<String> {
         let machine = self.nodes[at].machine;
         if self.nodes.iter().all(|node| node.machine == machine) {

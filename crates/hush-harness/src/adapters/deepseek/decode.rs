@@ -1,8 +1,3 @@
-//! Turns `dsh --profile sdk` frames into events.
-//!
-//! dsh reports finished facts only: a message arrives whole when the model step
-//! ends, so no item here ever streams.
-
 use crate::{Event, TurnOutcome, approval, prompt::one_line};
 use hush_core::{
     agent::AgentStatus,
@@ -18,17 +13,12 @@ use std::{
 
 const TITLE: usize = 200;
 
-/// State for one hush session. It outlives the dsh process, which is replaced after
-/// an interrupt.
 pub struct Decoder {
     pub read: Option<approval::Read>,
-    /// The session's own id. Every other id on the wire is a subagent's.
     root: String,
     cwd: PathBuf,
     in_turn: bool,
-    /// No turn of dsh's has taken up hush's prompt yet.
     prompt_waits: bool,
-    /// dsh started its turn to hear of a finished subagent.
     about_subagent: bool,
     plan_mode: Option<bool>,
     tools: Vec<OpenTool>,
@@ -46,7 +36,6 @@ struct OpenTool {
 struct OpenRequest {
     key: String,
     session: String,
-    /// JSON-RPC id the reply goes to.
     id: Value,
     ask: Ask,
 }
@@ -57,7 +46,6 @@ enum Ask {
     },
     Questions {
         request: String,
-        /// Question id and its option labels.
         questions: Vec<(String, Vec<String>)>,
     },
 }
@@ -92,7 +80,6 @@ impl Decoder {
         self.in_turn
     }
 
-    /// Whether plan mode is on, once dsh has said so.
     pub fn plan_mode(&self) -> Option<bool> {
         self.plan_mode
     }
@@ -109,13 +96,11 @@ impl Decoder {
         self.requests.iter().any(|r| r.id == *id)
     }
 
-    /// hush is about to send a prompt.
     pub fn prompted(&mut self) -> Vec<Event> {
         self.prompt_waits = true;
         self.begin_turn()
     }
 
-    /// Open a turn before dsh confirms it. Its own `turn/start` is then absorbed.
     fn begin_turn(&mut self) -> Vec<Event> {
         if std::mem::replace(&mut self.in_turn, true) {
             return vec![];
@@ -123,7 +108,6 @@ impl Decoder {
         vec![Event::TurnStarted]
     }
 
-    /// The one place a turn ends, so that nothing of it stays open.
     pub fn end_turn(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         if !std::mem::replace(&mut self.in_turn, false) {
             return vec![];
@@ -134,7 +118,6 @@ impl Decoder {
         out
     }
 
-    /// The process is gone and took its subagents along.
     pub fn stop_subagents(&mut self, status: AgentStatus) -> Vec<Event> {
         let active: Vec<String> = self
             .children
@@ -148,12 +131,10 @@ impl Decoder {
             .collect()
     }
 
-    /// The JSON-RPC id and result answering request `key`.
     pub fn answer(&mut self, key: &str, answer: &Answer) -> Option<(Value, Value, Event)> {
         let at = self.requests.iter().position(|r| r.key == key)?;
         let request = self.requests.remove(at);
         let result = match (&request.ask, answer) {
-            // dsh has neither "always" nor a place for the reason.
             (Ask::Approval { .. }, Answer::Allow { .. }) => json!({"outcome": "allowed-once"}),
             (Ask::Approval { .. }, Answer::Deny { .. }) => json!({"outcome": "rejected"}),
             (Ask::Approval { .. }, _) => json!({"outcome": "cancelled"}),
@@ -196,7 +177,6 @@ impl Decoder {
                     (Some("ok"), _) => AgentStatus::Done,
                     _ => AgentStatus::Failed,
                 };
-                // Normally the child's own `turn/end` came first and said the same.
                 match text(&params["childSessionId"]) {
                     Some(c) if self.is_active(&c) => self.set_status(&c, status),
                     _ => vec![],
@@ -226,7 +206,6 @@ impl Decoder {
                 Some("subagent-settled") => self.about_subagent = true,
                 _ => {}
             },
-            // dsh keeps the prompt for its next turn, which is the one to report.
             "turn/end" if root && self.about_subagent && self.prompt_waits => {
                 out.extend(self.close_items(session));
             }
@@ -329,7 +308,6 @@ impl Decoder {
             let body = match block["type"].as_str() {
                 Some("text") => ItemBody::Text { text },
                 Some("reasoning") => ItemBody::Reasoning { text },
-                // Tool calls follow as `tool/call`.
                 _ => continue,
             };
             out.push(item(format!("{id}/{index}"), agent.clone(), body));
@@ -355,12 +333,10 @@ impl Decoder {
 
     fn tool_call(&mut self, session: &str, agent: Option<String>, data: &Value) -> Vec<Event> {
         let name = text(&data["name"]).unwrap_or_default();
-        // `todo/write` carries the same list, already checked.
         if name == "todo_write" {
             return vec![];
         }
         let call_id = text(&data["callId"]).unwrap_or_default();
-        // The model wrote the arguments, so they may be broken JSON.
         let raw = data["arguments"].as_str().unwrap_or_default();
         let input = serde_json::from_str(raw).unwrap_or_else(|_| json!(raw));
         let call = ToolCall {
@@ -374,7 +350,6 @@ impl Decoder {
             status: ToolStatus::Running,
             exit_code: None,
         };
-        // Providers do not promise call ids unique beyond a turn.
         let key = format!("{session}:{}:{call_id}", data["turn"]);
         self.tools.push(OpenTool {
             session: session.to_string(),
@@ -415,7 +390,6 @@ impl Decoder {
 
     fn approval(&mut self, session: &str, id: &Value, params: &Value) -> Vec<Event> {
         let call = text(&params["callId"]);
-        // The request names only the tool. What it wants to do is in the earlier call.
         let known = call.as_ref().and_then(|id| self.open_tool(session, id));
         let body = match known {
             Some(tool) => self.approve_call(&tool.call, &params["reason"]),
@@ -445,7 +419,6 @@ impl Decoder {
             return approval::command(command, &notes, command, None);
         }
         if call.class == ToolClass::Edit {
-            // These say how it may write, not what.
             let mut edit = input.clone();
             let mut sandbox = Map::new();
             for key in ["sandbox_permissions", "justification"] {
@@ -529,7 +502,6 @@ impl Decoder {
             .is_some_and(|c| c.status.is_active())
     }
 
-    /// Announce a subagent the first time its session appears.
     fn announce(&mut self, session: &str, parent: Option<&str>) -> Vec<Event> {
         if session == self.root || self.children.contains_key(session) {
             return vec![];
@@ -547,7 +519,6 @@ impl Decoder {
         out
     }
 
-    /// Change what is known about a subagent and report it if that is news.
     fn describe(&mut self, session: &str, change: impl Fn(&mut Child)) -> Option<Event> {
         let child = self.children.get_mut(session)?;
         let before = (child.name.clone(), child.task.clone(), child.model.clone());
@@ -642,7 +613,6 @@ fn status_of(outcome: &TurnOutcome) -> AgentStatus {
     }
 }
 
-/// dsh reports each model call once, with input that already excludes cached tokens.
 fn usage(
     key: String,
     agent: Option<String>,
@@ -664,7 +634,6 @@ fn usage(
             reasoning: count("reasoningTokens"),
         },
         cost: None,
-        // An API key is billed per token. How an account sign-in is billed is unknown.
         on_plan: (provider == super::API_KEY_PROVIDER).then_some(false),
     })
 }
@@ -685,7 +654,6 @@ fn question(q: &Value) -> Question {
     Question {
         key: text(&q["id"]).unwrap_or_default(),
         header: text(&q["header"]),
-        // A plan review carries the whole plan here.
         text: match q["detail"].as_str() {
             Some(detail) => format!("{detail}\n\n{asked}"),
             None => asked,
@@ -703,7 +671,6 @@ fn question(q: &Value) -> Question {
     }
 }
 
-/// dsh rejects the whole reply unless every question is answered exactly once.
 fn reply_to((id, labels): &(String, Vec<String>), answers: &[(String, Vec<String>)]) -> Value {
     let given = answers.iter().find(|(key, _)| key == id);
     let given = given.map_or(&[][..], |(_, values)| values);
@@ -795,8 +762,6 @@ fn output(content: &Value) -> String {
     blocks.collect::<Vec<_>>().join("\n")
 }
 
-/// dsh calls a command that ran a success whatever it returned, and puts the code
-/// in a last line of the output.
 fn read_exit_code(call: &mut ToolCall) {
     let last = call.output.lines().next_back().unwrap_or_default();
     let code = last
@@ -816,8 +781,6 @@ fn read_exit_code(call: &mut ToolCall) {
     }
 }
 
-/// dsh sends each hunk as its text before and after, context lines in both, without
-/// line numbers. The hunk headers are left bare rather than filled with guesses.
 fn unified_diff(diffs: &Value) -> Option<String> {
     let mut out = String::new();
     let mut current = None;

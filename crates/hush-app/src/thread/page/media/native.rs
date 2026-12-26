@@ -1,12 +1,8 @@
-//! The system's own player and web view, made when the user asks for one. GPUI clips them,
-//! hides them and gives them the keyboard.
-
 #[cfg(target_os = "macos")]
 pub use mac::{Player, page};
 #[cfg(not(target_os = "macos"))]
 pub use none::{Player, page};
 
-/// Where GPUI cannot hold the system's views, the file opens in the system's app.
 #[cfg(not(target_os = "macos"))]
 mod none {
     use gpui_kit::*;
@@ -48,7 +44,6 @@ mod mac {
     use objc2_foundation::{NSBundle, NSDictionary, NSNumber, NSRect, NSSize, NSString, NSURL};
     use std::{ffi::CStr, path::Path, ptr::NonNull};
 
-    /// A class of a framework that is loaded only now: most windows never need it.
     fn class(framework: &str, name: &CStr) -> Option<&'static AnyClass> {
         MainThreadMarker::new()?;
         let path = format!("/System/Library/Frameworks/{framework}.framework");
@@ -71,12 +66,10 @@ mod mac {
         player: Retained<AnyObject>,
     }
 
-    /// `AVAssetReferenceRestrictionForbidAll`: a playlist in the file leads nowhere else.
     const FORBID_ALL: usize = 0xffff;
     const FAILED: isize = 2;
 
     impl Player {
-        /// Starts at once: the user pressed play.
         pub fn new(path: &Path, window: &mut Window, cx: &mut App) -> Option<Self> {
             let views = class("AVKit", c"AVPlayerView")?;
             let assets = class("AVFoundation", c"AVURLAsset")?;
@@ -128,7 +121,6 @@ mod mac {
             unsafe { msg_send![&self.player, currentItem] }
         }
 
-        /// The size of the video, once the system has read it.
         pub fn shape(&self) -> Option<Size<f32>> {
             let shape: NSSize = unsafe { msg_send![&self.item()?, presentationSize] };
             let known = shape.width > 0. && shape.height > 0.;
@@ -149,7 +141,6 @@ mod mac {
         }
     }
 
-    /// `html` has to be harmless already.
     pub fn page(html: &str, window: &mut Window, cx: &mut App) -> Option<NativeView> {
         let views = class("WebKit", c"WKWebView")?;
         let settings = AnyClass::get(c"WKWebViewConfiguration")?;

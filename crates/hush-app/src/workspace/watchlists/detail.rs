@@ -1,5 +1,3 @@
-//! One watch: what it found, how it goes on, who keeps it, and what can be done with it.
-
 use super::{
     Watchlists, is_busy, key, state, watched,
     words::{self, State},
@@ -32,7 +30,6 @@ use hush_core::{
 use hush_protocol::Request;
 use jiff::tz::TimeZone;
 
-/// Readings a watch keeps: `Watch::record` drops older ones.
 const KEPT: usize = 10;
 
 impl Watchlists {
@@ -146,7 +143,6 @@ impl Watchlists {
             )
     }
 
-    /// What the user has to know before anything else, and what to do about it.
     fn notice(
         &self,
         id: ThreadId,
@@ -454,7 +450,6 @@ fn facts(watch: &Watch, online: bool, busy: bool, cx: &App) -> impl IntoElement 
         ))
 }
 
-/// What the agent may do, and what every check uses. Also shown before a watch starts.
 pub(super) fn cost(agent: &Agent, cx: &App) -> impl IntoElement + use<> {
     let permission = agent.spec.permission;
     let holds = match &agent.context {

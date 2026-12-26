@@ -1,5 +1,3 @@
-//! The cast and their work. All names, code and numbers are invented.
-
 use hush_core::{
     agent::*, fleet::*, harness::*, ids::*, limits::*, orchestration::*, project::*, request::*,
     state::State, time::Timestamp, transcript::*, usage::*,
@@ -25,14 +23,12 @@ const MINUTE: i64 = 60 * SECOND;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
-/// The Mac's daemon with an SSH worker, and the Linux box's own daemon.
 pub fn views() -> Vec<View> {
     let mut ids = Ids(0);
     let machines = [ids.next(), ids.next(), ids.next()].map(MachineId::from);
     vec![mac(&mut ids, machines), linux(&mut ids, machines)]
 }
 
-/// Ids that are the same on every run and older than any made later.
 struct Ids(u128);
 
 impl Ids {
@@ -59,7 +55,6 @@ struct Cast<'a> {
     status: AgentStatus,
     task: Option<&'a str>,
     activity: Option<&'a str>,
-    /// Thousands of tokens.
     spent: u64,
 }
 
@@ -128,7 +123,7 @@ impl Builder<'_> {
             project,
             title: title.into(),
             orchestration,
-            lead: self.ids.next().into(), // replaced by the first agent
+            lead: self.ids.next().into(),
             run: None,
             watch: None,
             links: Vec::new(),
@@ -282,7 +277,7 @@ impl Builder<'_> {
         self.call(agent, ago, class, title, output, None, ToolStatus::Ok);
     }
 
-    #[allow(clippy::too_many_arguments)] // all of them differ from call to call
+    #[allow(clippy::too_many_arguments)]
     fn call(
         &mut self,
         agent: AgentId,
@@ -331,7 +326,6 @@ impl Builder<'_> {
         self.item(by, ago, false, ItemBody::AgentStarted { agent });
     }
 
-    /// `item` is the tool call it is about.
     fn asks(&mut self, agent: AgentId, ago: i64, item: Option<ItemId>, body: RequestBody) {
         let id = self.ids.next().into();
         let request = Request {
@@ -437,7 +431,6 @@ impl Builder<'_> {
         self.state.limits.push(limits);
     }
 
-    /// Two minutes of history ending now, and everything else a client keeps.
     fn finish(self, samples: &[MachineId]) -> View {
         let mut view = View {
             daemon: Some(DaemonInfo {
@@ -554,7 +547,7 @@ fn machine(id: MachineId, kind: usize, local: bool, harnesses: &[HarnessKind]) -
             .map(|harness_kind| {
                 let mut found = harness(*harness_kind);
                 if kind == 1 && *harness_kind == HarnessKind::ClaudeCode {
-                    found.version = Some("3.3.8".into()); // for the config page to update
+                    found.version = Some("3.3.8".into());
                 }
                 found
             })
@@ -713,7 +706,6 @@ fn mac(ids: &mut Ids, machines: [MachineId; 3]) -> View {
         HarnessKind::OpenCode,
         "d9",
         "Go",
-        // Reset since it was read.
         &[("Monthly", 91.0, -20 * MINUTE, 30 * DAY)],
         &[],
         3 * HOUR,
@@ -803,7 +795,6 @@ fn linux(ids: &mut Ids, machines: [MachineId; 3]) -> View {
         JobState::Running,
         3 * MINUTE,
     );
-    // The same accounts as on the Mac, read at another time.
     b.limits(
         HarnessKind::Codex,
         "b7",
@@ -836,7 +827,6 @@ fn linux(ids: &mut Ids, machines: [MachineId; 3]) -> View {
     b.finish(&machines[1..2])
 }
 
-/// An orchestrator with a long transcript, busy workers and an approval to give.
 fn texture_streaming(b: &mut Builder, project: ProjectId, machines: &[MachineId; 3]) -> AgentId {
     let thread = b.thread(
         project,
@@ -1748,7 +1738,6 @@ test evict::keeps_the_smallest_mip ... ok
 test evict::coldest_first ... ok
 ";
 
-/// What the user just said to an agent.
 pub(super) fn said(agent: AgentId, thread: ThreadId, text: &str) -> Item {
     Item {
         id: ItemId::new(),

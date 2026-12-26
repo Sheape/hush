@@ -1,8 +1,3 @@
-//! What agents of a thread wait for the user to decide, docked above the composer.
-//!
-//! The one waiting longest is open, right above the composer. The others are lines on top
-//! of it, so whatever arrives pushes nothing that is already there.
-
 use super::card::{Answered, Card};
 use crate::{
     fleet::{FleetExt as _, Of, Topic},
@@ -21,21 +16,17 @@ use hush_core::{
 };
 use std::collections::BTreeMap;
 
-/// Lines shown besides the open request, in a small window and in others.
 const LINES: [usize; 2] = [1, 3];
 pub(super) const SMALL: Pixels = px(640.);
 
-/// The last request was answered from the keyboard, which has nowhere to go now.
 pub struct Cleared;
 
 pub struct Requests {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// Oldest first. A card keeps what was filled in while another one is open.
     cards: Vec<(RequestId, Entity<Card>)>,
     open: Option<RequestId>,
     scroll: ScrollHandle,
-    /// Something above or in the open request changed, so bring it back into view.
     room: Pixels,
     reveal: bool,
     _answers: BTreeMap<RequestId, [Subscription; 2]>,
@@ -160,14 +151,12 @@ impl Requests {
         cx.notify();
     }
 
-    /// Hand the keyboard to the open request, if there is one.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = self.card().cloned() {
             card.update(cx, |card, cx| card.focus(window, cx));
         }
     }
 
-    /// The open request may be as tall as `room`.
     pub fn fit(&mut self, room: Pixels, cx: &mut Context<Self>) {
         if self.room == room {
             return;
@@ -275,7 +264,6 @@ impl Render for Requests {
             self.scroll
                 .scroll_to_item(lines.len() + usize::from(hidden > 0));
         }
-        // Or the words behind would show between the requests and the field.
         let shade = BoxShadow::new(px(0.), px(8.), cx.theme().background)
             .blur_radius(px(12.))
             .spread_radius(px(6.));
@@ -290,16 +278,12 @@ impl Render for Requests {
             },
             |_, (), _, _| {},
         );
-        // In a small window the requests scroll, and the message below stays in reach.
         v_flex()
             .id("requests")
             .w_full()
             .min_h_0()
             .rounded(px(20.))
             .shadow(vec![shade])
-            // They float over the transcript, which must not hear their clicks.
-            // A wheel moves the transcript, unless something here can move: a row below that
-            // scrolls sideways would take it first.
             .map(|this| match scrolls || card.read(cx).scrolls() {
                 true => this.occlude(),
                 false => this.block_mouse_except_scroll(),

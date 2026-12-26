@@ -1,5 +1,3 @@
-//! The machines whose hush daemon this app talks to.
-
 use super::{heading, heading_button};
 use crate::{
     fleet::{self, Daemon, DaemonId, FleetExt as _, Status, Topic},

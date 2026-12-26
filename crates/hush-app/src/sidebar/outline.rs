@@ -1,7 +1,3 @@
-//! What the sidebar lists and in which order, worked out from the daemons' state. It
-//! holds all that a row shows, so two equal outlines look the same and nothing needs
-//! to be painted again.
-
 use crate::{
     fleet::{Daemon, DaemonId, Fleet, Status},
     ui::status::{ThreadStatus, Tone},
@@ -22,15 +18,11 @@ use std::{
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Outline {
-    /// Those where a thread needs the user first, then newest activity.
     pub projects: Vec<Group>,
-    /// Archived projects with all their threads, and archived threads of the others.
     pub archived: Vec<Group>,
-    /// By daemon. Several of them means that it matters where a project lives.
     pub places: Vec<Place>,
 }
 
-/// A daemon's machine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub daemon: DaemonId,
@@ -44,11 +36,9 @@ pub enum Reach {
     Online,
     Connecting,
     Offline,
-    /// It wants to be paired again.
     Locked,
 }
 
-/// A daemon as the app knows it before it says anything about itself.
 #[derive(Debug, Clone)]
 pub struct Known {
     pub id: DaemonId,
@@ -84,16 +74,13 @@ impl Reach {
     }
 }
 
-/// A project, and the threads of it that belong in the same part of the list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub id: ProjectId,
     pub daemon: DaemonId,
     pub name: SharedString,
     pub archived: bool,
-    /// Made for a conversation of the assistant, which is where it is shown.
     pub scratch: bool,
-    /// Those that need the user first, then those at work, then newest activity.
     pub threads: Vec<Line>,
 }
 
@@ -107,7 +94,6 @@ impl Group {
     }
 }
 
-/// A thread.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub id: ThreadId,
@@ -115,9 +101,7 @@ pub struct Line {
     pub online: bool,
     pub title: SharedString,
     pub archived: bool,
-    /// `since` is left out while agents work, because it changes with every step.
     pub status: ThreadStatus,
-    /// Of the first agents.
     pub faces: Vec<u64>,
     pub agents: usize,
     pub branch: Option<Branch>,
@@ -131,14 +115,11 @@ pub struct Branch {
 }
 
 impl Line {
-    /// An answer cannot reach a machine that is offline, so nothing there is urgent.
     pub fn needs_you(&self) -> bool {
         self.online && self.status.needs_you()
     }
 
     fn rank(&self) -> impl Ord + use<> {
-        // Threads at work all count as active now. Otherwise each step of an agent
-        // would send its thread to the top, and ten agents would shuffle the list.
         let since = match self.online && self.status.is_active() {
             true => Timestamp(i64::MAX),
             false => self.status.since,
@@ -148,8 +129,6 @@ impl Line {
 }
 
 impl Outline {
-    /// `held` is what the pointer is over: what it lists keeps its order, and what is
-    /// new goes to the end of its project.
     pub fn of(fleet: &Fleet, daemons: &[Known], held: Option<&Self>) -> Self {
         let mut agents: HashMap<ThreadId, Vec<&Agent>> = HashMap::new();
         for agent in fleet.agents() {
@@ -199,7 +178,6 @@ impl Outline {
         }
     }
 
-    /// Those of the rail.
     pub fn folders(&self) -> impl Iterator<Item = &Group> {
         self.projects.iter().filter(|group| !group.scratch)
     }
@@ -233,7 +211,6 @@ fn line(thread: &Thread, mut agents: Vec<&Agent>, asked: bool) -> Line {
     } else if agents.is_empty() {
         status.since = thread.updated_at;
     }
-    // Never by what they are doing, or the faces would change places.
     agents.sort_by_key(|a| (a.id != thread.lead, a.parent.is_some(), a.id));
     Line {
         id: thread.id,
@@ -259,7 +236,6 @@ fn line(thread: &Thread, mut agents: Vec<&Agent>, asked: bool) -> Line {
     }
 }
 
-/// Where the thread's own agents work. Subagents' worktrees are their parents' affair.
 fn branch(agents: &[&Agent]) -> Option<Branch> {
     let mut own: Vec<&Checkout> = agents
         .iter()
@@ -282,7 +258,6 @@ fn branch(agents: &[&Agent]) -> Option<Branch> {
     })
 }
 
-/// `#12` rather than `owner/repo#12`: the project says the rest.
 fn short(link: &Link, count: usize) -> SharedString {
     let label = link.label();
     let label = match (&link.title, label.rsplit_once('#')) {
@@ -302,7 +277,6 @@ fn ordered(groups: HashMap<ProjectId, Group>, held: Option<&Vec<Group>>) -> Vec<
     for (at, group) in held.iter().enumerate() {
         projects.insert(group.id, at);
         let lines = group.threads.iter().enumerate();
-        // A place in one project says nothing about another.
         threads.extend(lines.map(|(at, line)| ((group.id, line.id), at)));
     }
     let place = |at: Option<&usize>| at.copied().unwrap_or(usize::MAX);

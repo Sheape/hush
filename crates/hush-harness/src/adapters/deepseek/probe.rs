@@ -1,5 +1,3 @@
-//! What is installed, whether it has a credential, and which models it offers.
-
 use super::{API_KEY_PROVIDER, DEFAULT_MODEL, SIGN_IN, arguments, untested, write_private};
 use crate::{HarnessError, Launch, process};
 use hush_core::{
@@ -12,7 +10,6 @@ use std::{
     time::Duration,
 };
 
-/// A cold start takes about five seconds on an idle machine.
 const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub async fn probe(program: &Path, capabilities: Capabilities) -> HarnessStatus {
@@ -28,7 +25,6 @@ pub async fn probe(program: &Path, capabilities: Capabilities) -> HarnessStatus 
     match process::capture(program, &["--version"], Duration::from_secs(20)).await {
         Ok(out) if out.code == Some(0) => status.version = Some(out.stdout),
         Ok(out) => {
-            // Usually a Node.js older than dsh needs.
             let why = out.stderr.lines().next_back().unwrap_or("no error message");
             status.problem = Some(format!("`dsh --version` failed: {why}"));
             return status;
@@ -59,8 +55,6 @@ pub async fn probe(program: &Path, capabilities: Capabilities) -> HarnessStatus 
     status
 }
 
-/// dsh lists models only through its ACP profile, on a new session. That session is
-/// stored in a directory of our own, not among the user's.
 async fn ask_catalogue(program: &Path) -> Result<Value, HarnessError> {
     let dir = TempDir::new()?;
     let overlay = dir.0.join("overlay.yml");
@@ -122,8 +116,6 @@ async fn call(
     Err(HarnessError::Protocol(format!("dsh exited: {stderr}")))
 }
 
-/// dsh offers a provider's models only when it has a credential for that provider.
-/// Without any, one entry is left: its default model, under its bare id.
 pub fn read_catalogue(options: &Value) -> (AuthState, Vec<ModelInfo>) {
     let find = |id: &str| options.as_array()?.iter().find(|o| o["id"] == id);
     let Some(catalogue) = find("model") else {
@@ -187,7 +179,6 @@ fn effort_named(value: &Value) -> Option<Effort> {
     }
 }
 
-/// The models dsh ships with, for when it cannot be asked.
 fn builtin_models() -> Vec<ModelInfo> {
     let models = [
         (DEFAULT_MODEL, "DeepSeek-V4.1-Flash"),
@@ -210,7 +201,6 @@ impl TempDir {
     fn new() -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!("hush-dsh-{}", super::session::unique()));
         std::fs::create_dir(&path)?;
-        // macOS links its temp directory; dsh compares resolved paths.
         path.canonicalize().map(Self)
     }
 }

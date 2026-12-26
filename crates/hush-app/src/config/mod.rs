@@ -1,7 +1,3 @@
-//! One manifest of harnesses, skills, servers and tools for every machine: what it says
-//! on the right, what that would change on the left. See "Config" in
-//! `docs/design/app.md`.
-
 mod ask;
 mod change_display;
 mod manifest;
@@ -44,10 +40,8 @@ use std::time::{Duration, Instant};
 
 actions!(config, [CheckMachines, ApplyChanges, SaveManifest]);
 
-/// A valid manifest to start from. `MACHINE` stands for a machine's name.
 pub const EXAMPLE: &str = include_str!("example.toml");
 
-/// From this width on, the overview and the manifest fit side by side.
 const WIDE: Pixels = px(880.);
 
 pub(crate) fn init(cx: &mut App) {
@@ -66,7 +60,6 @@ pub(crate) fn init(cx: &mut App) {
             .detail("See what the manifest would change")
             .keywords(["config", "sync", "plan", "drift"]),
         ];
-        // Not as actions: the focus may be in the sidebar.
         if nav::current(cx) == Route::Config {
             commands.push(
                 Command::new("Apply changes", IconName::Check, ask::ask)
@@ -90,10 +83,8 @@ pub struct ConfigView {
     manifest: Entity<ManifestPane>,
     panes: Entity<ResizableState>,
     focus: FocusHandle,
-    /// Which of the two is shown while there is room for one.
     tab: usize,
     width: Pixels,
-    /// Whether it was on screen yet: at the start, something else may be instead.
     seen: bool,
     age_tick: Option<(Instant, Task<()>)>,
     _subscriptions: Vec<Subscription>,
@@ -113,7 +104,6 @@ impl ConfigView {
                     .update(cx, |manifest, cx| manifest.find(what, window, cx));
                 cx.notify();
             }),
-            // Someone may have saved another version while nobody looked here.
             cx.observe_in(&nav::navigator(cx), window, |this, _, window, cx| {
                 if nav::current(cx) == Route::Config {
                     this.config.update(cx, |config, cx| config.load(cx));
@@ -142,7 +132,6 @@ impl ConfigView {
         }
     }
 
-    /// So that the page's keys work from the start. The shell takes the focus first.
     fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.defer_in(window, |this, window, cx| this.focus.focus(window, cx));
     }
@@ -161,9 +150,6 @@ impl ConfigView {
         cx.notify();
     }
 
-    // The parts of the page.
-
-    /// Which daemon keeps the manifest.
     fn keeper(&self, cx: &App) -> AnyElement {
         let home = self.config.read(cx).home();
         let daemons: Vec<(DaemonId, String)> = daemon_names(cx);
@@ -223,7 +209,6 @@ impl ConfigView {
             .into_any_element()
     }
 
-    /// What is going on, in the middle of the bar.
     fn state(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.config.read(cx);
         let line = h_flex()
@@ -327,7 +312,6 @@ impl ConfigView {
             })
     }
 
-    /// The left side when there is no plan to show.
     fn without_plan(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.config.read(cx);
         let has_runs = !config.runs(&cx.fleet()).is_empty();
@@ -351,7 +335,6 @@ impl ConfigView {
         Some(empty.into_any_element())
     }
 
-    /// Instead of both sides: no manifest to show yet.
     fn without_manifest(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.config.read(cx);
         let empty = match &config.saved {
@@ -384,7 +367,6 @@ impl ConfigView {
             .fleet()
             .machines()
             .iter()
-            // Another daemon's machine is that daemon's to import.
             .filter(|m| m.daemon == home && !matches!(m.link, MachineLink::Daemon { .. }))
             .map(|m| (m.id, m.name.clone().into()))
             .collect();
@@ -533,7 +515,6 @@ fn name_of(machine: MachineId, cx: &App) -> String {
     if let Some(known) = cx.fleet().machine(machine) {
         return known.name.clone();
     }
-    // Not connected since the app started: all there is, is where to find it.
     let daemons = cx.daemons();
     let mut paired = daemons
         .read(cx)

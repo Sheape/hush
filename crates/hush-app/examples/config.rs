@@ -1,7 +1,3 @@
-//! Every state of the config and settings pages as a picture, to be looked at:
-//!
-//!     cargo run -p hush-app --features shots --example config -- <folder>
-
 #[path = "../tests/config/daemon.rs"]
 mod daemon;
 
@@ -66,7 +62,6 @@ fn section(stage: &mut Stage, at: usize) {
     stage.settle();
 }
 
-/// For real answers over a real socket.
 fn wait(stage: &mut Stage) {
     for _ in 0..100 {
         std::thread::sleep(Duration::from_millis(5));
@@ -82,7 +77,6 @@ fn never(request: &Request, plan: &Plan, is: fn(&Request) -> bool) -> Option<Ans
     usual(request, TOML, plan)
 }
 
-/// The daemon of a scripted server, instead of the demo.
 fn served(
     plan: Plan,
     machine: MachineId,
@@ -101,7 +95,6 @@ fn served(
     (Arc::into_inner(server).unwrap(), stage)
 }
 
-/// Many machines with long names, one out of reach, and a lot of everything.
 fn crowd() -> (Plan, MachineId, State) {
     let view = demo::views().remove(0);
     let own = view.daemon.as_ref().unwrap().machine;
@@ -129,7 +122,6 @@ fn crowd() -> (Plan, MachineId, State) {
         };
         state.machines.insert(machine.id, machine);
     }
-    // One has a daemon of its own that the app does not know.
     let linked = |m: &&Machine| !matches!(m.link, MachineLink::Daemon { .. });
     let machines = state.machines.values().filter(linked);
     for (at, machine) in machines.enumerate() {
@@ -192,7 +184,6 @@ fn main() {
         let name = |what: &str| format!("{what}{suffix}");
         let mut stage = page("config", wanted, light);
         save(&mut stage, &name("config"));
-        // A conflict open, and taken.
         if wanted == LARGE {
             click(&mut stage, "cell-McpServer-issues-0");
             click(&mut stage, "pick-0-mcp/codex/issues");
@@ -252,7 +243,6 @@ fn main() {
     save(&mut stage, "config-crowd-ask");
     click(&mut stage, "ok");
     wait(&mut stage);
-    // The first machines are ahead of the others, and one change failed.
     let mut run = begun(&plan, &[]);
     let open = run.steps.iter_mut().filter(|step| !step.state.is_over());
     for (at, step) in open.enumerate() {
@@ -268,7 +258,6 @@ fn main() {
     server.set_run(run.clone());
     wait(&mut stage);
     save(&mut stage, "config-applying");
-    // The daemon stops there, and says so when it is back.
     for step in &mut run.steps {
         step.state = match step.state.clone() {
             StepState::Running => StepState::Failed {

@@ -1,6 +1,3 @@
-//! The window: one page at a time, with tabs below the four that everything starts from.
-//! What is on the pages comes from `hush-app`, which makes room for fingers by itself.
-
 mod thread;
 mod welcome;
 
@@ -29,17 +26,12 @@ const TABS: [(Route, &str, IconName); 4] = [
     (Route::Settings, "Settings", IconName::Settings),
 ];
 
-/// Someone who only looked something up elsewhere comes back to the page as it was.
-/// After this long nobody looks, and daemons need not send what it shows.
 const AWAY: Duration = Duration::from_secs(20);
 
 pub struct Phone {
-    /// The list of threads. It stays, for its place and its search.
     threads: Entity<Sidebar>,
-    /// Anything else. `None` while the list is on screen or nobody looks.
     page: Option<Shown>,
     focus: FocusHandle,
-    /// The keyboard covers the lower part.
     typing: bool,
     leaving: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -53,7 +45,6 @@ struct Shown {
 
 impl Phone {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // What was open yesterday is no place to start on a phone.
         nav::replace(Route::Threads, cx);
         let handle = window.window_handle();
         let this = cx.weak_entity();
@@ -73,8 +64,6 @@ impl Phone {
                     false => this.leave(window, cx),
                 }
             }),
-            // Android's Back arrives as Escape. It is looked at before anything else,
-            // because Escape in the composer interrupts the agent.
             cx.intercept_keystrokes(move |event, window, cx| {
                 if event.keystroke.key != "escape" || window.window_handle() != handle {
                     return;
@@ -95,11 +84,9 @@ impl Phone {
         }
     }
 
-    /// Follow the navigator.
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let route = nav::current(cx);
         if self.page.as_ref().map(|page| page.route) != Some(route) {
-            // Takes the focus from the last page, and the keyboard with it.
             self.focus.focus(window, cx);
             self.page = match route {
                 Route::Threads | Route::Config => None,
@@ -142,11 +129,8 @@ impl Phone {
         }));
     }
 
-    /// One step back. `false` if whatever is open does that itself or there is nowhere to
-    /// go: then Android closes the app.
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.typing {
-            // Android puts the keyboard away and still sends this.
             self.focus.focus(window, cx);
             return true;
         }
@@ -169,7 +153,6 @@ impl Phone {
         let now = nav::current(cx);
         let waiting = self.threads.read(cx).waiting();
         let (strong, quiet) = (cx.theme().primary, cx.theme().muted_foreground);
-        // All four fit the narrowest phone, however large its text is.
         let label_size = (cx.theme().font_size * 0.75).min(px(17.));
         let tab = |(route, label, icon): (Route, &'static str, IconName)| {
             let color = if route == now { strong } else { quiet };
@@ -215,7 +198,6 @@ impl Phone {
     }
 }
 
-/// `false` if this is where everything starts.
 fn go_back(cx: &mut App) -> bool {
     let (back, _) = nav::history(cx);
     match nav::current(cx) {
@@ -226,7 +208,6 @@ fn go_back(cx: &mut App) -> bool {
     true
 }
 
-/// The top of a page that is not on a tab: the way back, what it is, what can be done.
 fn bar(
     title: impl IntoElement,
     back: impl Fn(&mut Window, &mut App) + 'static,
@@ -260,7 +241,6 @@ impl Render for Phone {
         let alone = cx.daemons().read(cx).list().is_empty();
         let page = match &self.page {
             _ if alone && route == Route::Threads => welcome::welcome(cx).into_any_element(),
-            // It caches its own parts, which a cache around them would redraw.
             Some(page) if page.thread.is_some() => page.view.clone().into_any_element(),
             Some(page) => cached(page.view.clone(), window),
             None if route == Route::Threads => cached(self.threads.clone(), window),
@@ -270,8 +250,6 @@ impl Render for Phone {
         let safe = window.insets().effective();
         let typing = keyboard_visible(window);
         if std::mem::replace(&mut self.typing, typing) && !typing {
-            // The keyboard comes only when a field gets the focus, so one that the user
-            // put away needs the field to lose it.
             cx.defer_in(window, |this, window, cx| {
                 if window.has_focused_input(cx) {
                     this.focus.focus(window, cx);
@@ -288,7 +266,6 @@ impl Render for Phone {
             .pb(safe.bottom)
             .pl(safe.left)
             .text_sm()
-            // The list has the colour of a sidebar, and so has what is around it.
             .bg(match route {
                 Route::Threads => theme.sidebar,
                 _ => theme.background,

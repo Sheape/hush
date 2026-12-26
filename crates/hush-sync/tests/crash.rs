@@ -1,5 +1,3 @@
-//! hush is killed at any moment while it applies a plan.
-
 mod support;
 
 use hush_core::{harness::HarnessKind, ids::MachineId};
@@ -34,7 +32,6 @@ async fn apply(target: Target, config: &Path) {
     hush_sync::apply(prepared, &target, &BTreeSet::new(), &running, |_, _| {}).await;
 }
 
-/// Not a test: the process that gets killed.
 #[test]
 #[ignore = "started by the test below"]
 fn victim() {
@@ -47,7 +44,6 @@ fn victim() {
     tokio::runtime::Runtime::new().unwrap().block_on(work);
 }
 
-/// Everything is either the old or the new version, whole.
 fn whole(lab: &Lab) {
     for (kind, path, original) in CONFIGS.into_iter().skip(1) {
         let text = lab.read(path);
@@ -84,7 +80,6 @@ fn whole(lab: &Lab) {
     }
 }
 
-// Two machines at a time.
 #[tokio::test]
 async fn nothing_is_ever_half_done() {
     kill_often(1).await;
@@ -113,7 +108,6 @@ async fn kill_often(first: u32) {
             .stderr(Stdio::null());
         command.spawn().unwrap()
     };
-    // The record says so when the writing begins, and again when it is over.
     let writing = || {
         let state = fs::read_to_string(lab.home.join(".local/state/hush/applied.json"));
         state.is_ok_and(|text| text.contains("\"pending\": \""))
@@ -141,7 +135,6 @@ async fn kill_often(first: u32) {
         let _ = child.kill();
         child.wait().unwrap();
         whole(&lab);
-        // Half a job raises no questions: hush knows its own work.
         let left = lab.plan().await;
         let changes = &left.plan.changes;
         assert!(changes.iter().all(|c| c.conflict.is_none()), "{changes:#?}");

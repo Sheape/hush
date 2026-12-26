@@ -1,10 +1,6 @@
-//! Numbers as text. Nothing here is precise; put exact values in a tooltip with
-//! [`count`].
-
 use hush_core::usage::UsageTotal;
 use std::time::Duration;
 
-/// `950`, `12.4k`, `1.2M`.
 pub fn tokens(n: u64) -> String {
     let scaled = |value: f64, unit: &str| {
         if value < 99.95 {
@@ -21,7 +17,6 @@ pub fn tokens(n: u64) -> String {
     }
 }
 
-/// `1,234,567`.
 pub fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -34,7 +29,6 @@ pub fn count(n: u64) -> String {
     out
 }
 
-/// `$0.42`, `<$0.01`, `$1,204`.
 pub fn usd(micro_usd: u64) -> String {
     match micro_usd {
         0 => "$0".into(),
@@ -44,8 +38,6 @@ pub fn usd(micro_usd: u64) -> String {
     }
 }
 
-/// What something cost, honest about estimates: `≈$1.20`. `None` when nothing is
-/// known about the price.
 pub fn cost(total: &UsageTotal) -> Option<String> {
     if total.unpriced && total.micro_usd == 0 {
         return None;
@@ -55,7 +47,6 @@ pub fn cost(total: &UsageTotal) -> Option<String> {
     Some(format!("{about}{}{more}", usd(total.micro_usd)))
 }
 
-/// `512 MB`, `31.8 GB`, in units of 1024 like the machines' own tools.
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = n as f64;
@@ -71,7 +62,6 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
-/// The two largest units: `41s`, `2m 05s`, `2h 5m`, `5d 2h`.
 pub fn duration(d: Duration) -> String {
     let s = d.as_secs();
     match s {
@@ -82,8 +72,6 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
-/// Time left without seconds, rounded up so that it never says "0m" early:
-/// `5d 2h`, `41m`, `now`.
 pub fn countdown(left: Duration) -> String {
     let minutes = left.as_secs().div_ceil(60);
     match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
@@ -94,7 +82,6 @@ pub fn countdown(left: Duration) -> String {
     }
 }
 
-/// One unit, for lists: `now`, `5m`, `3h`, `2d`, `6w`.
 pub fn ago(age: Duration) -> String {
     let minutes = age.as_secs() / 60;
     match minutes {
@@ -106,12 +93,10 @@ pub fn ago(age: Duration) -> String {
     }
 }
 
-/// `39%`.
 pub fn percent(value: f32) -> String {
     format!("{value:.0}%")
 }
 
-/// `1 machine`, `3 machines`.
 pub fn plural(n: usize, one: &str) -> String {
     if n == 1 {
         format!("1 {one}")

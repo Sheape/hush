@@ -1,6 +1,3 @@
-//! A table as GitHub's Markdown has it. A line nobody changed is written as it was read.
-
-/// Where the words of a column stand. `None` is as the reader likes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     None,
@@ -11,10 +8,7 @@ pub enum Align {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Line {
-    /// As it was read. Empty if it has to be written again.
     source: String,
-    /// As Markdown, without what only a table needs. Those past the last column are not
-    /// shown, but kept.
     cells: Vec<String>,
 }
 
@@ -22,12 +16,10 @@ struct Line {
 pub struct Grid {
     rule: String,
     align: Vec<Align>,
-    /// The first is the header.
     lines: Vec<Line>,
     ending: &'static str,
 }
 
-/// How long the table is that `text` starts with, without the line break after it.
 pub fn length(text: &str) -> Option<usize> {
     let mut lines = text.split_inclusive('\n');
     let (head, rule) = (lines.next()?, lines.next()?);
@@ -50,7 +42,6 @@ fn bare(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-/// Whether a line is empty or starts something else.
 fn ends_table(line: &str) -> bool {
     let words = line.trim_start_matches(' ');
     if words.trim().is_empty() || line.len() - words.len() > 3 || words.starts_with('\t') {
@@ -77,7 +68,6 @@ fn ends_table(line: &str) -> bool {
         || ['-', '*', '_'].into_iter().any(break_of)
 }
 
-/// The cells of a line as they are written.
 fn split(line: &str) -> Vec<&str> {
     let line = line.trim();
     let line = line.strip_prefix('|').unwrap_or(line);
@@ -100,7 +90,6 @@ fn split(line: &str) -> Vec<&str> {
     cells
 }
 
-/// The words of a line, with empty cells where it is too short.
 fn read_cells(line: &str, columns: usize) -> Vec<String> {
     let mut cells: Vec<_> = split(line).into_iter().map(unescape).collect();
     cells.resize(cells.len().max(columns), String::new());
@@ -128,8 +117,6 @@ fn rule_of(line: &str) -> Option<Vec<Align>> {
 
 const BREAKS: [&str; 3] = ["<br>", "<br/>", "<br />"];
 
-/// A cell without what only a table needs: a bar is escaped in it, in code as well, and a
-/// line break is a tag.
 fn unescape(cell: &str) -> String {
     let mut words = String::with_capacity(cell.len());
     let mut rest = cell;
@@ -167,7 +154,6 @@ fn unescape(cell: &str) -> String {
     words
 }
 
-/// How long the code is that `text` starts with, or only its ticks if it does not end.
 fn code(text: &str) -> usize {
     let run = |text: &str| text.len() - text.trim_start_matches('`').len();
     let ticks = run(text);
@@ -256,7 +242,6 @@ impl Grid {
     pub fn columns(&self) -> usize {
         self.align.len()
     }
-    /// With the header.
     pub fn rows(&self) -> usize {
         self.lines.len()
     }
@@ -272,7 +257,6 @@ impl Grid {
     pub fn set_align(&mut self, column: usize, align: Align) {
         self.align[column] = align;
     }
-    /// Every cell in sight, the header first.
     pub fn shown(&self) -> Vec<Vec<String>> {
         let lines = self.lines.iter();
         lines
@@ -309,7 +293,6 @@ impl Grid {
         }
     }
 
-    /// Put what was copied elsewhere over the cells from here on, with room made for it.
     pub fn put(&mut self, row: usize, column: usize, copied: Vec<Vec<String>>) {
         let width = copied.iter().map(Vec::len).max().unwrap_or(0);
         while self.columns() < column + width {

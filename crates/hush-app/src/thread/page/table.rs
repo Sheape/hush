@@ -1,6 +1,3 @@
-//! A table on the page. Every cell is a field of its own, and the Markdown around them is
-//! written only where the user changes something.
-
 mod copied;
 mod grid;
 #[cfg(all(test, feature = "shots"))]
@@ -46,18 +43,12 @@ actions!(
 
 const CONTEXT: &str = "PageTable";
 
-/// Between the narrowest and the widest column, in rems.
 const NARROW: f32 = 6.5;
 const WIDE: f32 = 21.;
-/// Where the menus of the rows are, in rems.
 const GUTTER: f32 = 1.5;
-/// The menu of a column, in rems. Its header leaves room for it.
 const HANDLE: f32 = 1.6;
-/// How far outside the window rows are drawn. The others are only as high as they were.
 const BEYOND: Pixels = px(300.);
-/// A field leaves this free at its right. The padding of a cell is as wide.
 const BLANK: Pixels = px(10.);
-/// The least a row is high, in rems.
 const LOW: f32 = 2.4;
 
 pub fn init(cx: &mut App) {
@@ -76,7 +67,6 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// What a new table is.
 pub fn blank() -> String {
     Grid::blank(3, 3).write()
 }
@@ -98,18 +88,14 @@ enum Change {
 
 struct Cell {
     words: Entity<RichText>,
-    /// What it was last given, or said it holds.
     known: String,
     _subscription: Subscription,
 }
 
 pub struct Table {
-    /// Until the user changes something.
     source: Option<String>,
     grid: Grid,
-    /// A cell has its field from when it is first near the window.
     cells: Vec<Vec<Option<Cell>>>,
-    /// Where the caret is, or was last.
     here: At,
     reading: bool,
     across: ScrollHandle,
@@ -196,8 +182,6 @@ impl Table {
         self.focus_handle(cx).contains_focused(window, cx)
     }
 
-    /// Give the fields the words of the grid. A field stays where it is, so the caret does
-    /// too.
     fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (rows, columns) = (self.grid.rows(), self.grid.columns());
         self.heights.resize(rows, None);
@@ -206,7 +190,6 @@ impl Table {
             cells.resize_with(columns, || None);
             for (column, cell) in cells.iter_mut().enumerate() {
                 let words = self.grid.cell(row, column);
-                // A space at the end is not in the Markdown, but may be just written.
                 if let Some(cell) = cell
                     && cell.known.trim() != words.trim()
                 {
@@ -224,7 +207,6 @@ impl Table {
         cx.notify();
     }
 
-    /// Say which cell a field is.
     fn name(&self, cx: &mut Context<Self>) {
         for (row, cells) in self.cells.iter().enumerate() {
             for (column, cell) in cells.iter().enumerate() {
@@ -305,7 +287,6 @@ impl Table {
         cx.notify();
     }
 
-    /// Up or down, to the letter above or below the caret.
     fn pass(&mut self, from: At, to: At, end: End, window: &mut Window, cx: &mut Context<Self>) {
         let words = self.field(from, window, cx).read(cx);
         let caret = words.caret(cx);
@@ -374,7 +355,6 @@ impl Table {
             Key::Down if row == last.row => cx.emit(PartEvent::Leave(Way::Down)),
             Key::Down => self.pass(at, below, End::Start, window, cx),
             Key::Enter if row < last.row => self.go(below, End::End, window, cx),
-            // As in a list: one more, until one is left empty.
             Key::Enter if row > 0 && self.grid.is_empty(row) => {
                 if row > 1 {
                     self.grid.remove_row(row);
@@ -405,7 +385,7 @@ impl Table {
                 self.grid.insert_column(at);
                 self.here.column = at;
             }
-            Change::DeleteRow(0) => return, // Markdown has no table without a header
+            Change::DeleteRow(0) => return,
             Change::DeleteRow(at) => self.grid.remove_row(at),
             Change::DeleteColumn(_) if self.grid.columns() == 1 => {
                 return cx.emit(PartEvent::Remove);
@@ -438,7 +418,6 @@ impl Table {
         self.edited(cx);
     }
 
-    /// In rems, by the longest line in it.
     fn widths(&self, window: &Window, cx: &App) -> Vec<f32> {
         let handle = match is_touch(cx) {
             true => FINGER / window.rem_size(),
@@ -456,7 +435,6 @@ impl Table {
         (0..self.grid.columns()).map(width).collect()
     }
 
-    /// The rows near the window, by where the table was when it was last drawn.
     fn near(&self, window: &Window, cx: &App) -> Range<usize> {
         let end = window.viewport_size().height + BEYOND;
         let mut bottom = self.top;
@@ -481,8 +459,6 @@ impl Table {
         })
     }
 
-    /// How wide the words are if they do not wrap. The kit cannot align a field of several
-    /// lines, so the table makes the field as wide as its words and moves that.
     fn extent(&self, at: At, window: &Window, cx: &App) -> Pixels {
         let Some(words) = self.words(at) else {
             return px(0.);
@@ -516,7 +492,6 @@ impl Table {
         if self.reading { 0. } else { GUTTER }
     }
 
-    /// Scroll to the column with the caret.
     fn reveal(&self, window: &Window, cx: &App) {
         let rem = window.rem_size();
         let widths = self.widths(window, cx);
@@ -584,7 +559,6 @@ impl Table {
             };
             let columns = |menu: PopupMenu| {
                 let side = |label, icon, to| {
-                    // Chosen again, it is as before.
                     let to_set = if align == to { Align::None } else { to };
                     item(label, icon, Change::Align(column, to_set), None).checked(align == to)
                 };
@@ -626,7 +600,6 @@ impl Table {
         }
     }
 
-    /// Shown under the pointer, and where the caret is.
     fn handle(
         &self,
         what: What,
@@ -681,7 +654,6 @@ impl Table {
         let menu = (header && !self.reading).then(|| {
             let shown = focused && self.here.column == column;
             let handle = self.handle(What::Column(column), group.clone(), shown, cx);
-            // Out of the way of words in the middle.
             div()
                 .flex_none()
                 .when(align == Align::Center, |this| this.absolute().right(px(4.)))
@@ -732,7 +704,7 @@ impl Table {
                     let field = this.field(at, window, cx).focus_handle(cx);
                     if !this.reading && !field.contains_focused(window, cx) {
                         this.go(at, End::End, window, cx);
-                        window.prevent_default(); // or the page behind takes the focus
+                        window.prevent_default();
                     }
                 }),
             )
@@ -753,7 +725,6 @@ impl Table {
                                 Some(extent) => this.w(extent).max_w_full().mr(-BLANK),
                                 None => this.w_full(),
                             })
-                            // The words have the system's menu, with what can be pasted.
                             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .child(words),
                     ),
@@ -853,7 +824,6 @@ impl Render for Table {
         let mut lines = Vec::new();
         let mut skipped = px(0.);
         for row in 0..rows {
-            // The caret needs its field wherever it is.
             if self.drawn.contains(&row) || self.here.row == row {
                 let gap = std::mem::take(&mut skipped);
                 lines.push(div().flex_none().h(gap).into_any_element());
@@ -876,7 +846,6 @@ impl Render for Table {
             .overflow_x_scroll()
             .track_scroll(&self.across)
             .child(v_flex().min_w_full().w(rems(total)).children(lines));
-        // The page scrolls up and down.
         across.style().restrict_scroll_to_axis = Some(true);
         let table = div()
             .id("page-table")
@@ -893,7 +862,6 @@ impl Render for Table {
                 });
                 if moved.unwrap_or(false) {
                     let table = table.clone();
-                    // What is notified while drawing is not drawn again.
                     window.defer(cx, move |_, cx| {
                         let _ = table.update(cx, |_, cx| cx.notify());
                     });
@@ -925,7 +893,6 @@ impl Render for Table {
         table
             .capture_action(cx.listener(Self::paste))
             .on_action(cx.listener(|this, _: &RowAbove, window, cx| {
-                // Nothing goes above the header.
                 this.change(Change::InsertRow(this.here.row.max(1)), window, cx);
             }))
             .on_action(cx.listener(|this, _: &RowBelow, window, cx| {

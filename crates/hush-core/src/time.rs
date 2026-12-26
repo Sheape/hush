@@ -1,5 +1,3 @@
-//! Wall-clock timestamps in Unix milliseconds.
-
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,7 +17,6 @@ impl Timestamp {
     pub fn from_secs(secs: i64) -> Self {
         Self(secs.saturating_mul(1000))
     }
-    /// Time from `earlier` to `self`; zero when `earlier` is later.
     pub fn since(self, earlier: Timestamp) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0).max(0) as u64)
     }

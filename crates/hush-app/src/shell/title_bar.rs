@@ -1,5 +1,3 @@
-//! Where you are on the left, how things are on the right.
-
 use super::{
     ShowProjects, ToggleSidePanel, ToggleSidebar,
     chrome::{self, Glass as _, Look, icon_button},
@@ -41,25 +39,17 @@ use std::{collections::HashSet, rc::Rc, time::Duration};
 
 pub const HEIGHT: Pixels = px(64.);
 
-/// Below this width of the window the right side has pictures instead of words.
 const NARROW: Pixels = px(1100.);
-/// Below this one only the most pressing is left of it.
 const SMALL: Pixels = px(900.);
-/// Some window managers make a window smaller than it asks for. The rest is in the menu
-/// then.
 const TINY: Pixels = px(720.);
-/// Projects and threads in the menu. The rail and the palette have all of them.
 const LISTED: usize = 12;
 
 pub struct TitleBarView {
     sidebar: Entity<Sidebar>,
-    /// Threads that need the user.
     waiting: usize,
     project: Option<ProjectId>,
-    /// What is new in the inbox.
     inbox: usize,
     _subscriptions: [Subscription; 5],
-    /// Limits run out and reset with time, not only with new readings.
     _minute: time::Tick,
 }
 
@@ -86,7 +76,6 @@ impl TitleBarView {
                 fleet::on_change(news, cx, |this, _, cx| this.look_at_inbox(cx)),
                 cx.observe_global::<workspace::ReadThrough>(Self::look_at_inbox),
                 cx.observe(&nav::navigator(cx), |_, _, cx| cx.notify()),
-                // It has counted them already, and says so far more often.
                 cx.observe(&sidebar, |this, sidebar, cx| {
                     let sidebar = sidebar.read(cx);
                     let shown = (
@@ -107,7 +96,6 @@ impl TitleBarView {
         }
     }
 
-    /// Agents say something all the time, which seldom is news.
     fn look_at_inbox(&mut self, cx: &mut Context<Self>) {
         let inbox = workspace::inbox_count(cx);
         if self.inbox != inbox {
@@ -116,7 +104,6 @@ impl TitleBarView {
         }
     }
 
-    /// The two halves of the app.
     fn scopes(tiny: bool, cx: &App) -> impl IntoElement {
         let scope = nav::scope(cx);
         let face = Mascot::new(MascotKind::HermitCrab, Mood::Idle).size(px(24.));
@@ -149,7 +136,6 @@ impl TitleBarView {
             )
     }
 
-    /// The open project, and the way to every other one and its threads.
     fn path(&self, small: bool, cx: &App) -> Option<impl IntoElement + use<>> {
         if nav::scope(cx) != Scope::Projects {
             return None;
@@ -203,11 +189,9 @@ impl TitleBarView {
                     .menu_with_icon("New thread", IconName::Plus, Box::new(OpenNewThread))
                     .menu_with_icon("Add project", IconName::FolderPlus, Box::new(AddProject))
             });
-        // The menu's own box does not shrink.
         Some(div().min_w_0().overflow_hidden().child(path))
     }
 
-    /// Everything that is not about one project.
     fn links(&self, narrow: bool, tiny: bool, cx: &App) -> impl IntoElement {
         let here = nav::current(cx);
         let unread = self.inbox;
@@ -320,7 +304,6 @@ impl TitleBarView {
             })
     }
 
-    /// Leads to the next thread that waits. Not there while none does.
     fn needs_you(&self, cx: &App) -> Option<AnyElement> {
         let said = match self.waiting {
             0 => return None,
@@ -377,7 +360,6 @@ impl TitleBarView {
         Some(machines.into_any_element())
     }
 
-    /// The limit that runs out first. The tooltip has that of each provider.
     fn limits(&self, cx: &App) -> Option<AnyElement> {
         let limits = limits::glance(&cx.fleet(), time::now(cx));
         let first = limits.first()?;
@@ -401,7 +383,6 @@ impl TitleBarView {
             )
             .text_color(color)
             .child(Icon::new(IconName::Gauge).size(px(16.)))
-            // Only what will stop the user is worth a number.
             .when(first.runs_out.is_some(), |this| {
                 this.child(fmt::percent(first.left_percent))
             })
@@ -412,8 +393,6 @@ impl TitleBarView {
     }
 }
 
-/// The machines that are out of reach, in words, and how many there are in all. One that
-/// the app cannot reach is away even if another machine still can: the sidebar says so too.
 fn away(fleet: &Fleet, outline: &Outline) -> (Vec<String>, usize) {
     let machines = fleet.machines();
     let mut all = machines.len();
@@ -428,7 +407,6 @@ fn away(fleet: &Fleet, outline: &Outline) -> (Vec<String>, usize) {
         };
         let new = match fleet.machine_of(place.daemon) {
             Some(machine) => lost.insert(machine.id),
-            // This machine need not run hush.
             None if place.daemon == DaemonId::LOCAL => false,
             None => {
                 all += 1;
@@ -449,7 +427,6 @@ fn away(fleet: &Fleet, outline: &Outline) -> (Vec<String>, usize) {
     (away, all)
 }
 
-/// Something small at the right that says how things are, and leads there.
 fn glance(id: &'static str, label: impl Into<SharedString>, cx: &App) -> chrome::Control {
     let wash = cx.hush().wash;
     chrome::pressable(id, label, cx)
@@ -462,7 +439,6 @@ fn glance(id: &'static str, label: impl Into<SharedString>, cx: &App) -> chrome:
         .hover(move |this| this.bg(wash))
 }
 
-/// A tooltip of several lines, with the shortcut of what a click does.
 fn said(
     lines: Vec<String>,
     action: impl Action + Clone,
@@ -487,8 +463,6 @@ impl Render for TitleBarView {
         let width = window.viewport_size().width;
         let (narrow, small, tiny) = (width < NARROW, width < SMALL, width < TINY);
         let is_thread = matches!(nav::current(cx), Route::Thread(_));
-        // The kit's bar never gets narrower than its content, and what is positioned
-        // absolutely does not count as content, so a long name is cut off instead.
         let bar = div().relative().flex_1().h_full();
         let left = h_flex()
             .flex_1()
@@ -500,7 +474,6 @@ impl Render for TitleBarView {
             .flex_none()
             .gap(px(4.))
             .child(self.links(narrow, tiny, cx))
-            // The inbox counts them as well.
             .children((!tiny).then(|| self.needs_you(cx)).flatten())
             .children((!small).then(|| self.limits(cx)).flatten())
             .children(self.machines(small, cx))

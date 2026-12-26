@@ -15,9 +15,6 @@ use proptest::prelude::*;
 use std::time::Duration;
 use tempfile::TempDir;
 
-// ---- Fixtures
-
-/// Replay a recording from the client's side, answers included.
 fn replay(name: &str, root: &str) -> Vec<Event> {
     let mut decoder = Decoder::new(root.into(), "/Users/dev/project".into());
     let mut events = vec![Event::Ready {
@@ -29,7 +26,6 @@ fn replay(name: &str, root: &str) -> Vec<Event> {
         if line["dir"] == "out" {
             events.extend(decoder.decode(message));
         } else if let Some(key) = message["id"].as_str() {
-            // The recorded reply is what `answer` must produce.
             let result = &message["result"];
             let answer = match (&result["outcome"], &result["answers"]) {
                 (o, _) if o == "allowed-once" => Answer::Allow { always: false },
@@ -65,7 +61,6 @@ fn outcomes(events: &[Event]) -> Vec<TurnOutcome> {
     ended.collect()
 }
 
-/// Tool calls in their final state.
 fn finished(events: &[Event]) -> Vec<ToolCall> {
     let calls = events.iter().filter_map(|e| match e {
         Event::Item {
@@ -167,7 +162,6 @@ fn approvals_allowed_denied_and_dismissed() {
     assert_eq!(calls[0].exit_code, Some(1));
     assert!(!calls[0].output.contains("[exit code"));
     assert_eq!(outcomes(&events), vec![TurnOutcome::Completed; 3]);
-    // The mock repeats call ids in every turn, so keys must not depend on them alone.
     let keys: std::collections::HashSet<_> = events
         .iter()
         .filter_map(|e| match e {
@@ -255,7 +249,6 @@ fn background_subagent_and_the_turn_it_causes() {
         (calls[0].class, calls[0].title.as_str()),
         (ToolClass::Agent, "Child task")
     );
-    // Two steps, the child's one, and the turn it caused.
     assert_eq!(total(&events).output, 4 * 42);
     let from_child = |e: &&Event| matches!(e, Event::Usage { agent: Some(a), .. } if a == child);
     assert_eq!(events.iter().filter(from_child).count(), 1);
@@ -287,7 +280,6 @@ fn a_turn_without_an_end_is_interrupted() {
 
 #[test]
 fn unknown_frames_and_aborted_turns() {
-    // Recorded with a plugin hush does not ship: its frames must be skipped.
     let events = replay("plugin-stream-cancel", "plug-1");
     assert_eq!(
         outcomes(&events),
@@ -363,7 +355,6 @@ fn free_text_answers_go_in_their_own_field() {
     let (_, reply, _) = decoder
         .answer("req_1", &Answer::Answers { answers })
         .unwrap();
-    // dsh rejects a reply that leaves a question out.
     let expected = json!({"answers": [
         {"id": "a", "selected": ["Yes"], "custom": "but later"},
         {"id": "b", "selected": []}]});
@@ -414,8 +405,6 @@ fn base64_pads() {
     let encoded = [&b""[..], b"f", b"fo", b"foo", b"foob"].map(session::base64);
     assert_eq!(encoded, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
 }
-
-// ---- Command line and settings
 
 fn launch(dir: &TempDir, program: PathBuf) -> Launch {
     let (cwd, scratch) = (dir.path().join("repo"), dir.path().join("scratch"));
@@ -507,10 +496,6 @@ fn overlay_attaches_mcp_servers_and_is_private() {
     write_overlay(&launch).expect("resuming writes it again");
 }
 
-// ---- Sessions against a scripted dsh
-
-/// Answers the protocol like dsh and logs what it is sent. The prompt's first word
-/// picks the behaviour.
 const FAKE: &str = r#"#!/usr/bin/env python3
 import json, os, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
@@ -620,7 +605,6 @@ impl Fake {
         self.until(|e| matches!(e, Event::TurnEnded(_))).await
     }
 
-    /// Everything the fake was sent, by all its processes.
     fn log(&self) -> Vec<Value> {
         let text = std::fs::read_to_string(self.dir.path().join("log")).unwrap();
         text.lines()
@@ -633,7 +617,6 @@ impl Fake {
         log.map(|m| m["params"].clone()).collect()
     }
 
-    /// End the session, unless it ended itself, and check all of it.
     async fn finish(mut self) -> Vec<Event> {
         if !matches!(self.seen.last(), Some(Event::Closed { .. })) {
             self.send(Command::Close).await;
@@ -683,8 +666,6 @@ async fn an_interrupt_before_dsh_took_the_prompt_leaves_the_session_usable() {
     fake.finish().await;
 }
 
-/// dsh hears of a finished subagent in a turn of its own, and a prompt sent just then
-/// waits for the one after.
 #[tokio::test]
 async fn a_turn_about_a_subagent_does_not_end_the_prompts_turn() {
     let mut fake = Fake::open(|_| {}).await;
@@ -763,7 +744,6 @@ async fn resume_and_plan_mode() {
     let queries = fake.sent("session/query");
     assert_eq!(queries.len(), 1);
     assert_eq!(queries[0]["contentBlocks"][0]["text"], "/plan");
-    // The stored conversation has the instructions already.
     assert_eq!(
         fake.sent("session/prompt")[0]["contentBlocks"][0]["text"],
         "one"
@@ -945,12 +925,6 @@ async fn probe_reports_a_missing_program() {
     assert_eq!((status.path, status.auth), (None, AuthState::Unknown));
     assert!(status.problem.is_some());
 }
-
-// ---- Live
-//
-// `HUSH_TEST_DSH` names a program to use instead of the installed dsh, for example a
-// wrapper that points it at a mock model server. The `MOCK:` words tell such a server
-// what to reply; a real model ignores them.
 
 async fn live(edit: impl FnOnce(&mut Launch)) -> Fake {
     let dir = tempfile::tempdir().unwrap();
@@ -1164,7 +1138,6 @@ async fn live_plan_mode_and_image() {
     live.finish().await;
 }
 
-/// The approval of a tool call that waits for one.
 fn approval_of(tool: &str, arguments: Value) -> RequestBody {
     let mut decoder = Decoder::new("s".into(), "/repo".into());
     decoder.read = Some(only_a_txt);

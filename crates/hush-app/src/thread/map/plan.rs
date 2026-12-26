@@ -1,27 +1,18 @@
-//! Where everything on the map stands. Only numbers, in pixels of the usual text size.
-
 use hush_core::ids::MachineId;
 
-/// A card is always this tall, so that a new line of activity moves nothing.
 pub const CARD: f32 = 146.;
 pub const YOU: (f32, f32) = (96., 78.);
-/// The narrowest and the widest card.
 const WIDTH: (f32, f32) = (188., 268.);
-/// Below this, a list with lines beside it is easier to read.
 const NARROW: f32 = 560.;
-/// Between cards one below the other, and between columns.
 const GAP: (f32, f32) = (16., 42.);
 const FIRST: f32 = YOU.0 + 32.;
-/// Around the cards of a zone, and above them for its name.
 const INSET: f32 = 14.;
 const CAPTION: f32 = 42.;
-/// Room for the animal on the edge of a zone.
 const ANIMAL: f32 = 28.;
 const INDENT: f32 = 26.;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
-    /// Who handed it the work. Always earlier in the list; `None` is the user.
     pub parent: Option<usize>,
     pub machine: MachineId,
 }
@@ -49,17 +40,13 @@ impl Rect {
 #[derive(Debug, Default)]
 pub struct Plan {
     pub you: Rect,
-    /// One for each node.
     pub cards: Vec<Rect>,
-    /// What runs on one machine for the agents of the first column.
     pub zones: Vec<(MachineId, Rect)>,
     pub width: f32,
     pub height: f32,
-    /// One below the other.
     pub list: bool,
 }
 
-/// `nodes` as a tree from left to right, each followed by what is below it.
 pub fn plan(nodes: &[Node], width: f32) -> Plan {
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     let mut depths: Vec<usize> = Vec::with_capacity(nodes.len());
@@ -127,7 +114,6 @@ struct Tree<'a> {
     children: Vec<Vec<usize>>,
     depths: Vec<usize>,
     card: f32,
-    /// Where the next card can stand.
     y: f32,
     cards: Vec<Rect>,
     zones: Vec<(MachineId, Rect)>,
@@ -198,7 +184,6 @@ fn list(depths: &[usize], width: f32) -> Plan {
     };
     let mut y = you.bottom() + GAP.0;
     let cards = depths.iter().map(|depth| {
-        // Deeper than three is rare, and words need the room.
         let x = INDENT * (depth.min(&3) + 1) as f32;
         let card = Rect {
             x,
@@ -225,7 +210,6 @@ mod tests {
     use proptest::{collection::vec, prelude::*};
     use uuid::Uuid;
 
-    /// Any family, in the order the map lists it: each agent before those it started.
     fn nodes() -> impl Strategy<Value = Vec<Node>> {
         vec((any::<prop::sample::Index>(), 0u128..3, 0u8..6), 0..40).prop_map(|parts| {
             let mut nodes: Vec<Node> = Vec::new();

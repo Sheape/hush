@@ -1,5 +1,3 @@
-//! Files of a machine behind ssh, by way of `sh` scripts.
-
 use super::{Content, Item, KEEP, Node, QUICK, Want, Write, WriteError, servers_only};
 use crate::tree::{Entry, Tree};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -126,7 +124,6 @@ pub async fn write(host: &Host, w: &Write<'_>) -> Result<(), WriteError> {
     let failed = |e: &str| WriteError::Failed(e.into());
     let quoted = |text: &str| quote(text).ok_or_else(|| failed("a path holds a NUL"));
     if let Item::Tree(tree) = w.old {
-        // A folder is too much to compare in the script. The old one is kept as a backup.
         let now = read(host, &[(w.path.into(), Want::Tree)]).await;
         let now = now.map_err(WriteError::Failed)?.remove(0);
         if now.link.is_some() || now.content != Content::Tree(tree.clone()) {
@@ -145,7 +142,6 @@ pub async fn write(host: &Host, w: &Write<'_>) -> Result<(), WriteError> {
         let bytes = BASE64_STANDARD.encode(bytes);
         let variable = function.to_uppercase();
         script += &format!("{variable}={kind}\n{function}() {{ base64 -d <<'END'\n");
-        // Some `base64` refuse very long lines.
         for line in bytes.as_bytes().chunks(76) {
             script += std::str::from_utf8(line).expect("base64 is ASCII");
             script.push('\n');

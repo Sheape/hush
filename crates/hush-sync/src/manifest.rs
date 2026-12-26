@@ -1,5 +1,3 @@
-//! `fleet.toml`: what every machine should have.
-
 use crate::secret;
 use hush_core::{fleet::Os, harness::HarnessKind};
 use serde::{Deserialize, Deserializer, de};
@@ -53,7 +51,6 @@ impl TryFrom<i64> for Format {
     }
 }
 
-/// Facts about a machine that only the user knows.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Machine {
@@ -61,7 +58,6 @@ pub struct Machine {
     pub tags: Vec<String>,
 }
 
-/// A server, skill or tool name. It ends up in file names, config keys and argv.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Name(String);
@@ -132,10 +128,8 @@ fn by_harness<'de, D: Deserializer<'de>>(
     from.deserialize_map(Visitor)
 }
 
-/// One machine, a group of them, or all.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(try_from = "String")]
-// Ordered from general to specific, so that overrides apply in that order.
 pub enum Selector {
     Any,
     Os(String),
@@ -166,8 +160,6 @@ impl TryFrom<String> for Selector {
     }
 }
 
-/// `["tag:dev", "!nuc"]`: matched by any plain entry and by no `!` entry. With only
-/// `!` entries, every other machine matches.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(try_from = "Vec<String>")]
 pub struct Targets {
@@ -201,7 +193,6 @@ impl TryFrom<Vec<String>> for Targets {
     }
 }
 
-/// How the manifest sees one machine.
 pub struct Subject<'a> {
     pub name: &'a str,
     pub os: Os,
@@ -248,7 +239,6 @@ impl Harnesses {
         self.0.as_ref().is_none_or(|only| only.contains(&kind))
     }
 
-    /// Those the manifest asks for by name.
     pub fn named(&self) -> &[HarnessKind] {
         self.0.as_deref().unwrap_or_default()
     }
@@ -257,10 +247,7 @@ impl Harnesses {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Harness {
-    /// Unset only reports what is there.
     pub version: Option<Version>,
-    /// Used when the harness is missing. An installed one is always updated with the
-    /// tool that installed it.
     pub installer: Option<Installer>,
     #[serde(default)]
     pub targets: Targets,
@@ -296,7 +283,6 @@ pub enum Version {
 impl TryFrom<String> for Version {
     type Error = String;
     fn try_from(v: String) -> Result<Self, String> {
-        // It becomes part of a command line.
         let ok = |b: u8| b.is_ascii_alphanumeric() || b".+-".contains(&b);
         match v.as_str() {
             "latest" => Ok(Self::Latest),
@@ -323,7 +309,6 @@ pub enum Installer {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Instructions {
-    /// Relative to the manifest.
     pub file: String,
     #[serde(default)]
     pub harnesses: Harnesses,
@@ -334,7 +319,6 @@ pub struct Instructions {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Skills {
-    /// Names of folders in `skills/` beside the manifest, or `*`.
     #[serde(default)]
     include: Vec<String>,
     #[serde(default, rename = "override")]
@@ -351,7 +335,6 @@ impl Skills {
     pub fn any(&self) -> bool {
         !self.include.is_empty()
     }
-    /// Named skills must exist; `*` takes whatever is there.
     pub fn named(&self) -> impl Iterator<Item = &str> {
         let include = self.include.iter().map(String::as_str);
         include
@@ -380,7 +363,6 @@ pub struct Server {
 }
 
 impl Server {
-    /// On any machine.
     pub fn secrets(&self) -> impl Iterator<Item = &str> {
         let all = self.on.iter().map(|(_, t)| t).chain([&self.base]);
         all.flat_map(Transport::secrets)
@@ -391,7 +373,6 @@ impl Server {
     }
 }
 
-/// How to reach an MCP server, before any harness's spelling of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Transport {
     Stdio {
@@ -405,14 +386,11 @@ pub enum Transport {
     },
 }
 
-/// An environment variable's or header's value.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "RawValue")]
 pub enum Value {
     Plain(String),
-    /// The name of a variable each machine sets for itself.
     Secret(String),
-    /// The same, after the word `Bearer`.
     Bearer(String),
 }
 
@@ -457,7 +435,6 @@ impl TryFrom<RawValue> for Value {
     fn try_from(raw: RawValue) -> Result<Self, String> {
         let name = |n: String| match secret::is_variable(&n) {
             true => Ok(n),
-            // Not repeated: it may well be the secret itself.
             false => Err("a secret is given by the name of a variable, like TRACKER_TOKEN"),
         };
         Ok(match raw {
@@ -468,10 +445,8 @@ impl TryFrom<RawValue> for Value {
     }
 }
 
-/// Text copied into config files as it stands.
 fn literal(text: String) -> Result<String, String> {
     if secret::looks_like_key(&text) {
-        // The value is not repeated: errors end up in logs.
         return Err(
             "this looks like a key; write { secret = \"NAME\" } in `env` or `headers` \
              and set NAME on each machine"
@@ -524,7 +499,6 @@ struct RawOverride {
 }
 
 impl RawOverride {
-    /// Fields replace whole. Naming the other kind of transport drops the first one.
     fn over(self, base: &Self) -> Self {
         let base = base.clone();
         let (stdio, http) = (self.url.is_none(), self.command.is_none());
@@ -573,7 +547,6 @@ impl TryFrom<RawServer> for Server {
             url: raw.url,
             headers: raw.headers,
         };
-        // The selectors come general first. Each one starts from the plain server.
         let on = raw.on.into_iter();
         Ok(Self {
             on: on
@@ -586,16 +559,12 @@ impl TryFrom<RawServer> for Server {
     }
 }
 
-/// Any other command line tool.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tool {
-    /// Prints the version. Failure means the tool is missing.
     pub check: String,
-    /// Any version will do when unset. `14.1` accepts 14.1.1.
     pub version: Option<String>,
     pub install: Commands,
-    /// Defaults to `install`.
     pub update: Option<Commands>,
     #[serde(default)]
     pub targets: Targets,

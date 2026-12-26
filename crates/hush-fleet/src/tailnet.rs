@@ -1,6 +1,3 @@
-//! Finding machines to add, and naming who connects, by asking the Tailscale CLI.
-//! It is the one interface that is the same on Linux and on both kinds of Mac install.
-
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -23,29 +20,20 @@ pub struct Tailscale {
     cli: PathBuf,
 }
 
-/// Another machine of the tailnet, or one shared into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peer {
-    /// Tailscale's stable id. The only thing here that names a machine for good.
     pub id: String,
     pub name: String,
     pub address: IpAddr,
-    /// Full name to connect to. `None` when the tailnet has no MagicDNS.
     pub dns_name: Option<String>,
-    /// As Tailscale spells it: `linux`, `macOS`, `windows`.
     pub os: String,
     pub online: bool,
-    /// Its tags, or the login of its user.
     pub owner: Option<String>,
 }
 
-/// The machine behind an address. Not which user or program there: anyone on it can
-/// connect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
-    /// Allow and refuse by this.
     pub id: String,
-    /// For display only. All tagged machines have the same.
     pub login: String,
     pub tags: Vec<String>,
 }
@@ -65,7 +53,6 @@ pub enum TailnetError {
 }
 
 impl Tailscale {
-    /// `None` when it is not installed.
     pub fn find() -> Option<Self> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         std::env::split_paths(&path)
@@ -79,8 +66,6 @@ impl Tailscale {
         Self { cli: cli.into() }
     }
 
-    /// Machines that could be added, the reachable ones first. Leaves out phones,
-    /// machines whose key expired, and those of people this one is shared with.
     pub async fn peers(&self) -> Result<Vec<Peer>, TailnetError> {
         let output = self.run(&["status", "--json"]).await?;
         if !output.status.success() {
@@ -104,9 +89,7 @@ impl Tailscale {
         Ok(peers)
     }
 
-    /// `None` when the address is not from the tailnet.
     pub async fn whois(&self, address: SocketAddr) -> Result<Option<Identity>, TailnetError> {
-        // A socket that takes both kinds shows IPv4 peers as ::ffff:100.64.0.1.
         let address = SocketAddr::new(address.ip().to_canonical(), address.port());
         let output = self.run(&["whois", "--json", &address.to_string()]).await?;
         if output.status.success() {
@@ -126,7 +109,6 @@ impl Tailscale {
     async fn run(&self, args: &[&str]) -> Result<Output, TailnetError> {
         let output = Command::new(&self.cli)
             .args(args)
-            // The Mac app and its CLI are one program: never open the app.
             .env("TAILSCALE_BE_CLI", "1")
             .stdin(Stdio::null())
             .kill_on_drop(true)
@@ -145,8 +127,6 @@ fn failed(output: &Output) -> TailnetError {
         said => said.into(),
     })
 }
-
-// Tailscale leaves most fields out, or null, when there is nothing to say.
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -206,12 +186,10 @@ struct WhoisNode {
 }
 
 impl Node {
-    /// `None` without an address, as there is nothing to connect to.
     fn into_peer(self, magic_dns: bool, users: &BTreeMap<String, User>) -> Option<Peer> {
         let ips = self.ips.unwrap_or_default();
         let address = *ips.iter().find(|ip| ip.is_ipv4()).or(ips.first())?;
         let dns_name = self.dns_name.trim_end_matches('.');
-        // The host name is free text and may repeat. The DNS label is unique.
         let label = dns_name.split('.').next().filter(|label| !label.is_empty());
         let user = users.get(&self.user_id.to_string());
         Some(Peer {

@@ -1,6 +1,3 @@
-//! Writing to agents, answering them and starting threads, on made-up daemons and
-//! without a window on screen.
-
 use futures_util::FutureExt as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Image, ImageFormat,
@@ -36,7 +33,6 @@ use hush_protocol::{Request as Ask, Setting, harness_install_hint};
 use proptest::prelude::*;
 use std::{collections::BTreeMap, time::Duration};
 
-/// The app on a tall window, so that nothing has to be scrolled to.
 struct Desk {
     cx: TestAppContext,
     window: AnyWindowHandle,
@@ -89,7 +85,6 @@ impl Desk {
         done.expect("the window is open")
     }
 
-    /// Twice, because focus moves after a page is shown.
     fn draw(&mut self) {
         for _ in 0..2 {
             self.cx.run_until_parked();
@@ -159,7 +154,6 @@ impl Desk {
         self.read(|cx| drafts::get(&key.to_string(), cx).text)
     }
 
-    /// The lead of `thread` waits for an answer.
     fn ask(&mut self, thread: ThreadId, body: RequestBody) -> RequestId {
         let request = Request {
             id: RequestId::new(),
@@ -179,7 +173,6 @@ impl Desk {
         self.wait(Duration::from_millis(600));
     }
 
-    /// The daemon says something new, and nothing is drawn yet.
     fn happen(&mut self, event: Event) {
         self.read(|cx| demo::happen(DaemonId::LOCAL, event, cx));
     }
@@ -188,7 +181,6 @@ impl Desk {
         self.read(|cx| cx.fleet().agent(id).unwrap().it.clone())
     }
 
-    /// These wait for the lead of `thread` to have time.
     fn queue(&mut self, thread: ThreadId, queued: Vec<Message>) {
         let lead = self.lead(thread);
         let agent = Agent {
@@ -199,7 +191,6 @@ impl Desk {
         self.draw();
     }
 
-    /// Whether the folder of the page for a new thread is a git repository.
     fn repository(&mut self, is_git: bool) {
         let projects: Vec<Project> = self.read(|cx| {
             let fleet = cx.fleet();
@@ -212,7 +203,6 @@ impl Desk {
         self.draw();
     }
 
-    /// No machine of the local daemon has these harnesses.
     fn without(&mut self, missing: &[HarnessKind]) {
         let machines: Vec<Machine> = self.read(|cx| {
             let fleet = cx.fleet();
@@ -242,7 +232,6 @@ fn run(command: &str, always: bool) -> RequestBody {
     }
 }
 
-/// The answers among what the daemons were asked.
 fn answers() -> Vec<(RequestId, Answer)> {
     let heard = demo::heard().into_iter();
     heard
@@ -271,7 +260,7 @@ fn sent() -> Vec<(AgentId, String, usize)> {
 fn enter_sends_and_shift_enter_breaks_the_line() {
     let mut desk = Desk::new();
     let thread = desk.thread("solo");
-    desk.write("first"); // the field has the focus already
+    desk.write("first");
     desk.press("shift-enter");
     desk.write("second");
     assert!(sent().is_empty());
@@ -317,7 +306,6 @@ fn a_card_shows_its_letters_only_while_they_answer() {
 
     desk.press("secondary-j");
     assert!(!desk.shows("way-here") && letters.iter().all(|key| desk.shows(*key)));
-    // A click brings the focus too, and must still hit what it was aimed at.
     assert_eq!(buttons(&mut desk), before);
     desk.press("secondary-l");
     assert!(desk.shows("way-here") && !letters.iter().any(|key| desk.shows(*key)));
@@ -331,7 +319,7 @@ fn a_card_shows_its_letters_only_while_they_answer() {
 fn a_small_window_shows_the_buttons_of_the_open_card() {
     let mut desk = Desk::sized([820., 520.], Prefs::default(), demo::install);
     let thread = desk.thread("solo");
-    let command = ["make"; 6].join("\n"); // as tall as the dock, with nothing above it
+    let command = ["make"; 6].join("\n");
     for at in 0..5 {
         desk.ask(thread, run(&command, true));
         let cut = desk.act(|window, _| {
@@ -385,7 +373,7 @@ fn a_side_talk_has_room_for_the_model() {
     for wide in [820., 1000., 1440.] {
         let mut desk = Desk::sized([wide, 700.], Prefs::default(), |cx| {
             demo::install(cx);
-            demo::showcase(cx); // nobody waits for an answer over the words
+            demo::showcase(cx);
         });
         let thread = desk.thread("thread");
         let head = desk.read(|cx| {
@@ -429,7 +417,7 @@ fn a_focused_card_takes_one_key() {
         desk.press(key);
         assert_eq!(answers(), [(id, answer)]);
         assert!(!desk.shows("request"));
-        desk.write("on we go"); // the keyboard went back to the message
+        desk.write("on we go");
         assert_eq!(desk.draft(thread), "on we go");
     }
 }
@@ -497,7 +485,7 @@ fn a_denial_can_say_why() {
     desk.settle();
     desk.press("secondary-j");
     desk.press("r");
-    desk.write("any package but yarn"); // y, a, n and r are only letters here
+    desk.write("any package but yarn");
     desk.press("enter");
     let reason = Some("any package but yarn".into());
     assert_eq!(answers(), [(id, Answer::Deny { reason })]);
@@ -532,7 +520,6 @@ fn a_new_card_moves_no_button_and_a_changed_one_waits() {
     let second = desk.ask(thread, run("second", true));
     assert_eq!(place(&mut desk), before);
 
-    // The second click of a double click hits the card that took its place.
     desk.click("allow");
     desk.click("allow");
     assert_eq!(answers(), [(first, Answer::Allow { always: false })]);
@@ -541,7 +528,6 @@ fn a_new_card_moves_no_button_and_a_changed_one_waits() {
     assert_eq!(answers(), [(second, Answer::Allow { always: false })]);
 }
 
-/// A diff of one file: for each hunk whether its lines stay, go or are new.
 fn a_diff() -> impl Strategy<Value = Vec<String>> {
     let line = (prop::sample::select(vec![' ', '-', '+']), "[-+@ a-z]{0,8}");
     let hunk = prop::collection::vec(line, 1..6);
@@ -557,7 +543,6 @@ fn a_diff() -> impl Strategy<Value = Vec<String>> {
 }
 
 proptest! {
-    /// What draws a diff skips the rest of the text, so nothing else may pass for one.
     #[test]
     fn nothing_can_hide_beside_a_diff(
         diff in a_diff(),
@@ -691,12 +676,12 @@ fn a_waiting_message_goes_back_to_the_field_from_the_keyboard() {
         !desk.shows(("take-back", 1_usize)),
         "only what the user wrote"
     );
-    desk.press("shift-tab"); // up from the field
+    desk.press("shift-tab");
     desk.press("enter");
     assert_eq!(taken_back(), [(lead, id)]);
     assert_eq!(desk.agent(lead).queued.len(), 1);
     assert!(!desk.shows("queued") && !desk.shows("prompt-problem"));
-    desk.write(", third"); // the keyboard is in the field again
+    desk.write(", third");
     assert_eq!(desk.draft(thread), "first\nsecond, third");
 }
 
@@ -725,7 +710,6 @@ fn a_message_that_was_delivered_meanwhile_cannot_be_taken_back() {
     let at = desk.act(|window, _| window.find(("take-back", 0_usize)).bounds().center());
     desk.act(|window, cx| {
         demo::happen(DaemonId::LOCAL, Event::Agent { agent }, cx);
-        // Not `Window::click`, which draws first: the button is still on screen.
         let (position, button) = (at, MouseButton::Left);
         for event in [
             PlatformInput::MouseDown(MouseDownEvent {
@@ -781,7 +765,7 @@ fn a_message_that_cannot_be_sent_comes_back() {
     let thread = desk.thread("solo");
     let lead = desk.lead(thread);
     let mut agent = desk.read(|cx| cx.fleet().agent(lead).unwrap().it.clone());
-    agent.spec.harness = HarnessKind::Pi; // signed out in the demo
+    agent.spec.harness = HarnessKind::Pi;
     desk.read(|cx| demo::happen(DaemonId::LOCAL, Event::Agent { agent }, cx));
     desk.draw();
     desk.write("Do not lose this");
@@ -895,7 +879,6 @@ fn a_model_and_effort_go_back_to_the_default() {
             _ => None,
         })
     };
-    // The default comes first, and nothing else changes with it.
     let model = choose(("model", 0));
     assert_eq!(model, Some((Setting::Default, Setting::Keep)));
     let effort = choose(("effort", 0));
@@ -923,7 +906,6 @@ fn a_missing_harness_says_how_to_install_it() {
     let hint = Some(harness_install_hint(codex).to_string());
     desk.without(&[codex]);
     desk.page("new-thread");
-    // Slots get new ids when the suggestion changes with what is installed.
     let slot = |at: usize| (ElementId::from(("slot-spec", at)), "button");
     let first = (0..9).find(|at| desk.shows(slot(*at)));
     desk.click(slot(first.expect("one agent")));
@@ -940,7 +922,6 @@ fn a_missing_harness_says_how_to_install_it() {
         hint
     );
 
-    // Nothing at all to work with.
     let mut desk = Desk::with(Prefs::default(), |cx| {
         let mut views = demo::views();
         views.truncate(1);
@@ -971,7 +952,6 @@ fn a_signed_out_harness_says_so_and_cannot_be_chosen() {
     assert_eq!(agent.harness, HarnessKind::Codex);
 }
 
-/// A one-pixel PNG.
 const PIXEL: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0xd, 0xa, 0x1a, 0xa, 0, 0, 0, 0xd, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
     0, 0, 0, 1, 8, 0, 0, 0, 0, 0x3a, 0x7e, 0x9b, 0x55, 0, 0, 0, 0xa, 0x49, 0x44, 0x41, 0x54, 0x78,
@@ -999,7 +979,7 @@ fn pictures_are_pasted_removed_and_sent() {
 #[test]
 fn a_blinking_caret_and_other_threads_repaint_nothing_else() {
     let mut desk = Desk::new();
-    desk.thread("solo"); // nobody works there
+    desk.thread("solo");
     let seconds = |desk: &mut Desk, seconds| {
         for _ in 0..seconds * 20 {
             desk.cx.executor().advance_clock(Duration::from_millis(50));
@@ -1020,7 +1000,6 @@ fn a_blinking_caret_and_other_threads_repaint_nothing_else() {
     );
     assert_eq!(after[1], before[1]);
 
-    // Ten agents write, but not here.
     desk.page("fleet");
     desk.read(demo::play);
     seconds(&mut desk, 2);
@@ -1118,7 +1097,7 @@ fn a_folder_without_git_gets_no_worktree() {
     assert!(!desk.shows("no-git"));
     desk.repository(false);
     assert!(desk.shows("no-git") && desk.shows("ready"));
-    desk.click("worktree"); // off, and stays off
+    desk.click("worktree");
     desk.click(("mode", Mode::Lanes as usize));
     assert!(desk.shows("missing"));
     desk.click("start");
@@ -1129,7 +1108,6 @@ fn a_folder_without_git_gets_no_worktree() {
     desk.click("start");
     assert!(!created().expect("a thread").3);
 
-    // What was chosen before still holds once the folder is a repository.
     desk.page("new-thread");
     desk.write("Work");
     desk.click("look-again");
@@ -1190,7 +1168,7 @@ fn a_project_is_found_added_and_trusted_first() {
     desk.act(new_thread::add_project);
     desk.wait(Duration::from_secs(1));
     desk.write("code");
-    desk.press("enter"); // the only match, and not a repository: look inside
+    desk.press("enter");
     desk.write("lantern");
     desk.press("enter");
     desk.wait(Duration::from_secs(1));
@@ -1223,7 +1201,7 @@ fn terms_are_shown_once_per_harness() {
     assert!(!desk.shows(claude));
     desk.click(("mode", Mode::Lanes as usize));
     assert!(!desk.shows(claude) && desk.shows(codex));
-    desk.write("Go"); // the note blocks nothing
+    desk.write("Go");
     desk.click("new-prompt");
     desk.write("Go");
     desk.press("enter");
@@ -1232,9 +1210,6 @@ fn terms_are_shown_once_per_harness() {
     assert!(!desk.shows(claude) && !desk.shows(codex));
 }
 
-// Properties
-
-/// What a user can do in the mode editor.
 #[derive(Debug, Clone)]
 enum Edit {
     Mode(Mode),
@@ -1288,7 +1263,6 @@ fn edit() -> impl Strategy<Value = Edit> {
     ]
 }
 
-/// What a machine may know: nothing yet, or each harness signed in, out or missing.
 fn known() -> impl Strategy<Value = Vec<HarnessStatus>> {
     let demo = || {
         let state = &demo::views()[0].state;
@@ -1356,7 +1330,6 @@ proptest! {
                     prop_assert!(why.len() > 5 && why.ends_with('.'), "{why}");
                 }
             }
-            // Remembering it changes nothing.
             let saved = serde_json::to_string(&setup).unwrap();
             let loaded: Setup = serde_json::from_str(&saved).unwrap();
             prop_assert_eq!(&loaded.repaired(&known), &setup);
@@ -1387,19 +1360,13 @@ fn click() -> impl Strategy<Value = Click> {
 
 #[derive(Debug, Clone)]
 enum Step {
-    /// Look at one of the threads.
     Go(usize),
     Write(String),
     Send,
-    /// An agent of any thread asks.
     Ask(usize),
-    /// Another client answers the open request of a thread.
     Gone(usize),
-    /// Press y or n on the open card, at once or after a look at it.
     Answer(bool, bool),
-    /// Something the user said to the lead of a thread waits.
     Queue(usize, String),
-    /// Take back the first or last of what waits in the thread on screen.
     TakeBack(bool),
 }
 
@@ -1423,8 +1390,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// The same through the page: whatever is clicked, Start either starts something
-    /// valid or the page says what is missing.
     #[test]
     fn the_page_starts_only_what_is_valid(
         clicks in proptest::collection::vec(click(), 0..10),
@@ -1540,7 +1505,6 @@ proptest! {
                     if looked {
                         desk.settle();
                     }
-                    // Questions have fields of their own; only approvals take keys.
                     let approval = |desk: &mut Desk, id| desk.read(|cx| {
                         let fleet = cx.fleet();
                         let request = fleet.requests().find(|r| r.id == id).unwrap();
@@ -1564,7 +1528,6 @@ proptest! {
                 }
             }
             for (at, thread) in threads.into_iter().enumerate() {
-                // Spaces alone are no draft.
                 let kept = if drafts[at].trim().is_empty() { "" } else { &drafts[at] };
                 prop_assert_eq!(&desk.draft(thread), kept);
                 prop_assert_eq!(&desk.waiting(thread), &waiting[&at]);

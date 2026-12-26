@@ -1,5 +1,3 @@
-//! An AppKit overlay on top of the GPUI Metal view. GPUI NativeView would
-//! put the material behind the transcript, where it cannot sample the text.
 use gpui_kit::Window;
 use objc2::{
     DefinedClass, MainThreadOnly, define_class, msg_send,
@@ -121,7 +119,6 @@ impl Composer {
         hint.setFont(Some(&font));
         content.addSubview(&hint);
 
-        // Keep whole lines visible when the insertion point scrolls into view.
         let lines = 3. * NSLayoutManager::new().defaultLineHeightForFont(&font);
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(mtm),
@@ -244,8 +241,6 @@ impl Drop for Composer {
     }
 }
 
-// Native NSTextView editing commands go through the responder chain even
-// though the rest of the example is painted by GPUI.
 fn install_edit_menu(mtm: MainThreadMarker) {
     let app = NSApplication::sharedApplication(mtm);
     let Some(bar) = app.mainMenu() else { return };

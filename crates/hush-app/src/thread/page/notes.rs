@@ -1,5 +1,3 @@
-//! What agents were asked about the page, beside the passages it is about.
-
 use super::{
     Held, ThreadPage,
     passage::{self, Answer, Question},
@@ -26,7 +24,6 @@ use std::{ops::Range, rc::Rc};
 
 pub(super) type Id = (ItemId, usize);
 
-/// Longer ones scroll in their card.
 const TALLEST: Pixels = px(220.);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,9 +31,7 @@ pub(super) struct Note {
     question: Question,
     name: SharedString,
     seed: u64,
-    /// Where the passage is now, if it still is there.
     pub range: Option<Range<usize>>,
-    /// What the suggestion changes.
     change: Option<Rc<Words>>,
 }
 
@@ -52,7 +47,6 @@ impl Note {
 }
 
 impl ThreadPage {
-    /// Bring the notes in line with the messages and the text.
     pub(super) fn take_notes(&mut self, cx: &mut Context<Self>) {
         if self.refresh_notes(cx) {
             self.mark(cx);
@@ -93,7 +87,6 @@ impl ThreadPage {
                         Rc::new(word_diff::compare(&question.passage.text, new))
                     }))
                 }
-                // Nothing came of it, and the passage moved on.
                 Answer::Said(_) | Answer::None if range.is_none() => continue,
                 _ => None,
             };
@@ -126,7 +119,6 @@ impl ThreadPage {
         }
     }
 
-    /// Put the agent's words in, unless the passage is no longer the one it read.
     fn accept(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         self.take_notes(cx);
         if self.theirs.is_some() {

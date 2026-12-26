@@ -1,5 +1,3 @@
-//! The places on a machine that each hold one managed thing, and reading them.
-
 use crate::{
     edit::{Entry, MARKDOWN},
     manifest::Name,
@@ -17,12 +15,9 @@ use std::{collections::BTreeMap, fmt};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Slot {
-    /// A folder in `~/.agents/skills`.
     Skill(Name),
-    /// The way to it for a harness that looks elsewhere.
     Link(HarnessKind, Name),
     Server(HarnessKind, Name),
-    /// The marked lines in an instructions file. The path has no links in it.
     Block(String),
 }
 
@@ -38,7 +33,6 @@ impl fmt::Display for Slot {
 }
 
 impl Slot {
-    /// As the manifest calls it.
     pub fn name(&self) -> &str {
         match self {
             Self::Skill(name) | Self::Link(_, name) | Self::Server(_, name) => name.as_str(),
@@ -63,16 +57,12 @@ impl Slot {
     }
 }
 
-/// What a slot holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Held {
-    /// Only the keys hush manages, in the harness's spelling.
     Server(Entry),
     Text(String),
     Tree(Tree),
-    /// A link to the skill of the same name in `~/.agents/skills`.
     Link,
-    /// Something else where the link should be: a link to elsewhere, or a file or folder.
     Other(String),
 }
 
@@ -88,7 +78,6 @@ impl Held {
         hex(&Sha256::digest(text))
     }
 
-    /// Lines for a person, without secrets. What the manifest says too may be shown.
     pub fn show(&self, kind: Option<HarnessKind>, manifest: Option<&Held>) -> Vec<String> {
         match self {
             Self::Text(text) => text.lines().map(secret::mask).collect(),
@@ -98,7 +87,6 @@ impl Held {
                 .iter()
                 .map(|(path, entry)| match entry {
                     tree::Entry::File { bytes, .. } => {
-                        // Enough to tell two versions of a file apart.
                         let hash = hex(&Sha256::digest(bytes)[..4]);
                         format!("{path}  {} bytes, {hash}", bytes.len())
                     }
@@ -116,7 +104,6 @@ impl Held {
     }
 }
 
-/// JSON with sorted keys, whatever features serde_json was built with.
 fn sorted(value: &Json) -> String {
     match value {
         Json::Object(map) => {
@@ -139,7 +126,6 @@ fn show_server(kind: Option<HarnessKind>, entry: &Entry, known: Option<&Entry>) 
                 for (name, value) in values {
                     let text = value.as_str().unwrap_or_default();
                     let known = known.and_then(|k| k.get(name)?.as_str());
-                    // Codex has names of variables here, not values.
                     let shown = match (kind, key.as_str()) {
                         (Some(HarnessKind::Codex), "env_http_headers") => secret::mask(text),
                         _ => secret::mask_value(text, known),
@@ -165,20 +151,16 @@ fn show_server(kind: Option<HarnessKind>, entry: &Entry, known: Option<&Entry>) 
     lines
 }
 
-/// One machine as seen at one moment.
 pub struct Machine {
     pub probe: Probe,
     pub places: Places,
     nodes: BTreeMap<String, Node>,
 }
 
-/// A slot's content, and what is needed to replace it.
 pub struct Look {
     pub held: Option<Held>,
-    /// The file or folder itself.
     pub path: String,
     pub node: Node,
-    /// The server's entry with the user's own keys.
     pub whole: Option<Entry>,
 }
 
@@ -197,7 +179,6 @@ impl Machine {
         target: &Target,
         paths: impl IntoIterator<Item = (String, Want)>,
     ) -> Result<(), String> {
-        // One path may be needed by many slots.
         let paths: BTreeMap<_, _> = paths.into_iter().collect();
         let paths: Vec<_> = paths.into_iter().collect();
         let nodes = target.read(&paths).await?;
@@ -210,7 +191,6 @@ impl Machine {
         &self.nodes[path]
     }
 
-    /// The text of a file. `None` if there is no file.
     pub fn text(&self, path: &str) -> Result<Option<&str>, String> {
         match &self.node(path).content {
             Content::Missing => Ok(None),
@@ -223,7 +203,6 @@ impl Machine {
         }
     }
 
-    /// What has to be read before [`Self::look`].
     pub fn needs(&self, slot: &Slot) -> Vec<(String, Want)> {
         let skill = |name: &Name| format!("{}/{}", self.places.skills(), name.as_str());
         match slot {
@@ -310,8 +289,6 @@ impl Machine {
         })
     }
 
-    /// The file's old text and what it becomes with `want` in the slot. `None` for slots
-    /// that are not a part of a file hush edits.
     pub fn try_edit(
         &self,
         slot: &Slot,
@@ -323,7 +300,6 @@ impl Machine {
             _ => String::new(),
         };
         let new = match (slot, want) {
-            // It has to do that itself.
             (Slot::Server(HarnessKind::ClaudeCode, _), _) => return Ok(None),
             (Slot::Server(kind, name), Some(Held::Server(entry))) => {
                 self.table(*kind, &old)
@@ -344,7 +320,6 @@ impl Machine {
         Table::new(kind, text, binary.and_then(|b| version_in(&b.version)))
     }
 
-    /// The file that has the server, else one that has any, else one that exists.
     fn server_file(&self, kind: HarnessKind, name: &Name) -> Result<String, (String, String)> {
         let files = self.places.servers(kind);
         let mut best = (0, files.last().cloned().unwrap_or_default());

@@ -1,6 +1,3 @@
-//! What is known about a core, and claiming or releasing it. Shown for the core under
-//! the pointer or the keyboard's cursor, and kept open, with buttons, on a click.
-
 use super::{CoreGrid, load};
 use crate::{
     fleet::{Fleet, FleetExt as _, Of},
@@ -27,7 +24,6 @@ use hush_core::{
 use hush_protocol::Request;
 use load::Whose;
 
-/// The details kept open.
 pub(super) struct Claiming {
     what: What,
     problem: Option<SharedString>,
@@ -35,9 +31,7 @@ pub(super) struct Claiming {
 }
 
 enum What {
-    /// The core at the cursor, with the focus on the button that releases it.
     Held(FocusHandle),
-    /// Free cores, as places in the layout, and the list to pick an agent from.
     Free(Vec<usize>, Entity<CommandState>),
 }
 
@@ -59,7 +53,6 @@ impl Claiming {
 
     pub fn free(places: Vec<usize>, window: &mut Window, cx: &mut Context<CoreGrid>) -> Self {
         let list = cx.new(|cx| CommandState::new(window, cx));
-        // Once it is on screen.
         let focus = list.clone();
         window.defer(cx, move |window, cx| {
             focus.update(cx, |list, cx| list.focus(window, cx));
@@ -69,7 +62,6 @@ impl Claiming {
 }
 
 impl CoreGrid {
-    /// The card to show now, if any, under the grid so that it hides no core.
     pub(super) fn details(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let by_keyboard = self.walked && self.focus.is_focused(window);
         let (places, card) = match &self.claiming {
@@ -119,7 +111,6 @@ impl CoreGrid {
             .anchor(Anchor::TopLeft)
             .offset(point(px(0.), px(8.)))
             .child(card);
-        // At the grid's corner, where the places of the cells count from.
         let corner = div().absolute().top_0().left_0();
         Some(
             corner
@@ -128,7 +119,6 @@ impl CoreGrid {
         )
     }
 
-    /// `release` is the focus of the button for that, when it is to have one.
     fn core_card(
         &self,
         place: usize,
@@ -311,7 +301,6 @@ impl CoreGrid {
         let fleet = cx.fleet();
         let claiming = self.claiming.as_ref()?;
         let cores = self.core_set(places);
-        // Its daemon has to know the machine, so only agents of the same one.
         let mut agents: Vec<Of<Agent>> = fleet
             .agents()
             .filter(|a| a.daemon == self.daemon && a.origin != AgentOrigin::Native)
@@ -394,7 +383,6 @@ impl CoreGrid {
             .collect()
     }
 
-    /// The cores an agent has on this machine already.
     fn held_by(&self, agent: AgentId, fleet: &Fleet) -> Option<CoreSet> {
         let mut leases = fleet.leases();
         let own = leases.find(|l| l.machine == self.machine && l.agent == agent);
@@ -409,7 +397,6 @@ impl CoreGrid {
         else {
             return;
         };
-        // A claim replaces the agent's last one, so ask for both together.
         let wanted = self.core_set(places);
         let held = self.held_by(agent, &cx.fleet()).unwrap_or_default();
         let request = Request::ClaimCores {
@@ -423,7 +410,6 @@ impl CoreGrid {
         self.ask(request, window, cx);
     }
 
-    /// Send it, and close the details when it worked.
     fn ask(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         let answer = cx.call(self.daemon, request);
         let Some(claiming) = &mut self.claiming else {

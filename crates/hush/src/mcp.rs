@@ -1,9 +1,3 @@
-//! `hush mcp`: hush's tools as an MCP server on stdin and stdout.
-//!
-//! Serves both kinds of client: those that open with `initialize`, up to protocol
-//! 2025-11-25, and those that send the version with each request, from 2026-07-28.
-//! Which tools there are, and what they do, is up to the daemon.
-
 use anyhow::{Context, bail};
 use hush_net::{
     Endpoint,
@@ -20,8 +14,6 @@ use tokio::{
 const MODERN: &str = "2026-07-28";
 const LEGACY: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// The daemon answers within a minute, except that making a worktree of a large
-/// repository can take longer. Harnesses apply limits of their own.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 pub async fn serve() -> anyhow::Result<()> {
@@ -47,14 +39,12 @@ pub async fn serve() -> anyhow::Result<()> {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        // Notifications and answers need no reply.
         let (Some(id), Some(method)) = (message.get("id").cloned(), message["method"].as_str())
         else {
             continue;
         };
         let (method, params) = (method.to_string(), message["params"].clone());
         let (daemon, answers) = (daemon.clone(), answers.clone());
-        // Side by side: a waiting tool must not hold up others.
         tokio::spawn(async move {
             let reply = match answer(&daemon, &method, params).await {
                 Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -68,7 +58,6 @@ pub async fn serve() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The result, or a JSON-RPC error object.
 async fn answer(daemon: &Connection, method: &str, params: Value) -> Result<Value, Value> {
     let version = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
     if let Some(requested) = version.filter(|v| *v != MODERN) {
@@ -144,7 +133,6 @@ async fn offered(daemon: &Connection) -> anyhow::Result<(Vec<Value>, String)> {
     }
 }
 
-/// Failures of a tool are results, so that the model reads them and can react.
 async fn call(daemon: &Connection, params: &Value) -> Result<Value, Value> {
     let name = params["name"].as_str().unwrap_or_default();
     let mut arguments = match params.get("arguments") {

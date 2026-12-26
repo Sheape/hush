@@ -1,5 +1,3 @@
-//! The same harness versions, skills, MCP servers and tools on every machine.
-
 use super::{Answered, Hub, Msg, caught, fleet::sentence};
 use hush_core::{
     event::Event, fleet::MachineLink, harness::HarnessKind, ids::*, sync::StepState,
@@ -14,11 +12,8 @@ use tokio::task::JoinSet;
 
 #[derive(Default)]
 pub(super) struct Config {
-    /// The latest plan. Only what the user saw is ever applied.
     plan: Option<(sync::PlanId, Vec<Planned>)>,
-    /// Harnesses on this machine that are being replaced right now.
     pub updating: BTreeSet<HarnessKind>,
-    /// Turns whose session starts once that is over.
     pub held: Vec<(AgentId, super::Turn, Command)>,
 }
 
@@ -65,8 +60,6 @@ impl Hub {
         Ok(Response::Manifest { toml, revision })
     }
 
-    /// `base` is the revision the user edited. The file may have changed since, in an
-    /// editor or from another device.
     fn set_manifest(&self, toml: &str, base: Option<&str>) -> Result<Response, Failure> {
         Manifest::parse(toml).map_err(invalid)?;
         let Response::Manifest { revision: now, .. } = self.manifest()? else {
@@ -79,8 +72,6 @@ impl Hub {
         let dir = &self.host.config_dir;
         let write = || {
             std::fs::create_dir_all(dir)?;
-            // Many people keep their configuration elsewhere and link to it. A file can only
-            // be renamed within a file system, so the new one is written over there.
             let path = dir.join(MANIFEST);
             let path = path.canonicalize().unwrap_or(path);
             let fresh = path.with_file_name(format!(".{MANIFEST}.new"));
@@ -105,9 +96,7 @@ impl Hub {
         }
     }
 
-    /// Harnesses that must not be replaced, because they have a session there.
     fn in_use(&self, machine: MachineId) -> BTreeSet<HarnessKind> {
-        // A session that was closed can take a moment to end.
         let ending = self.ending.iter().filter(|(_, task)| !task.is_finished());
         let sessions = self.live.keys().chain(ending.map(|(id, _)| id));
         let here = sessions.filter(|_| machine == self.host.machine);
@@ -149,7 +138,6 @@ impl Hub {
     ) {
         if machines.is_empty() {
             let all = self.state.machines.values();
-            // Their own daemons do that.
             let all = all.filter(|m| !matches!(m.link, MachineLink::Daemon { .. }));
             machines = all.map(|m| m.id).collect();
         }
@@ -176,14 +164,12 @@ impl Hub {
                 Response::SyncPlan(sync::Plan { id, machines })
             });
             let made = outcome.is_ok();
-            // With nobody there to see the plan, nothing is written either.
             if reply.send(outcome).is_ok() && made {
                 hub.record_agreement();
             }
         });
     }
 
-    /// Note down on each machine what a plan found to agree with the manifest.
     fn record_agreement(&self) {
         for planned in self.config.plan.iter().flat_map(|(_, planned)| planned) {
             let Some(agreement) = planned.prepared.agreement() else {
@@ -245,7 +231,6 @@ impl Hub {
                         hub.give_up(machine, &bug.message);
                     }
                     if here {
-                        // Agents here need not wait for the other machines.
                         hub.updated();
                     }
                 };
@@ -259,7 +244,6 @@ impl Hub {
             interrupted: false,
             steps,
         };
-        // In this order: clients look for the run once they have the answer.
         self.commit(vec![Event::Sync { run }]);
         let _ = reply.send(Ok(Response::Done));
         self.spawn(work.join_all(), |hub, _| {
@@ -297,7 +281,6 @@ impl Hub {
         });
     }
 
-    /// Nobody carries on where the last daemon stopped: the user looks at a new plan first.
     pub(super) fn pick_up_run(&mut self) {
         self.edit_run(|run| {
             if run.ended_at.is_some() {
@@ -321,7 +304,6 @@ impl Hub {
         });
     }
 
-    /// The harnesses here may have been replaced. Look at them, then start what waited.
     fn updated(&mut self) {
         self.spawn(self.probes(), |hub, found| {
             hub.config.updating.clear();
@@ -381,7 +363,6 @@ fn at_line(error: &ManifestError) -> String {
     }
 }
 
-/// Changes with every edit. An empty one stands for no file.
 fn revision(toml: &str) -> String {
     match toml {
         "" => String::new(),

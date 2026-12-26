@@ -1,5 +1,3 @@
-//! Jobs from start to end, on a fake machine and on this one.
-
 #[path = "support/fake_ssh.rs"]
 mod fake_ssh;
 
@@ -43,7 +41,6 @@ fn spec(cwd: &Path, argv: &[&str]) -> JobSpec {
 fn repo() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-q"]);
-    // The user's own ignore rules must not hide what a test creates.
     git(dir.path(), &["config", "core.excludesFile", "/dev/null"]);
     dir
 }
@@ -88,7 +85,6 @@ async fn succeed(target: Target, spec: JobSpec) -> Done {
     done
 }
 
-/// The one copy of a project on a machine.
 fn copy(machine: &Machine) -> PathBuf {
     let work = machine.home.join(".cache/hush/work");
     let mut found = fs::read_dir(work).unwrap();
@@ -96,8 +92,6 @@ fn copy(machine: &Machine) -> PathBuf {
     assert!(found.next().is_none(), "a project has one copy");
     copy
 }
-
-// ---- Random trees ----
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
@@ -107,7 +101,6 @@ enum Node {
 
 type Tree = BTreeMap<String, Node>;
 
-/// Few names, so that a file, a link and a folder often take each other's place.
 fn name() -> impl Strategy<Value = &'static str> {
     prop::sample::select(vec![
         "a",
@@ -143,13 +136,11 @@ fn tree() -> impl Strategy<Value = Tree> {
     })
 }
 
-/// Change `dir` from one tree to the next, leaving equal files alone.
 fn write(dir: &Path, before: &Tree, tree: &Tree) {
     for (path, node) in before {
         if tree.get(path) != Some(node) {
             fs::remove_file(dir.join(path)).unwrap();
         }
-        // Git has no empty folders, so neither may the comparison.
         let mut folder = Path::new(path).parent();
         while let Some(f) = folder.filter(|f| *f != Path::new("")) {
             let _ = fs::remove_dir(dir.join(f));
@@ -172,7 +163,6 @@ fn write(dir: &Path, before: &Tree, tree: &Tree) {
     }
 }
 
-/// Everything below `dir`, with empty folders as a name ending in a slash.
 fn read(dir: &Path) -> Tree {
     fn walk(root: &Path, dir: &Path, tree: &mut Tree) {
         let entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
@@ -233,13 +223,11 @@ proptest! {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (machine, repo) = (Machine::new(), repo());
         fs::write(repo.path().join("keep"), "mine").unwrap();
-        // Made on the other machine only, as a build does.
         let made = machine.home.join("made");
         fs::create_dir(&made).unwrap();
         write(&made, &Tree::new(), &tree);
         let mut spec = spec(repo.path(), &["sh", "-c", "cp -RPp ~/made 'out put'"]);
         spec.fetch = vec!["./out put".into()];
-        // A result from before is replaced.
         fs::create_dir(repo.path().join("out put")).unwrap();
         let done = runtime.block_on(succeed(on(&machine), spec));
 
@@ -249,8 +237,6 @@ proptest! {
         prop_assert_eq!(fs::read(repo.path().join("keep")).unwrap(), b"mine");
     }
 }
-
-// ---- Sending ----
 
 #[tokio::test]
 async fn secrets_stay_unless_named() {
@@ -291,7 +277,6 @@ async fn only_changes_travel_and_a_broken_transfer_is_repaired() {
     assert!(sent(&first).unwrap().starts_with("sent 20 files"));
     assert_eq!(sent(&succeed(on(&machine), job()).await), None);
 
-    // Same size, and the modification time set back, as some tools do.
     let f1 = repo.path().join("f1");
     let modified = fs::metadata(&f1).unwrap().modified().unwrap();
     fs::write(&f1, "2").unwrap();
@@ -301,7 +286,6 @@ async fn only_changes_travel_and_a_broken_transfer_is_repaired() {
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    // This transfer dies after the old files were cleared away.
     machine.install(
         "tar",
         "#!/bin/sh\nhead -c 100 >/dev/null; echo 'disk full' >&2; exit 2\n",
@@ -356,9 +340,6 @@ async fn submodules_and_subfolders_work_and_other_folders_are_refused() {
     assert!(reason.contains("is not in a git repository"), "{reason}");
 }
 
-// ---- Fetching ----
-
-/// The other machine answers with an archive made to write outside the job's folder.
 #[tokio::test]
 async fn a_hostile_archive_cannot_leave_the_folder() {
     let (machine, repo, outside) = (Machine::new(), repo(), tempfile::tempdir().unwrap());
@@ -371,7 +352,6 @@ async fn a_hostile_archive_cannot_leave_the_folder() {
     let mut tar = tar::Builder::new(Vec::new());
     let mut entry = |kind: tar::EntryType, name: &str, link: &str| {
         let mut header = tar::Header::new_gnu();
-        // Written by hand, because the library refuses to make such names.
         let old = header.as_old_mut();
         old.name[..name.len()].copy_from_slice(name.as_bytes());
         old.linkname[..link.len()].copy_from_slice(link.as_bytes());
@@ -393,10 +373,8 @@ async fn a_hostile_archive_cannot_leave_the_folder() {
     entry(T::Symlink, "out/up", "../..");
     entry(T::Regular, "out/up/evil", "");
     entry(T::Symlink, "out/a", "/etc");
-    // Inside as text, outside once `root` has been followed.
     entry(T::Symlink, "out/root", "..");
     entry(T::Symlink, "out/trick", "root/../x");
-    // Asked for by name, and somewhere else in the project by way of a link.
     entry(T::Regular, "out/root/main.rs", "");
     entry(T::Regular, "out/root/new/file", "");
     entry(T::Symlink, "out/git", "../.git");
@@ -410,7 +388,6 @@ async fn a_hostile_archive_cannot_leave_the_folder() {
 
     let mut job = spec(repo.path(), &["mkdir", "-p", "out"]);
     job.fetch = vec!["out".into()];
-    // Only in effect once the project has been sent, which needs the real one.
     job.argv = ["sh", "-c", "mkdir -p out; mv ~/later ~/first"]
         .map(Into::into)
         .into();
@@ -437,7 +414,6 @@ async fn a_hostile_archive_cannot_leave_the_folder() {
         ("good", good.clone()),
         ("root", link("..")),
         ("twin", good.clone()),
-        // The link was refused, so this went into a plain folder.
         ("up/evil", good),
     ];
     assert_eq!(here, Tree::from(expected.map(|(k, v)| (k.into(), v))));
@@ -478,7 +454,6 @@ async fn two_machines_can_fill_one_folder_at_once() {
     assert_eq!(fs::read_dir(repo.path().join("out")).unwrap().count(), 600);
 }
 
-/// A formatter, a build script or a stray `rm` can change the copy.
 #[tokio::test]
 async fn a_job_finds_the_project_as_it_is_here_whatever_the_last_one_did_to_the_copy() {
     let (machine, repo) = (Machine::new(), repo());
@@ -520,13 +495,10 @@ async fn paths_to_fetch_are_checked_on_both_sides() {
     assert_eq!(fs::read(repo.path().join("made")).unwrap(), b"a\n");
 }
 
-// ---- Running ----
-
 #[tokio::test]
 async fn output_is_whole_text_in_order_and_codes_pass_through() {
     let (machine, repo) = (Machine::new(), repo());
     for target in [on(&machine), Target::Local] {
-        // Pieces end inside characters, and NULs look like the start of the end mark.
         let script = r"i=0; while [ $i -lt 300 ]; do
             printf 'é\342\202'; printf '\254\0' >&2; printf '\0hush-end'; i=$((i+1)); done
             printf 'last \377\360\237'; exit 255";
@@ -544,7 +516,6 @@ async fn output_is_whole_text_in_order_and_codes_pass_through() {
         let expected = "é€\0\0hush-end".repeat(300) + "last \u{fffd}\u{fffd}";
         assert_eq!(output, expected);
 
-        // A job reacts to ^C like a command typed in a terminal.
         let interrupt = &["sh", "-c", "kill -INT $$; echo ignored"];
         let done = run(target, spec(repo.path(), interrupt)).await;
         assert_eq!(done.state, JobState::Exited { code: 130 }, "{done:?}");
@@ -604,8 +575,6 @@ async fn jobs_on_one_copy_take_turns() {
     assert!(waited.count() >= 1);
 }
 
-/// Starts a job whose shell ignores TERM and has a child in another process group, and
-/// returns the pids of both.
 async fn stubborn(target: Target, repo: &Path) -> (JobHandle, Receiver<JobEvent>, Vec<u32>) {
     let script = "trap '' TERM; set -m; sleep 300 & echo $$ $! .; while :; do sleep 1; done";
     let (handle, mut events) = start(target, spec(repo, &["sh", "-c", script]));
@@ -626,7 +595,6 @@ fn alive(pid: &u32) -> bool {
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .output();
     let state = String::from_utf8(ps.unwrap().stdout).unwrap();
-    // In a container nobody may collect the dead.
     !state.trim().is_empty() && !state.trim().starts_with('Z')
 }
 
@@ -666,7 +634,6 @@ async fn a_flood_of_output_waits_for_its_reader_and_can_be_cancelled() {
     let repo = repo();
     let (handle, mut events) = start(Target::Local, spec(repo.path(), &["yes"]));
     while !matches!(events.recv().await, Some(JobEvent::Output(_))) {}
-    // Nobody reads for a while, then the job ends all the same.
     tokio::time::sleep(Duration::from_secs(1)).await;
     handle.cancel();
     let done = finish(events).await;

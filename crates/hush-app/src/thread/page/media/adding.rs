@@ -1,6 +1,3 @@
-//! Files on their way to the page. They stand where they will be until the machine has
-//! them, one after the other, and each can be stopped or tried again.
-
 use super::{line::Line, transfer};
 use crate::{
     theme::ActiveHush as _,
@@ -24,9 +21,7 @@ use std::{
 };
 
 pub enum Added {
-    /// What to put on the page, a block for each. There may be more later.
     Lines(Vec<String>),
-    /// Nothing is left to wait for.
     Gone,
 }
 
@@ -34,7 +29,6 @@ pub struct Adding {
     thread: ThreadId,
     files: Vec<File>,
     next: usize,
-    /// The first file that has not failed is on its way.
     sending: Option<Task<()>>,
     focus: FocusHandle,
 }
@@ -87,7 +81,6 @@ impl Drop for Local {
     }
 }
 
-/// Ask the user for files.
 pub fn choose(
     kind: Option<MediaKind>,
     thread: ThreadId,
@@ -119,8 +112,6 @@ pub fn choose(
     })
 }
 
-/// Pictures and files that were copied. Words are left to the page, also when the program
-/// they are from put a picture of them beside them.
 pub fn from_clipboard(
     item: &ClipboardItem,
     thread: ThreadId,
@@ -141,7 +132,6 @@ pub fn from_clipboard(
     }
     Some(cx.new(|cx| {
         let mut this = Adding::new(thread, cx);
-        // With the files come pictures of their icons.
         if paths.is_empty() {
             for image in pictures {
                 let name = format!("Pasted picture.{}", image.format.extension());
@@ -173,7 +163,6 @@ pub fn prompt(multiple: bool, ask: &'static str) -> PathPromptOptions {
     }
 }
 
-/// Blocks. What a file is called and how large it is.
 pub fn look(path: &Path) -> Result<(String, u64), SharedString> {
     let name = file_name(path);
     let file = std::fs::metadata(path).map_err(|e| format!("Could not read {name}: {e}."))?;
@@ -225,7 +214,6 @@ impl Adding {
         }
     }
 
-    /// Before anyone can listen, so nothing may be said yet.
     fn start(&mut self, cx: &mut Context<Self>) {
         self.sending = Some(cx.spawn(async move |this, cx| {
             let _ = this.update(cx, |this, cx| this.go_on(cx));

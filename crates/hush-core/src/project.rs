@@ -1,5 +1,3 @@
-//! Projects (a repository) and threads (a conversation about it).
-
 use crate::{ids::*, orchestration::Orchestration, time::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -14,16 +12,11 @@ pub enum WorkspaceKind {
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
-    /// Absolute path on the daemon's machine.
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<WorkspaceKind>,
-    /// Whether worktrees can be made of it. Looked at again whenever a turn starts or ends.
     #[serde(default)]
     pub is_git: bool,
-    /// The user said this repository may run its own hooks, skills and MCP servers.
-    /// Headless harnesses skip their own trust prompt, so hush asks instead and
-    /// starts nothing in a project without it.
     #[serde(default)]
     pub trusted: bool,
     pub created_at: Timestamp,
@@ -73,15 +66,11 @@ pub struct Thread {
     pub project: ProjectId,
     pub title: String,
     pub orchestration: Orchestration,
-    /// The agent the user is talking to. Lanes and teams have several
-    /// top-level agents; this is the first.
     pub lead: AgentId,
-    /// Where a pipeline or review loop has got to.
     #[serde(default)]
     pub run: Option<ModeRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watch: Option<Box<crate::watch::Watch>>,
-    /// Issues and pull requests this is about. The user edits them freely.
     #[serde(default)]
     pub links: Vec<Link>,
     #[serde(default)]
@@ -92,21 +81,16 @@ pub struct Thread {
     pub archived: bool,
 }
 
-/// Progress of a mode that moves through steps by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeRun {
-    /// What the user asked for, repeated to every step.
     pub request: String,
-    /// Pipeline: index of the current stage.
     pub stage: u16,
-    /// Review loop: current round, from 1.
     pub round: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Link {
     pub url: String,
-    /// The user's own wording. Without it the UI shows [`Link::label`].
     #[serde(default)]
     pub title: Option<String>,
 }
@@ -119,8 +103,6 @@ pub enum LinkKind {
 }
 
 impl Link {
-    /// Accepts http(s) only, so that opening a link can never run anything. Agents add
-    /// links too, so what no real one needs is refused or cut.
     pub fn new(url: &str, title: Option<String>) -> Option<Self> {
         let url = url.trim();
         let rest = url
@@ -158,8 +140,6 @@ impl Link {
         self.reference().map_or(LinkKind::Other, |(kind, _)| kind)
     }
 
-    /// The kind and the number or key after `/pull/`, `/issues/` and their like. More
-    /// may follow, such as `/files` or Linear's title.
     fn reference(&self) -> Option<(LinkKind, &str)> {
         self.segments().windows(2).find_map(|pair| match pair[0] {
             "pull" | "merge_requests" | "pull-requests" | "pulls" => {
@@ -170,7 +150,6 @@ impl Link {
         })
     }
 
-    /// The title, else `owner/repo#12`, else the address without its scheme.
     pub fn label(&self) -> String {
         if let Some(title) = &self.title {
             return title.clone();

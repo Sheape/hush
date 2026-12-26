@@ -1,13 +1,9 @@
-//! Pictures for a message: read and encoded in the background, shown as thumbnails.
-
 use crate::ui::fmt;
 use base64::Engine as _;
 use gpui_kit::*;
 use hush_protocol::ImageUpload;
 use std::{path::PathBuf, sync::Arc};
 
-/// All pictures of one message. A frame to the daemon holds 32 MB, and base64 adds a
-/// third.
 pub const LIMIT: usize = 20 << 20;
 
 #[derive(Debug, Clone)]
@@ -22,7 +18,6 @@ impl Picture {
     }
 }
 
-/// Daemons take these four.
 fn mime(format: ImageFormat) -> Option<&'static str> {
     Some(match format {
         ImageFormat::Png => "image/png",
@@ -33,7 +28,6 @@ fn mime(format: ImageFormat) -> Option<&'static str> {
     })
 }
 
-/// By the first bytes: names lie, and a phone's photo may have none.
 fn format(bytes: &[u8]) -> Option<ImageFormat> {
     Some(match bytes {
         [0x89, b'P', b'N', b'G', ..] => ImageFormat::Png,
@@ -58,7 +52,6 @@ fn format(bytes: &[u8]) -> Option<ImageFormat> {
     })
 }
 
-/// Blocks. The error is for the user.
 pub fn encode(image: Image) -> Result<Picture, String> {
     let mime = mime(image.format).ok_or("Only PNG, JPEG, GIF and WebP pictures can be sent.")?;
     check_size(image.bytes.len() as u64)?;
@@ -72,7 +65,6 @@ pub fn encode(image: Image) -> Result<Picture, String> {
     })
 }
 
-/// Blocks.
 pub fn read(path: PathBuf) -> Result<Picture, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let failed = |e: std::io::Error| format!("Could not read {name}: {e}");

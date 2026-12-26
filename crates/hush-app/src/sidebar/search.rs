@@ -1,5 +1,3 @@
-//! Finding messages, by asking every daemon that is online.
-
 use super::Sidebar;
 use crate::fleet::FleetExt as _;
 use gpui_kit::*;
@@ -7,19 +5,14 @@ use hush_core::ids::{ItemId, ThreadId};
 use hush_protocol::{Request, Response, SearchHit};
 use std::{collections::HashMap, ops::Range, time::Duration};
 
-/// Titles are filtered at once. For messages wait until the typing pauses.
 const PAUSE: Duration = Duration::from_millis(250);
-/// One letter is in every message.
 const SHORTEST: usize = 2;
-/// One long thread must not push out all others.
 const PER_THREAD: usize = 3;
 
 #[derive(Default)]
 pub struct Search {
-    /// Best first, those of the daemon that answered first before the others'.
     pub hits: Vec<Hit>,
     asking: bool,
-    /// The daemons that did not answer.
     failed: usize,
     task: Option<Task<()>>,
 }
@@ -28,12 +21,10 @@ pub struct Hit {
     pub thread: ThreadId,
     pub item: ItemId,
     pub snippet: SharedString,
-    /// Where the words that were searched for are in the snippet.
     pub marks: Vec<Range<usize>>,
 }
 
 impl Search {
-    /// Whether messages are searched at all, or the text is too short for it.
     pub fn is_on(&self) -> bool {
         self.task.is_some()
     }
@@ -54,8 +45,6 @@ impl Search {
     }
 }
 
-/// Search the transcripts for `text`. What was found before stays until there is
-/// something new, so that the list does not blink with every letter.
 pub fn start(sidebar: &mut Sidebar, text: &str, cx: &mut Context<Sidebar>) {
     if text.chars().count() < SHORTEST {
         sidebar.search = Search::default();
@@ -145,7 +134,6 @@ fn tidy(hits: Vec<SearchHit>, words: &[String]) -> Vec<Hit> {
     .collect()
 }
 
-/// Where `words`, which are in lower case, begin a word of `text`. In order and apart.
 pub fn marks(text: &str, words: &[String]) -> Vec<Range<usize>> {
     let mut marks: Vec<Range<usize>> = Vec::new();
     let mut before = ' ';
@@ -168,7 +156,6 @@ pub fn marks(text: &str, words: &[String]) -> Vec<Range<usize>> {
     marks
 }
 
-/// How many bytes of `text` are `word`, whatever the case, if it starts with it.
 fn starts(text: &str, word: &str) -> Option<usize> {
     let mut left = word.chars();
     let mut next = left.next()?;

@@ -1,6 +1,3 @@
-//! What the user does with blocks: write in them, split and join them, turn one into
-//! another, move them, and put things from elsewhere between them.
-
 use super::{
     Chosen, Row, ThreadPage, Waiting,
     document::{BlockId, Doc, Kind},
@@ -16,7 +13,6 @@ use gpui_kit::*;
 use hush_protocol::page::MediaKind;
 use std::ops::Range;
 
-/// What draws a block.
 #[derive(Clone)]
 pub enum View {
     Words(Entity<RichText>),
@@ -31,13 +27,11 @@ pub struct Item {
     _subscriptions: Vec<Subscription>,
 }
 
-/// Where the caret goes in a block.
 #[derive(Debug, Clone)]
 pub enum To {
     Start,
     End,
     Words(Range<usize>),
-    /// On its way up or down, below or above `x`.
     Past(Way, Option<Pixels>),
 }
 
@@ -51,11 +45,9 @@ fn look(kind: Kind) -> Look {
     }
 }
 
-/// Views that are kept, so that scrolling back and forth does not make them again.
 pub(super) const KEPT: usize = 120;
 
 impl ThreadPage {
-    /// Fields, tables and pictures far from what is on screen give up their memory.
     pub(super) fn let_go(&mut self) {
         if self.items.len() > KEPT.max(self.drawn.len() * 2) {
             self.items
@@ -75,7 +67,6 @@ impl ThreadPage {
         self.doc.blocks()[ix].kind
     }
 
-    /// The block with the caret, or that had it last.
     pub(super) fn here(&self) -> Option<usize> {
         self.block_index(self.active?)
     }
@@ -168,7 +159,6 @@ impl ThreadPage {
         })
     }
 
-    /// Bring what is drawn in line with the page.
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for waiting in &mut self.adding {
             waiting.after = waiting.after.filter(|id| self.doc.find(*id).is_some());
@@ -214,7 +204,6 @@ impl ThreadPage {
         self.relist();
     }
 
-    /// Tell the list which rows are other ones.
     pub(super) fn relist(&mut self) {
         let mut rows = Vec::with_capacity(self.blocks() + self.adding.len() + 1);
         let waiting = |after: Option<BlockId>| {
@@ -274,7 +263,6 @@ impl ThreadPage {
         self.rows.iter().position(|row| *row == Row::Block(id))
     }
 
-    /// Do something to the page that can be undone.
     pub(super) fn change<R>(
         &mut self,
         window: &mut Window,
@@ -291,8 +279,6 @@ impl ThreadPage {
     pub(super) fn is_writing(&self, cx: &App) -> bool {
         self.is_ready() && !self.formatted && !self.is_composing(cx)
     }
-
-    // Where the user is.
 
     fn take_field(&mut self, id: BlockId, field: WeakEntity<RichText>, cx: &mut Context<Self>) {
         let last = self.field.replace(field.clone());
@@ -314,7 +300,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// The caret or what is selected is another.
     fn looked(&mut self, words: &Entity<RichText>, window: &mut Window, cx: &mut Context<Self>) {
         let composing = words.read(cx).is_composing(cx);
         if std::mem::replace(&mut self.composing, composing) && !composing {
@@ -333,7 +318,6 @@ impl ThreadPage {
         self.field.as_ref()?.upgrade()
     }
 
-    /// The words of the block with the caret, if it is not a part that edits itself.
     fn words(&self, ix: usize) -> Option<Entity<RichText>> {
         match &self.items.get(&self.id(ix))?.view {
             View::Words(words) => Some(words.clone()),
@@ -366,7 +350,6 @@ impl ThreadPage {
         }
     }
 
-    /// What is not drawn in the next frame does not get the keyboard.
     fn bring_near(&self, id: BlockId) {
         let Some(row) = self.row_of(id) else {
             return;
@@ -379,7 +362,6 @@ impl ThreadPage {
         match self.list.bounds_for_item(row) {
             Some(bounds) if is_in(bounds) => {}
             Some(_) => self.list.scroll_to_reveal_item(row),
-            // A new one comes right below the one that is there.
             None if above().is_some_and(|it| is_in(it) && it.bottom() < window.bottom()) => {}
             None => self.list.scroll_to(ListOffset {
                 item_ix: row,
@@ -388,7 +370,6 @@ impl ThreadPage {
         }
     }
 
-    /// Put the caret in a block. One without words is selected as a whole.
     pub(super) fn go(&mut self, ix: usize, to: To, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.id(ix);
         let view = self.view(ix, window, cx);
@@ -432,7 +413,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// The caret goes on above or below a block.
     fn leave(
         &mut self,
         ix: usize,
@@ -449,7 +429,6 @@ impl ThreadPage {
                 Way::Down => next + 1,
             };
             if next == self.blocks() {
-                // There is always a way out of what is not plain text.
                 if self.kind(ix) != Kind::Text {
                     self.write_below(next - 1, window, cx);
                 }
@@ -472,8 +451,6 @@ impl ThreadPage {
             End::End => self.go(self.blocks() - 1, To::End, window, cx),
         }
     }
-
-    // Writing.
 
     fn words_event(
         &mut self,
@@ -505,7 +482,6 @@ impl ThreadPage {
         }
     }
 
-    /// Signs at the start of a line that say what it is to be, as in Markdown.
     fn typed(
         &mut self,
         ix: usize,
@@ -567,7 +543,6 @@ impl ThreadPage {
         }
     }
 
-    /// A line that came all at once, as from dictation, is read as Markdown.
     fn take_in(&mut self, ix: usize, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let line = Doc::read(text);
         let [block] = line.blocks() else {
@@ -666,7 +641,6 @@ impl ThreadPage {
         let rich = words.read(cx).rich();
         let mine = rich.part(0..selected.start).write();
         let rest = rich.part(selected.end..text.len()).write();
-        // What is in an item stays in it.
         let inner = self.doc.blocks().get(ix + 1).filter(|_| rest.is_empty());
         let inner = inner.filter(|b| b.depth > depth && b.kind.is_list());
         let inner = inner.map(|b| match b.kind {
@@ -684,11 +658,9 @@ impl ThreadPage {
         self.go(ix + 1, To::Start, window, cx);
     }
 
-    /// Put the words of the next block at the end of this one.
     fn join(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(first), Some(second)) = (Map::new(&self.doc, ix), Map::new(&self.doc, ix + 1))
         else {
-            // A picture is not deleted by one key too many.
             let part = match self.kind(ix).has_words() {
                 true => ix + 1,
                 false => ix,
@@ -701,7 +673,6 @@ impl ThreadPage {
         };
         let at = first.rich.text.len();
         if self.kind(ix) == Kind::Text && at == 0 {
-            // The block that has the words stays what it is.
             self.change(window, cx, |doc| doc.remove(ix..ix + 1));
             return self.go(ix, To::Start, window, cx);
         }
@@ -719,7 +690,6 @@ impl ThreadPage {
         self.go(ix, To::Words(at..at), window, cx);
     }
 
-    /// Delete at the end of a block takes in the next one.
     pub(super) fn delete_ahead(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.here().filter(|ix| ix + 1 < self.blocks()) else {
             return false;
@@ -737,8 +707,6 @@ impl ThreadPage {
         self.join(ix, window, cx);
         true
     }
-
-    // Whole blocks.
 
     pub(super) fn chosen_range(&self) -> Option<Range<usize>> {
         let Chosen { from, to } = self.chosen?;
@@ -769,7 +737,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// What is selected, or the block with the caret.
     fn meant(&self) -> Option<Range<usize>> {
         let here = self.here().map(|ix| ix..ix + 1);
         self.chosen_range().or(here)
@@ -787,7 +754,6 @@ impl ThreadPage {
         self.go(ix, to, window, cx);
     }
 
-    /// Turn blocks into others, or back into text if they are that already.
     pub(super) fn turn(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         let Some(range) = self.meant().filter(|_| self.is_writing(cx)) else {
             return;
@@ -840,7 +806,6 @@ impl ThreadPage {
         }
     }
 
-    /// Move what is selected over its neighbour.
     pub(super) fn nudge(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
         let Some(range) = self.meant().filter(|_| self.is_writing(cx)) else {
             return;
@@ -860,7 +825,6 @@ impl ThreadPage {
         self.relocate(range, to, None, window, cx);
     }
 
-    /// Move blocks between two others, as deep in a list as those are.
     pub(super) fn relocate(
         &mut self,
         range: Range<usize>,
@@ -915,9 +879,6 @@ impl ThreadPage {
         }
     }
 
-    // From elsewhere.
-
-    /// Returns whether it was for the page and not only for the field with the caret.
     pub(super) fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(item) = cx.read_from_clipboard().filter(|_| self.is_writing(cx)) else {
             return false;
@@ -932,7 +893,7 @@ impl ThreadPage {
             .as_ref()
             .is_some_and(|words| words.focus_handle(cx).is_focused(window));
         if chosen.is_none() && !in_words {
-            return false; // a cell, or what a picture is called
+            return false;
         }
         if let Some(adding) = media::from_clipboard(&item, self.thread, cx) {
             self.wait_for(adding, ix, window, cx);
@@ -968,7 +929,6 @@ impl ThreadPage {
             (rich.part(0..selected.start), rich.part(selected.end..end))
         };
         let depth = self.doc.blocks()[ix].depth;
-        // Its first words go on where the caret is, and what was after it goes on at the end.
         let (last, at) = self.change(window, cx, |doc| {
             doc.insert_blocks(ix + 1, blocks);
             let mut first = ix + 1;
@@ -1011,7 +971,6 @@ impl ThreadPage {
         true
     }
 
-    /// Files are put below this block once the machine has them.
     pub(super) fn wait_for(
         &mut self,
         adding: Entity<Adding>,
@@ -1055,7 +1014,6 @@ impl ThreadPage {
         let after = after.unwrap_or(self.blocks() - 1);
         let source = lines.join("\n\n");
         let writes = self.focus.contains_focused(window, cx) && self.here() == Some(after);
-        // An empty line the user added it from is what it was for.
         let empty = self.doc.blocks()[after].source().is_empty();
         let count = self.change(window, cx, |doc| {
             let count = doc.insert_source(after + 1, &source);
@@ -1076,7 +1034,6 @@ impl ThreadPage {
         }
     }
 
-    /// Put a new block where the menu was opened.
     pub(super) fn put_block(
         &mut self,
         ix: usize,
@@ -1101,7 +1058,6 @@ impl ThreadPage {
                 ""
             };
             doc.insert(ix + 1, kind, depth, body);
-            // The caret has somewhere to go on.
             if !kind.has_words() && last {
                 doc.insert(ix + 2, Kind::Text, 0, "");
             }
@@ -1129,8 +1085,6 @@ impl ThreadPage {
         self.wait_for(adding, ix, window, cx);
         self.go(ix, To::End, window, cx);
     }
-
-    // Looks.
 
     pub(super) fn format(&mut self, mark: Mark, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_writing(cx) {
@@ -1168,7 +1122,6 @@ fn update<P: Part>(part: &Entity<P>, body: &str, window: &mut Window, cx: &mut A
     });
 }
 
-/// Words as the Markdown of a block. In code they are only letters.
 fn body(rich: &Rich, kind: Kind) -> String {
     match kind.is_verbatim() {
         true => rich.text.clone(),
@@ -1176,7 +1129,6 @@ fn body(rich: &Rich, kind: Kind) -> String {
     }
 }
 
-/// Words of a block that is not on screen, for a name of it.
 pub(super) fn first_words(doc: &Doc, ix: usize) -> SharedString {
     let block = &doc.blocks()[ix];
     let text = match block.kind {

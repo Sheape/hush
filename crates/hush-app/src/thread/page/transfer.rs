@@ -106,7 +106,6 @@ pub fn upload(
         };
         let (ready, started) = oneshot::channel();
         let (done, finished) = oneshot::channel();
-        // Even if the caller leaves before the first reply, the daemon may allocate an id.
         cx.spawn(async move |cx| {
             let answer = match request(daemon, start, cx).await {
                 Ok(Response::PageUpload { id }) => Ok(id),

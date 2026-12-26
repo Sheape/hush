@@ -1,6 +1,3 @@
-//! The phone's window on made-up data, without a phone.
-//! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Empty, Entity, IntoElement as _, Pixels,
     PlatformInput, Point, Role, ScrollDelta, ScrollEvent, TestAppContext, WindowBounds,
@@ -86,7 +83,6 @@ fn click(id: impl Into<ElementId>, window: AnyWindowHandle, cx: &mut TestAppCont
     draw(window, cx);
 }
 
-/// What Android sends for Back. `true` if the app took it, else Android closes the app.
 fn back(window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| window.press("escape", cx))
         .unwrap();
@@ -122,12 +118,10 @@ fn pressable(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<ElementSna
     all.filter(ElementSnapshot::visible).collect()
 }
 
-/// Press what a screen reader calls this.
 fn press(label: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     press_where(label, window, cx, |e| e.label().is_some_and(|l| l == label));
 }
 
-/// Not all of the settings' tabs are on the screen at once.
 fn slide_tabs(window: AnyWindowHandle, cx: &mut TestAppContext) {
     let slide = ScrollEvent {
         position: point(px(200.), px(24.)),
@@ -141,7 +135,6 @@ fn slide_tabs(window: AnyWindowHandle, cx: &mut TestAppContext) {
     draw(window, cx);
 }
 
-/// Press the first of several with this id.
 fn press_first(id: &'static str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     let last = ElementId::from(id);
     press_where(id, window, cx, |e| e.path().last() == Some(&last));
@@ -179,22 +172,18 @@ fn sees(id: impl Into<ElementId>, window: AnyWindowHandle, cx: &mut TestAppConte
     .unwrap()
 }
 
-/// Rows that scroll sideways.
 fn slides(element: &ElementSnapshot) -> bool {
     let rows = ["agents", "about", "settings-tabs", "lanes"];
     let path = element.path().iter().map(ToString::to_string);
     path.into_iter().any(|part| rows.contains(&part.as_str()))
 }
 
-/// What is too small or off the screen on the page that is showing.
 fn out_of_reach(page: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
     let mut wrong = Vec::new();
     for element in pressable(window, cx) {
         let area = element.bounds();
         let path: Vec<String> = element.path().iter().map(ToString::to_string).collect();
-        // A switch is drawn small. What it stands in reacts too.
         let around = path.iter().any(|part| part == "reach");
-        // The kit's cross on a dialog. Back and a tap beside the dialog do the same.
         let cross = path.last().is_some_and(|id| id == "close")
             && element.label().is_none_or(|l| l == "Close");
         let small = area.size.height < FINGER - px(0.5) && !around && !cross;
@@ -217,7 +206,7 @@ async fn everything_that_can_be_pressed_is_large_enough_and_on_screen(cx: &mut T
         for page in ["threads"].into_iter().chain(demo::ROUTES) {
             match page {
                 "threads" => cx.update(|cx| nav::go(Route::Threads, cx)),
-                "config" => continue, // a phone has none
+                "config" => continue,
                 page => go(page, window, cx),
             }
             draw(window, cx);
@@ -254,7 +243,6 @@ async fn everything_that_can_be_pressed_is_large_enough_and_on_screen(cx: &mut T
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Every answer to a request can be brought on screen above the field.
 fn can_answer(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
     let answers = ["allow", "always-allow", "deny", "deny-with-reason"];
     let mut seen = [false; 4];
@@ -321,8 +309,6 @@ async fn a_short_hint_still_names_the_recipient_to_a_screen_reader(cx: &mut Test
     assert!(can_answer(window, cx));
 }
 
-/// The tabs, and the composer's row, on narrow and wide phones, with text as large as Android and hush
-/// together make it.
 #[gpui_kit::test]
 async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppContext) {
     let window = open(cx).await;
@@ -396,7 +382,6 @@ async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppCont
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
-    // What is left of the plan gives way first, and only where it has to.
     assert!(plans.contains(&("busy", 480, TextSize::Normal, 1.)));
     assert!(!plans.contains(&("busy", 320, TextSize::Largest, 2.)));
 }
@@ -508,7 +493,6 @@ async fn thread_views_yield_to_message_and_approval_links(cx: &mut TestAppContex
     assert_eq!(now(cx), Route::Threads);
 }
 
-/// Back undoes one step at a time and never reaches the agent, for which Escape is a stop.
 #[gpui_kit::test]
 async fn back_leads_out_one_step_at_a_time(cx: &mut TestAppContext) {
     let window = open(cx).await;
@@ -553,7 +537,6 @@ async fn back_leads_out_one_step_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(now(cx), Route::Threads);
     assert_eq!(running(cx), before);
 
-    // A dialog closes, and the page below stays.
     press("Fleet", window, cx);
     click("add-machine", window, cx);
     back(window, cx);
@@ -563,7 +546,6 @@ async fn back_leads_out_one_step_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(now(cx), Route::Threads);
 }
 
-/// The keyboard opens with the focus, and would cover what the agent said last.
 #[gpui_kit::test]
 async fn stopping_an_agent_leaves_the_keyboard_closed(cx: &mut TestAppContext) {
     let window = open(cx).await;

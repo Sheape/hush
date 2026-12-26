@@ -1,5 +1,3 @@
-//! Requests from clients.
-
 use super::{Answered, Caller, ConnId, Hub, PAGE, session::choice};
 use base64::Engine;
 use hush_core::{
@@ -67,7 +65,6 @@ impl Hub {
 
     pub(super) fn call(&mut self, conn: ConnId, caller: Caller, request: Request, reply: Answered) {
         if let Some(later) = self.saving.get_mut(&conn) {
-            // What a client asks for is done in the order it asked.
             return later.push((caller, request, reply));
         }
         let outcome = match (caller, request) {
@@ -232,8 +229,6 @@ impl Hub {
         let _ = reply.send(outcome);
     }
 
-    // Projects ---------------------------------------------------------------------
-
     fn add_project(&mut self, path: String, name: Option<String>, trusted: bool, reply: Answered) {
         let look = move || {
             let full = expand(&path);
@@ -324,7 +319,6 @@ impl Hub {
         Ok(Response::Done)
     }
 
-    /// The user or an agent may have made the folder a repository, or removed that.
     pub(super) fn look_at_project(&self, id: ProjectId) {
         let Some(path) = self.state.projects.get(&id).map(|p| p.path.clone()) else {
             return;
@@ -348,8 +342,6 @@ impl Hub {
         }
     }
 
-    // Threads -----------------------------------------------------------------------
-
     fn known_thread(&self, id: ThreadId) -> Result<(), Failure> {
         self.state
             .threads
@@ -366,7 +358,6 @@ impl Hub {
         links: Option<Vec<Link>>,
     ) -> Outcome {
         self.known_thread(id)?;
-        // Other devices will open these, so they are not taken as they come.
         let check = |l: Link| Link::new(&l.url, l.title);
         let links = links.map(|all| all.into_iter().map(check).collect::<Option<Vec<_>>>());
         if links == Some(None) {
@@ -424,7 +415,6 @@ impl Hub {
                     role,
                     task: None,
                     spec: spec.clone(),
-                    // Until its folder is ready, so that messages wait.
                     status: AgentStatus::Starting,
                     activity: None,
                     machine: self.host.machine,
@@ -456,7 +446,6 @@ impl Hub {
             archived: false,
         };
 
-        // Lanes each get a worktree. Otherwise all agents of the thread share one.
         let lanes = matches!(mode, Orchestration::Lanes { .. });
         let trees: Vec<(Vec<AgentId>, PathBuf, String)> = if lanes {
             agents
@@ -514,12 +503,10 @@ impl Hub {
         });
     }
 
-    /// Start a new thread, unless the user has stopped it meanwhile. The request then waits
-    /// for the user's next message.
     fn folder_ready(&mut self, thread: ThreadId, request: String, images: Vec<String>) {
         let mut members = self.members(thread);
         let Some(lead) = members.first().copied() else {
-            return; // Deleted.
+            return;
         };
         members.retain(|m| self.is_active(*m));
         if members.is_empty() {
@@ -532,7 +519,6 @@ impl Hub {
         self.begin(thread, request, images);
     }
 
-    /// Returns the project's folder.
     fn check_new_thread(
         &self,
         project: ProjectId,
@@ -548,7 +534,6 @@ impl Hub {
             self.check_spec(spec)?;
         }
         if let Orchestration::Orchestrator { workers, .. } = mode {
-            // What a worker may do depends on the lead, so that is checked when it starts.
             for worker in workers {
                 self.usable_harness(worker.harness)?;
             }
@@ -556,7 +541,6 @@ impl Hub {
         Ok(project.path.clone())
     }
 
-    /// The project, if agents may start there.
     pub(super) fn trusted(&self, id: ProjectId) -> Result<&Project, Failure> {
         let project = self.state.projects.get(&id);
         let project = project.ok_or_else(|| not_found("project"))?;
@@ -573,7 +557,6 @@ impl Hub {
 
     fn new_worktree(&self, title: &str, name: &str, id: AgentId) -> (PathBuf, String) {
         let id = id.to_string();
-        // The end of a UUIDv7 is its random part.
         let unique = &id[id.len() - 6..];
         let words = crate::git::slug(&format!("{title} {name}"));
         let name = format!("{words}-{unique}");
@@ -596,18 +579,15 @@ impl Hub {
         self.known_thread(id)?;
         let agents: Vec<AgentId> = self.state.thread_agents(id).map(|a| a.id).collect();
         for agent in agents {
-            // Dropping the command channel ends the harness process.
             self.live.remove(&agent);
             self.config.held.retain(|(a, ..)| *a != agent);
             self.stop_jobs_of(agent);
             self.tokens.retain(|_, a| *a != agent);
-            // Scratch files only. Worktrees may hold work, so they are never removed.
             let scratch = self.scratch_dir(agent);
             let session = self.ending.remove(&agent);
             let still_running = self.sessions.clone();
             self.tasks.spawn(async move {
                 let _still_running = still_running;
-                // It may write there until its very end.
                 if let Some(session) = session {
                     let _ = tokio::time::timeout(Duration::from_secs(15), session).await;
                 }
@@ -631,7 +611,6 @@ impl Hub {
 
     fn open_thread(&mut self, conn: ConnId, thread: ThreadId) -> Outcome {
         self.known_thread(thread)?;
-        // Read and subscribe in one step, so no item falls in between.
         let page = self.page(thread, None)?;
         if let Some(client) = self.clients.get_mut(&conn) {
             client.threads.insert(thread);
@@ -641,7 +620,6 @@ impl Hub {
 
     fn page(&mut self, thread: ThreadId, before: Option<ItemId>) -> Outcome {
         self.known_thread(thread)?;
-        // A byte of streamed text can take six bytes in a JSON string.
         let (items, complete) = self
             .store
             .transcript_page(thread, before, PAGE, hush_net::MAX_FRAME / 8)
@@ -652,9 +630,6 @@ impl Hub {
         })
     }
 
-    // Agents --------------------------------------------------------------------------
-
-    /// hush shows a harness's own subagents, but cannot reach them.
     fn not_native(&self, id: AgentId) -> Result<(), Failure> {
         if self.agent(id)?.origin == AgentOrigin::Native {
             let why = "This subagent runs inside its parent's harness. Turn to the parent.";
@@ -724,10 +699,8 @@ impl Hub {
         text: String,
         images: Vec<String>,
     ) -> Outcome {
-        // Much can have changed while images were written.
         let thread = self.check_send(id, head, &text, images.len())?;
         let t = &self.state.threads[&thread];
-        // Talking to the first agent of a finished pipeline or review loop runs it again.
         let steps = matches!(
             t.orchestration,
             Orchestration::Pipeline { .. } | Orchestration::ReviewLoop { .. }
@@ -756,7 +729,6 @@ impl Hub {
         let (thread, step) = (agent.thread, found.starts_run());
         self.edit_agent(id, |a| a.queued.retain(|m| m.id != message));
         if step {
-            // It was the start of a pipeline or review loop, which now has nothing to do.
             self.edit_thread(thread, |t| t.run = None);
         }
         Ok(Response::Done)
@@ -830,7 +802,6 @@ impl Hub {
             ));
         }
         if spec.permission != before {
-            // Permissions are fixed when a harness starts. The next prompt resumes it.
             self.close_session(id);
         } else if !self.tell_choice(id, choice(&spec)) {
             let why = "The agent takes no changes at the moment. Stop it or try again.";
@@ -846,7 +817,6 @@ impl Hub {
         if name.is_empty() || name.chars().count() > 40 {
             return Err(invalid("A name has 1 to 40 characters."));
         }
-        // Agents address each other by name.
         let taken = self
             .state
             .thread_agents(thread)
@@ -863,7 +833,6 @@ impl Hub {
         Ok(Response::Done)
     }
 
-    /// Write images to files, which is how harnesses take them, then go on with their paths.
     fn with_images(
         &mut self,
         conn: ConnId,

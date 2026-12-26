@@ -1,9 +1,3 @@
-//! A page of the demo as a PNG, without opening a window:
-//!
-//!     cargo run -p hush-app --features shots --example shots -- <page> <w>x<h> [light] out.png
-//!
-//! Pages are `demo::ROUTES`, `sheet` (the shared components) and `palette`.
-
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{command_palette, demo, nav, shell::Shell, shot::Stage, theme::Appearance};
 use std::{path::PathBuf, process::exit};

@@ -1,6 +1,3 @@
-//! A real hub and store, a harness that follows a script, and a client that keeps a
-//! replica the way the app does.
-
 #![allow(dead_code)]
 
 #[path = "../../../hush-fleet/tests/support/fake_ssh.rs"]
@@ -50,12 +47,10 @@ where
     Arc::new(move |turn| Box::pin(f(turn)))
 }
 
-/// One turn, seen from the inside of the harness.
 #[derive(Clone)]
 pub struct Turn {
     pub prompt: String,
     pub launch: Launch,
-    /// Counts the turns of all agents, from 0.
     pub number: u64,
     events: mpsc::Sender<Event>,
     inbox: mpsc::UnboundedSender<Msg>,
@@ -76,7 +71,6 @@ impl Turn {
         let _ = self.events.send(event).await;
     }
 
-    /// Report a tool call, under its name as the key.
     pub async fn call(&self, agent: Option<String>, name: &str, status: ToolStatus) {
         let body = ItemBody::Tool(ToolCall {
             call_id: name.into(),
@@ -99,7 +93,6 @@ impl Turn {
         .await;
     }
 
-    /// Stream a message in pieces, then finish it.
     pub async fn say(&self, text: &str) {
         self.say_slowly(text, Duration::ZERO).await;
     }
@@ -127,7 +120,6 @@ impl Turn {
         self.emit(item(text, false)).await;
     }
 
-    /// Call one of hush's tools the way the MCP bridge does: with the agent's token.
     pub async fn tool(&self, tool: AgentTool) -> Result<String, String> {
         let env = &self
             .launch
@@ -169,12 +161,10 @@ impl Turn {
         }
     }
 
-    /// Ask the user and wait.
     pub async fn ask(&self, body: RequestBody) -> Option<Answer> {
         self.ask_about(None, body).await
     }
 
-    /// Ask about the tool call with this key.
     pub async fn ask_about(&self, call: Option<String>, body: RequestBody) -> Option<Answer> {
         let key = self.key(&format!("ask{}", ItemId::new()));
         let (tx, rx) = oneshot::channel();
@@ -216,12 +206,10 @@ impl Turn {
     }
 }
 
-/// The machine the daemon believes to run on.
 pub fn here() -> MachineId {
     "00000000-0000-8000-8000-000000000007".parse().unwrap()
 }
 
-/// As if this machine had been measured before: eight cores, two threads each.
 fn measured(store: &mut Store) {
     let core = |index| Core {
         index,
@@ -253,10 +241,8 @@ fn measured(store: &mut Store) {
     }
 }
 
-/// Messages of [`TurnOutcome::Failed`] that end the whole session.
 pub const CRASH: &str = "crash";
 pub const VANISH: &str = "vanish";
-/// A model whose sessions make the adapter panic.
 pub const BUGGY: &str = "buggy";
 
 fn found(kind: HarnessKind, capabilities: Capabilities) -> HarnessStatus {
@@ -282,7 +268,6 @@ pub struct Fake {
     chosen: Arc<Mutex<Vec<Chosen>>>,
 }
 
-/// The model and effort of a [`Command::SetModel`].
 pub type Chosen = (Option<String>, Option<Effort>);
 
 #[async_trait]
@@ -351,7 +336,7 @@ impl Harness for Fake {
                     tokio::select! {
                         outcome = &mut work => break outcome,
                         command = io.commands.recv() => match command {
-                            None => return, // Like a killed process: no farewell.
+                            None => return,
                             Some(Command::Interrupt) => break TurnOutcome::Interrupted,
                             Some(Command::Answer { request, answer }) => {
                                 if let Some(tx) = answers.lock().unwrap().remove(&request) {
@@ -366,7 +351,6 @@ impl Harness for Fake {
                     }
                 };
                 drop(work);
-                // Ways a harness can go down in the middle of a turn.
                 let outcome = match outcome {
                     TurnOutcome::Failed { message } if message == VANISH => return,
                     TurnOutcome::Failed { message } if message == CRASH => {
@@ -388,19 +372,14 @@ impl Harness for Fake {
     }
 }
 
-/// What the replica task saw.
 #[derive(Default)]
 pub struct Seen {
     pub state: State,
     pub seq: u64,
-    /// The last marker that came through, see [`World::check_replica`].
     pub mark: u64,
-    /// Highest number of delegated agents active at once, per thread.
     pub most_running: BTreeMap<ThreadId, usize>,
     pub lagged: bool,
-    /// Samples of machines, latest last.
     pub samples: Vec<MachineSample>,
-    /// Output of jobs, as it was pushed.
     pub output: Vec<(JobId, u64, String)>,
     pub page_changes: Vec<ThreadId>,
 }
@@ -410,9 +389,7 @@ pub struct World {
     pub inbox: mpsc::UnboundedSender<Msg>,
     pub seen: Arc<Mutex<Seen>>,
     pub launches: Arc<Mutex<Vec<Launch>>>,
-    /// While a test holds this, sessions keep starting.
     pub starts: Arc<tokio::sync::Mutex<()>>,
-    /// Every [`Command::SetModel`] that reached a session.
     pub chosen: Arc<Mutex<Vec<Chosen>>>,
     changed: watch::Receiver<u64>,
     pushes: mpsc::Sender<Push>,
@@ -427,7 +404,6 @@ impl World {
         Self::with(Arc::new(tempfile::tempdir().unwrap()), full(), script).await
     }
 
-    /// Start a daemon on a data folder, which may hold an earlier daemon's data.
     pub async fn with(
         dir: Arc<tempfile::TempDir>,
         capabilities: Capabilities,
@@ -510,7 +486,6 @@ impl World {
             .expect("dropped")
     }
 
-    /// A tool call from outside a turn, like one that was still on its way when it ended.
     pub async fn late_call(&self, agent: AgentId, tool: AgentTool) -> Result<String, String> {
         let (reply, answer) = oneshot::channel();
         let call = Msg::Call {
@@ -528,7 +503,6 @@ impl World {
         }
     }
 
-    /// A trusted project in a fresh folder.
     pub async fn project(&self) -> ProjectId {
         let path = self.dir.path().join(format!("project-{}", ItemId::new()));
         std::fs::create_dir(&path).unwrap();
@@ -575,7 +549,6 @@ impl World {
         }
     }
 
-    /// Ask without waiting for the answer, so that the next request follows at once.
     pub fn ask(&self, request: Request) -> oneshot::Receiver<Result<Response, Failure>> {
         self.ask_on(CONN, request)
     }
@@ -608,7 +581,6 @@ impl World {
         .unwrap();
     }
 
-    /// Wait until the replica satisfies `test`.
     pub async fn until<T>(&self, what: &str, mut test: impl FnMut(&State) -> Option<T>) -> T {
         let mut changed = self.changed.clone();
         let wait = async {
@@ -648,7 +620,6 @@ impl World {
         }
     }
 
-    /// Wait until every agent has worked and finished, and nothing is left to deliver.
     pub async fn settled(&self) {
         self.at_rest(|s| {
             let busy = |a: &Agent| !a.queued.is_empty() && a.status != AgentStatus::Stopped;
@@ -658,7 +629,6 @@ impl World {
         .await
     }
 
-    /// Wait until no agent or mode is running, `test` holds, and nothing follows.
     pub async fn at_rest(&self, test: impl Fn(&State) -> bool) {
         let rests = |s: &State| {
             let active = s.agents.values().any(|a| a.status.is_active());
@@ -669,7 +639,6 @@ impl World {
             self.until("everything to finish", |s| rests(s).then_some(()))
                 .await;
             let before = self.seen.lock().unwrap().seq;
-            // The hub may be between two events: it is done only if none followed.
             self.check_replica().await;
             if self.seen.lock().unwrap().seq == before {
                 return;
@@ -688,7 +657,6 @@ impl World {
         }
     }
 
-    /// The prompts one agent was given, oldest first.
     pub async fn prompts(&self, agent: AgentId) -> Vec<String> {
         let thread = self.state().agents[&agent].thread;
         let items = self.transcript(thread).await;
@@ -702,7 +670,6 @@ impl World {
             .collect()
     }
 
-    /// Connect another client and return what it is sent first.
     pub async fn fresh(&self, resume: Option<(DaemonRun, u64)>) -> (Synced, mpsc::Receiver<Push>) {
         let conn = self.next_conn.fetch_add(1, Ordering::SeqCst);
         let (pushes, incoming) = mpsc::channel(100_000);
@@ -716,16 +683,12 @@ impl World {
         (conn, incoming)
     }
 
-    /// The replica must equal what a client connecting now receives.
     pub async fn check_replica(&self) {
         loop {
             let (sync, _pushes) = self.fresh(None).await;
             let Synced::Snapshot { seq, state } = sync else {
                 panic!("expected a snapshot")
             };
-            // The hub had queued every push up to the snapshot before it answered, so
-            // this one comes after them. (Waiting for `seq` itself would not do:
-            // transcript items are only sent to clients with the thread open.)
             let mark = self.next_conn.fetch_add(1, Ordering::SeqCst);
             let push = Push::JobOutput {
                 job: JobId::new(),
@@ -738,7 +701,6 @@ impl World {
             }
             let seen = self.seen.lock().unwrap();
             assert!(!seen.lagged, "a transcript delta did not fit");
-            // Comparable only if nothing has happened since the snapshot.
             if seen.seq <= seq {
                 let mut replica = seen.state.clone();
                 replica.transcripts.clear();
@@ -751,7 +713,6 @@ impl World {
         }
     }
 
-    /// Stop the way a daemon killed by the system does: without a word.
     pub async fn stop(mut self) -> Arc<tempfile::TempDir> {
         let (done, stopped) = oneshot::channel();
         let _ = self.inbox.send(Msg::Shutdown { done });
@@ -870,7 +831,6 @@ pub fn orchestrator(limits: SpawnLimits) -> Orchestration {
     }
 }
 
-/// A git repository with one commit.
 pub fn repository(dir: &Path) -> PathBuf {
     fake_ssh::assert_fixture(dir);
     let repo = dir.join("repo");
@@ -899,7 +859,6 @@ pub fn repository(dir: &Path) -> PathBuf {
     repo
 }
 
-/// Makes `git worktree add` wait, as it does in a large repository.
 pub struct SlowCheckout(PathBuf);
 
 impl SlowCheckout {
@@ -909,7 +868,6 @@ impl SlowCheckout {
         let wait = "#!/bin/sh\nhere=$(dirname \"$0\")\ntouch \"$here/begun\"\n\
                     until [ -e \"$here/go\" ]; do sleep 0.05; done\n";
         fake_ssh::script_file(&hook, wait);
-        // The user's own configuration may name another folder for hooks.
         let config = ["config", "core.hooksPath"].map(std::ffi::OsStr::new);
         let git = fake_ssh::command("git")
             .args(config)
@@ -934,7 +892,6 @@ impl SlowCheckout {
         panic!("git never got to the checkout");
     }
 
-    /// Let it go on, and give git time to finish.
     pub async fn finish(&self) {
         std::fs::write(self.0.join("go"), "").unwrap();
         tokio::time::sleep(Duration::from_millis(1500)).await;

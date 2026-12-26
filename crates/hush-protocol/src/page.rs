@@ -7,12 +7,10 @@ pub const HISTORY_LIMIT: usize = 50;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
-    /// Zero until the first save.
     pub revision: u64,
     pub markdown: String,
     pub agent: Option<AgentId>,
     pub updated_at: Timestamp,
-    /// Newest first, even when reading an older revision.
     pub history: Vec<Revision>,
 }
 

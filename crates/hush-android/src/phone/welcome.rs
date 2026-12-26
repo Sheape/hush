@@ -1,5 +1,3 @@
-//! Before the first machine is paired.
-
 use gpui_kit::{
     assets::IconName,
     component::{

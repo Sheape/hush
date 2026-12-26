@@ -1,8 +1,3 @@
-//! The states of the composer and the page for a new thread that the demo's own pages
-//! do not show, as `target/shots/app/compose-*.png`:
-//!
-//!     cargo run -p hush-app --features shots --example compose -- [part of a name]
-
 use gpui_kit::{
     AppContext as _, ClipboardItem, ElementId, Image, ImageFormat, ScrollDelta, point, px, size,
     test::TestWindowExt as _,
@@ -64,7 +59,6 @@ fn show(stage: &mut Stage, page: &'static str) {
     stage.act(|_, cx| nav::go(demo::route(page, cx).unwrap(), cx));
 }
 
-/// `page` with these requests, asked in this order.
 fn asked(stage: &mut Stage, page: &'static str, bodies: Vec<RequestBody>) {
     show(stage, page);
     stage.act(|_, cx| {
@@ -86,7 +80,6 @@ fn asked(stage: &mut Stage, page: &'static str, bodies: Vec<RequestBody>) {
     });
 }
 
-/// Change the lead of the thread on screen.
 fn change_lead(stage: &mut Stage, change: impl FnOnce(&mut Agent)) {
     stage.act(|_, cx| {
         let Route::Thread(thread) = nav::current(cx) else {
@@ -103,7 +96,6 @@ fn waiting(text: &str) -> Message {
     Message::user(text, Vec::new())
 }
 
-/// No machine of this daemon has these harnesses.
 fn without(stage: &mut Stage, missing: &[HarnessKind]) {
     stage.act(|_, cx| {
         let machines: Vec<Machine> = {
@@ -271,7 +263,6 @@ fn scenes() -> Vec<(String, Scene)> {
                     window.scroll(("mode", Mode::Solo as usize), down, cx);
                 });
                 stage.act(|window, cx| {
-                    // Slots get new ids when the suggestion changes with what is there.
                     let slot = |at: usize| (ElementId::from(("slot-spec", at)), "button");
                     let first = (0..9).find(|at| window.try_find(slot(*at)).is_some());
                     window.click(slot(first.expect("one agent")), cx)

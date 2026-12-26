@@ -1,5 +1,3 @@
-//! The two small dialogs of a thread: a link, and who an agent is.
-
 use crate::{
     fleet::FleetExt as _,
     theme::ActiveHush as _,
@@ -26,7 +24,6 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// Replace the links of a thread with what `change` makes of them.
 pub fn change_links(thread: ThreadId, change: impl FnOnce(&mut Vec<Link>), cx: &mut App) {
     let Some((daemon, mut links)) = ({
         let fleet = cx.fleet();
@@ -46,7 +43,6 @@ pub fn change_links(thread: ThreadId, change: impl FnOnce(&mut Vec<Link>), cx: &
 
 struct LinkForm {
     thread: ThreadId,
-    /// The one being edited, by its address; otherwise it is new.
     old: Option<String>,
     url: Entity<InputState>,
     title: Entity<InputState>,
@@ -54,8 +50,6 @@ struct LinkForm {
     _subscription: Subscription,
 }
 
-/// Add a link, or edit the one with the address `old`. A web address in the clipboard
-/// is filled in, since that is where it usually comes from.
 pub fn link(thread: ThreadId, old: Option<&Link>, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
@@ -84,7 +78,7 @@ pub fn link(thread: ThreadId, old: Option<&Link>, window: &mut Window, cx: &mut 
             _subscription: cx.subscribe(&url, |this: &mut LinkForm, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.problem = None;
-                    cx.notify(); // the name it would get
+                    cx.notify();
                 }
             }),
             url,
@@ -103,7 +97,6 @@ impl LinkForm {
         Link::new(&self.url.read(cx).value(), Some(title.into()))
     }
 
-    /// Whether the dialog can close.
     fn save(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(link) = self.read(cx) else {
             self.problem = Some("Paste a web address that starts with https:// or http://.");
@@ -159,14 +152,12 @@ struct PersonaForm {
     agent: AgentId,
     harness: HarnessKind,
     name: Entity<InputState>,
-    /// The face in use and others to choose from.
     faces: Vec<u64>,
     chosen: u64,
 }
 
 const FACES: usize = 12;
 
-/// Rename an agent and choose its face.
 pub fn persona(agent: AgentId, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
@@ -191,7 +182,6 @@ pub fn persona(agent: AgentId, window: &mut Window, cx: &mut App) {
     name.update(cx, |input, cx| input.focus(window, cx));
 }
 
-/// A face and eleven that follow from it.
 fn others(seed: u64) -> Vec<u64> {
     std::iter::successors(Some(seed), |seed| Some(mix(*seed)))
         .take(FACES)
@@ -286,7 +276,6 @@ impl Render for PersonaForm {
     }
 }
 
-/// `save` says whether the dialog can close. Enter saves, Escape leaves.
 fn dialog<F: Render>(
     title: &'static str,
     form: Entity<F>,

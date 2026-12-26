@@ -1,18 +1,10 @@
-//! What each vendor's terms say about running its program from hush. Shown once, before
-//! a harness is first used. Not legal advice, and terms change: the research behind it is
-//! in `docs/research/`.
-
 use crate::harness::HarnessKind;
 
-/// The day the sources were last read.
 pub const CHECKED: &str = "2026-12-25";
 
 pub struct Note {
-    /// The user could lose access to a plan or an account.
     pub caution: bool,
-    /// What the terms say about use like hush's.
     pub says: &'static str,
-    /// What to do about it.
     pub advice: &'static str,
     pub url: &'static str,
 }

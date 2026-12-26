@@ -1,5 +1,3 @@
-//! The composer where it stands: over a page, with quotes, and beside a side conversation.
-
 use futures_util::FutureExt as _;
 use gpui_kit::{
     prelude::*,
@@ -24,11 +22,10 @@ use hush_core::{
     time::Timestamp,
 };
 use hush_protocol::Request as Ask;
-use std::{prelude::v1::test, rc::Rc, time::Duration}; // not GPUI's
+use std::{prelude::v1::test, rc::Rc, time::Duration};
 
 const PAGE: Size<Pixels> = size(px(1000.), px(900.));
 
-/// A page with a composer over it. Both hear clicks.
 struct Page {
     composer: Entity<Composer>,
     floats: bool,
@@ -270,7 +267,6 @@ impl Desk {
         self.cx.update(|cx| cx.fleet().thread(thread).unwrap().lead)
     }
 
-    /// Nothing can be sent to the lead any more: this harness is signed out in the demo.
     fn break_lead(&mut self) {
         let lead = self.lead();
         self.cx.update(|cx| {
@@ -354,7 +350,7 @@ fn a_quote_waits_in_its_thread_and_leads_the_message() {
     assert!(desk.shows(("quote", 0_usize)));
     desk.press("enter");
     assert!(sent().is_empty(), "a quote alone asks for nothing");
-    desk.open_composer(); // as after a visit to another page
+    desk.open_composer();
     assert!(desk.shows(("quote", 0_usize)));
     desk.composer(|composer, window, cx| composer.write(window, cx));
     desk.write("Make it Monday");

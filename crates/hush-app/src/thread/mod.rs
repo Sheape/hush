@@ -1,6 +1,3 @@
-//! One thread: its header, its agents, what they said, and its side panel. See
-//! "Thread" in `docs/design/app.md`.
-
 mod agent_strip;
 mod echo;
 mod focus;
@@ -178,13 +175,10 @@ pub(crate) fn init(cx: &mut App) {
     });
 }
 
-/// The open threads, for actions that come from anywhere: the focus may be in the
-/// sidebar or nowhere.
 #[derive(Default)]
 struct Views(HashMap<ThreadId, (WeakEntity<ThreadView>, AnyWindowHandle)>);
 impl Global for Views {}
 
-/// Do something in the thread on screen.
 fn act_on<A: Action>(
     cx: &mut App,
     act: impl Fn(&mut ThreadView, &mut Window, &mut Context<ThreadView>) + Clone + 'static,
@@ -197,7 +191,6 @@ fn act_on<A: Action>(
             return;
         };
         let act = act.clone();
-        // The window is busy handling the action until this returns.
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
                 view.update(cx, |this, cx| act(this, window, cx))
@@ -206,7 +199,6 @@ fn act_on<A: Action>(
     });
 }
 
-/// Go to the thread of an agent and look at that agent.
 pub fn open_agent(agent: AgentId, cx: &mut App) {
     let thread = cx.fleet().agent(agent).map(|a| a.thread);
     if let Some(thread) = thread {
@@ -219,14 +211,11 @@ pub struct ThreadView {
     focused: Entity<Focused>,
     header: Entity<Header>,
     strip: Entity<Strip>,
-    /// Made once the thread is known, which can be after the view.
     talk: Option<Talk>,
-    /// Made when they are first looked at, and kept as they were left.
     map: Option<Entity<Map>>,
     page: Option<Entity<ThreadPage>>,
     echo: Entity<Echo>,
     composer: Entity<Composer>,
-    /// The view that was drawn last, and whether someone was carried over it.
     shown: View,
     carrying: bool,
     _subscriptions: Vec<Subscription>,
@@ -266,7 +255,6 @@ impl ThreadView {
             shown: focused.read(cx).view,
             carrying: false,
             _subscriptions: vec![
-                // Whether the thread is there at all.
                 fleet::on_change([Topic::Threads], cx, |this, _, cx| {
                     if this.talk.is_none() || cx.fleet().thread(this.thread).is_none() {
                         cx.notify();
@@ -338,7 +326,6 @@ impl ThreadView {
         page.clone()
     }
 
-    /// `None` while the thread is not known, or no longer.
     fn talk(&mut self, cx: &mut Context<Self>) -> Option<AnyView> {
         let lanes = {
             let fleet = cx.fleet();
@@ -366,7 +353,6 @@ impl ThreadView {
         })
     }
 
-    /// Lies over the chat and its composer while someone is carried.
     fn landing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let primary = cx.theme().primary;
         let ground = cx.theme().background;
@@ -403,7 +389,6 @@ impl ThreadView {
         deferred(area).with_priority(1)
     }
 
-    /// Someone was dropped on the chat.
     fn land(&mut self, carried: &Carried, window: &mut Window, cx: &mut Context<Self>) {
         match carried.who {
             Who::Agent(agent) => {
@@ -423,7 +408,6 @@ impl ThreadView {
         }
     }
 
-    /// Those on screen, the one with the focus first.
     fn transcripts(&self, cx: &App) -> Vec<Entity<Transcript>> {
         match &self.talk {
             Some(Talk::Together(transcript)) => vec![transcript.clone()],
@@ -432,7 +416,6 @@ impl ThreadView {
         }
     }
 
-    /// Look at the next agent, or the one before. Everyone comes before the first.
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let agents = family(&cx.fleet(), self.thread);
         let now = self.focused.read(cx).agent;
@@ -445,7 +428,6 @@ impl ThreadView {
     }
 }
 
-/// The agents of a thread, each followed by those it started, with their depth.
 fn family(fleet: &Fleet, thread: ThreadId) -> Vec<(AgentId, usize)> {
     let agents: Vec<(AgentId, Option<AgentId>)> = fleet
         .thread_agents(thread)
@@ -470,7 +452,6 @@ fn family(fleet: &Fleet, thread: ThreadId) -> Vec<(AgentId, usize)> {
     found
 }
 
-/// Interrupt all agents of a thread. Asks first if that is more than one.
 fn stop_everything(thread: ThreadId, window: &mut Window, cx: &mut App) {
     let (daemon, running) = {
         let fleet = cx.fleet();
@@ -505,12 +486,10 @@ fn stop_everything(thread: ThreadId, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Whether it works, as far as anyone can know: of a lost machine only what was is known.
 fn is_active(agent: &Of<Agent>) -> bool {
     agent.online && agent.status.is_active()
 }
 
-/// The state of an agent in words, and the status to ring its face with.
 fn state(agent: &Of<Agent>) -> (Tone, &'static str, AgentStatus) {
     let status = agent.status;
     match status {
@@ -523,7 +502,6 @@ fn state(agent: &Of<Agent>) -> (Tone, &'static str, AgentStatus) {
     }
 }
 
-/// "Lead" says nothing where there is only one agent without a parent.
 fn role(agent: &Of<Agent>) -> Option<SharedString> {
     (agent.role != "Lead" && !agent.role.is_empty()).then(|| agent.role.clone().into())
 }
@@ -540,7 +518,7 @@ impl Render for ThreadView {
         self.shown = self.focused.read(cx).view;
         self.carrying = self.focused.read(cx).is_carrying();
         let view = match self.shown {
-            View::Chat if lanes => talk.into_any_element(), // each lane is cached by itself
+            View::Chat if lanes => talk.into_any_element(),
             View::Chat => cached(talk, window),
             View::Map => cached(self.map(cx), window),
             View::Page => cached(self.page(window, cx), window),
@@ -569,7 +547,6 @@ impl Render for ThreadView {
                     .when(self.shown == View::Map, |this| {
                         this.child(deferred(self.echo.clone()))
                     })
-                    // As tall as its text, so not cached.
                     .child(self.composer.clone())
                     .when(self.carrying && self.shown == View::Chat, |this| {
                         this.child(self.landing(cx))

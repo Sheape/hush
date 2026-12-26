@@ -3,7 +3,6 @@ use crate::fleet::FleetExt as _;
 use gpui_kit::{App, SharedString};
 use hush_core::harness::HarnessKind;
 
-/// What a line of the table is called.
 pub struct Name {
     pub title: SharedString,
     pub detail: Option<SharedString>,
@@ -40,7 +39,6 @@ pub fn name(key: &Key, cx: &App) -> Name {
         Key::Project(None) => plain("Deleted projects"),
         Key::Project(Some(id)) => match fleet.project(*id) {
             Some(project) => {
-                // Two machines often have a project of the same name.
                 let machine = fleet.machine_of(project.daemon);
                 Name {
                     detail: machine.map(|m| m.name.clone().into()),

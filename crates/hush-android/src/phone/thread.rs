@@ -1,5 +1,3 @@
-//! A thread, and on a second page all that stands around it on a large screen.
-
 use super::{Phone, bar};
 use gpui_kit::{
     assets::IconName,
@@ -25,7 +23,6 @@ pub struct ThreadScreen {
     thread: ThreadId,
     page: Page,
     phone: WeakEntity<Phone>,
-    /// The title, the links and the mode, for the second page.
     header: Entity<Header>,
     details: bool,
     _subscriptions: [Subscription; 1],
@@ -52,7 +49,6 @@ impl ThreadScreen {
         }
     }
 
-    /// Show what one came for.
     pub fn show_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page.show_spot(cx) {
             self.details = false;
@@ -63,7 +59,6 @@ impl ThreadScreen {
         }
     }
 
-    /// Whether there was something of its own to go back from.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if std::mem::take(&mut self.details) {
             cx.notify();

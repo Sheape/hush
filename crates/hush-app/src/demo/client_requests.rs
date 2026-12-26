@@ -1,5 +1,3 @@
-//! What the made-up daemons answer.
-
 use super::state::said;
 use hush_core::{
     agent::*,
@@ -30,8 +28,6 @@ thread_local! {
     static HEARD: RefCell<VecDeque<Request>> = const { RefCell::new(VecDeque::new()) };
 }
 
-/// What the daemons were asked since the last call, oldest first, at most the last 64.
-/// For tests: an answer leaves no other trace here.
 pub fn heard() -> Vec<Request> {
     HEARD.take().into()
 }
@@ -70,7 +66,6 @@ fn find<'a, K: Ord, T>(table: &'a BTreeMap<K, T>, id: &K, what: &str) -> Result<
 impl Desk<'_> {
     fn apply(&mut self, event: Event) {
         self.topics.push(Topic::of(&event));
-        // Only a delta can diverge, and none are made here.
         let _ = self.view.state.apply(event);
     }
 
@@ -112,7 +107,6 @@ impl Desk<'_> {
                 trusted,
             } => {
                 if let Some(known) = state.projects.values().find(|p| p.path == path) {
-                    // The daemon looks at it again, and someone ran `git init` meanwhile.
                     let project = Project {
                         is_git: true,
                         ..known.clone()
@@ -718,7 +712,6 @@ impl Desk<'_> {
         self.usable(t.lead)
     }
 
-    /// A signed-out harness takes no messages.
     fn usable(&self, agent: AgentId) -> Result<(), Failure> {
         let state = &self.view.state;
         let agent = find(&state.agents, &agent, "agent")?;
@@ -786,7 +779,6 @@ impl Desk<'_> {
         let state = &self.view.state;
         let info = find(&state.machines, &machine, "machine")?.info.as_ref();
         let info = info.ok_or_else(|| Failure::new(ErrorCode::Conflict, "It is offline."))?;
-        // A new claim replaces the agent's last one on that machine.
         let mut leases = state.leases.values();
         let own = leases.find(|l| l.machine == machine && l.agent == agent);
         let own = own.map(|l| l.id);
@@ -852,7 +844,6 @@ impl Desk<'_> {
         Ok(Response::Job { job })
     }
 
-    /// Splits what each agent spent over the days asked for, more on some than others.
     fn usage(&self, query: &hush_protocol::usage::Query) -> Response {
         let state = &self.view.state;
         let day = Duration::from_secs(86_400).as_millis() as i64;
@@ -870,7 +861,6 @@ impl Desk<'_> {
             {
                 continue;
             }
-            // Without days it is everything the agent spent.
             let daily = query.by.contains(&Group::Day);
             for date in if daily { first } else { last }..=last {
                 let weekend = (date + 4).rem_euclid(7) % 6 == 0;
@@ -878,8 +868,6 @@ impl Desk<'_> {
                 if daily && (share < 45 || weekend && share < 85) {
                     continue;
                 }
-                // At one moment of the day, or a day asked for in two parts, as when the
-                // clocks change, would count twice.
                 let at = date * day - offset + day / 2 + i64::from(share as u32) * 60_000;
                 if daily && !(query.from.0..query.to.0).contains(&at) {
                     continue;
@@ -896,7 +884,7 @@ impl Desk<'_> {
                     thread: has(Group::Thread).then_some(agent.thread),
                     agent: has(Group::Agent).then_some(agent.id),
                     on_plan: match agent.spec.harness {
-                        HarnessKind::Freehand => None, // never says
+                        HarnessKind::Freehand => None,
                         harness => Some(harness != HarnessKind::DeepSeek),
                     }
                     .filter(|_| has(Group::OnPlan)),
@@ -928,7 +916,6 @@ impl Desk<'_> {
     }
 }
 
-/// `YYYY-MM-DD` of a day counted from 1970, after Howard Hinnant's `civil_from_days`.
 fn civil(days: i64) -> String {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

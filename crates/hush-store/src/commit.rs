@@ -1,5 +1,3 @@
-//! Committing events to the database.
-
 use crate::{Error, LOG_KEEP, Result, Store, encode, read, usage};
 use hush_core::{
     agent::AgentStatus,
@@ -15,9 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long streamed text may wait before a commit forces it to disk.
 const SYNC_EVERY: Duration = Duration::from_secs(1);
-/// Prune in batches, so that most commits do not pay for it.
 const PRUNE_EVERY: u64 = LOG_KEEP / 10;
 
 pub struct Recovery {
@@ -27,17 +23,6 @@ pub struct Recovery {
 }
 
 impl Store {
-    /// Store `events` in order, all or nothing, and return them numbered.
-    ///
-    /// Broadcast the result, not what was passed in. The `total` of each
-    /// [`Event::Usage`] has become the sum over the agent's stored records, and limit
-    /// windows whose percentage is not a number are gone, since JSON cannot hold
-    /// them. Streaming text takes no number: an [`Event::ItemDelta`] comes back in
-    /// its place with the `seq` of the event before it.
-    ///
-    /// Events that belong to a thread are refused with [`Error::UnknownThread`] if
-    /// it does not exist, so an agent that outlives its deleted thread cannot bring
-    /// parts of it back.
     pub fn commit(&mut self, events: Vec<Event>) -> Result<Vec<Sequenced>> {
         if events.is_empty() {
             return Ok(vec![]);
@@ -118,7 +103,6 @@ impl Store {
     }
 }
 
-/// Store one event. Returns whether it went into the log.
 fn write(tx: &Connection, seq: u64, event: &mut Event) -> Result<bool> {
     let thread = match event {
         Event::Agent { agent } => Some(agent.thread),
@@ -175,7 +159,6 @@ fn write(tx: &Connection, seq: u64, event: &mut Event) -> Result<bool> {
         Event::LeaseReleased { lease } => remove(tx, "lease", lease)?,
         Event::Job { job } => put(tx, "job", job.id, &json)?,
         Event::JobRemoved { job } => remove(tx, "job", job)?,
-        // There is only the latest.
         Event::Sync { .. } => put(tx, "sync", "run", &json)?,
         Event::Limits { limits } => {
             let key = (limits.harness, limits.machine, &limits.account);
@@ -203,7 +186,6 @@ fn remove(tx: &Connection, kind: &str, id: impl Display) -> Result<()> {
     Ok(())
 }
 
-/// Usage records stay: the money is spent, and charts must keep saying so.
 fn delete_thread(tx: &Connection, thread: ThreadId) -> Result<()> {
     let id = thread.to_string();
     for sql in [
@@ -255,7 +237,6 @@ fn put_item(tx: &Connection, seq: u64, item: &mut Item) -> Result<()> {
     if let ItemBody::Prompt { text, .. } | ItemBody::Text { text } = &item.body {
         tx.prepare_cached("DELETE FROM search WHERE rowid = ?1")?
             .execute([n])?;
-        // Text still being written is indexed once, when it is complete.
         if !item.streaming {
             tx.prepare_cached("INSERT INTO search (rowid, text) VALUES (?1, ?2)")?
                 .execute(params![n, text])?;
@@ -264,8 +245,6 @@ fn put_item(tx: &Connection, seq: u64, item: &mut Item) -> Result<()> {
     Ok(())
 }
 
-/// The same rules as [`hush_core::state::State::apply`]: text that is already there
-/// is skipped, a gap is an error.
 fn append_text(
     tx: &Connection,
     seq: u64,

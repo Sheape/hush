@@ -1,6 +1,3 @@
-//! A passage of the page someone was asked about, and what they answered. Both are read
-//! back from the thread's messages, so nothing about them has to be stored.
-
 use hush_core::{
     ids::{AgentId, ItemId},
     time::Timestamp,
@@ -15,7 +12,6 @@ const NAME: &str = "passage";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage {
     pub revision: u64,
-    /// Where it starts, both counted from 1, the column in characters.
     pub line: usize,
     pub column: usize,
     pub text: String,
@@ -41,7 +37,6 @@ impl Passage {
         }
     }
 
-    /// All the agent gets: this passage and how to answer. What the user asks follows.
     pub fn prompt(&self) -> String {
         let (revision, line, column) = (self.revision, self.line, self.column);
         let quoted: Vec<String> = self
@@ -61,7 +56,6 @@ impl Passage {
         )
     }
 
-    /// The first passage in a message, and what follows it.
     fn read(message: &str) -> Option<(Self, &str)> {
         let (_, message) = message.split_once(ABOUT)?;
         let (place, rest) = message.split_once(":\n\n")?;
@@ -84,8 +78,6 @@ impl Passage {
         ))
     }
 
-    /// Where it is on the page now. `None` if its words changed, or if they moved and
-    /// stand there more than once: then nobody can say which ones were meant.
     pub fn find(&self, page: &str) -> Option<Range<usize>> {
         if self.text.is_empty() {
             return None;
@@ -110,8 +102,6 @@ impl Passage {
     }
 }
 
-/// A message about passages as the user means it, without what tells the agent how to
-/// answer: each passage with its place, and then the user's own words.
 pub fn asked(message: &str) -> Option<(Vec<Passage>, &str)> {
     let mut rest = message;
     let mut passages = Vec::new();
@@ -126,7 +116,6 @@ pub fn asked(message: &str) -> Option<(Vec<Passage>, &str)> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Question {
-    /// The message, and which of its passages this is.
     pub id: (ItemId, usize),
     pub agent: AgentId,
     pub passage: Passage,
@@ -137,17 +126,11 @@ pub struct Question {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Waiting,
-    /// The agent stopped without a word.
     None,
-    /// It said something, but gave no other words for the passage.
     Said(ItemId),
-    Suggests {
-        text: String,
-        at: Timestamp,
-    },
+    Suggests { text: String, at: Timestamp },
 }
 
-/// What was asked about the page and what came of it, oldest first.
 pub fn questions(items: &[Item], works: impl Fn(AgentId) -> bool) -> Vec<Question> {
     let mut asked: Vec<Question> = Vec::new();
     for item in items {
@@ -166,7 +149,6 @@ pub fn questions(items: &[Item], works: impl Fn(AgentId) -> bool) -> Vec<Questio
                     continue;
                 }
                 let new = suggestions(text);
-                // With fewer answers than passages nobody can say which is for which.
                 let clear = new.len() == open.len();
                 for (question, at) in open.iter_mut().zip(0..) {
                     let new = new.get(at).filter(|_| clear);
@@ -181,7 +163,6 @@ pub fn questions(items: &[Item], works: impl Fn(AgentId) -> bool) -> Vec<Questio
             _ => {}
         }
     }
-    // Only the last question can be what an agent is working on.
     let agents: BTreeSet<AgentId> = asked.iter().map(|q| q.agent).collect();
     for agent in agents.into_iter().filter(|agent| works(*agent)) {
         for question in last_of(&mut asked, agent).into_iter().flatten() {
@@ -210,14 +191,12 @@ fn read(item: &Item, message: &str) -> Vec<Question> {
     passages.into_iter().enumerate().map(question).collect()
 }
 
-/// The passages of the last message to an agent that has any.
 fn last_of(asked: &mut [Question], agent: AgentId) -> Option<&mut [Question]> {
     let last = asked.iter().rposition(|q| q.agent == agent)?;
     let first = last - asked[last].id.1;
     Some(&mut asked[first..=last])
 }
 
-/// The blocks named `passage` in an answer, as far as they are complete.
 fn suggestions(answer: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut open: Option<(usize, Vec<&str>)> = None;
@@ -238,7 +217,6 @@ fn suggestions(answer: &str) -> Vec<String> {
     found
 }
 
-/// A block cannot say whether its passage ended with a line break.
 fn fit(new: &str, old: &str) -> String {
     match old.ends_with('\n') {
         true => format!("{new}\n"),

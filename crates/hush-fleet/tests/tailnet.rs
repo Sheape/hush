@@ -1,17 +1,12 @@
-//! Recorded answers of the Tailscale CLI, given by a stand-in for it.
-
 use hush_fleet::tailnet::{TailnetError, Tailscale};
 use std::{fs, os::unix::fs::symlink, path::PathBuf};
 use tempfile::TempDir;
 
-/// A `tailscale` that runs `script` and answers with a fixture as `$1`.
 fn cli(fixture: &str, script: &str) -> (TempDir, Tailscale) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("tailscale");
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let answer = fixtures.join(fixture);
-    // Linux refuses to run a program that was just written if another test starts one at
-    // that moment, so the program is a link and only what it reads is new.
     symlink(fixtures.join("tailscale"), &path).unwrap();
     let script = format!("answer='{}'\n{script}\n", answer.display());
     fs::write(directory.path().join("script"), script).unwrap();
@@ -28,7 +23,6 @@ async fn lists_machines_that_could_be_added() {
         .iter()
         .map(|p| (&*p.name, &*p.os, p.online, p.owner.as_deref().unwrap()))
         .collect();
-    // Not in it: two phones and a machine whose key expired.
     let expected = [
         ("host-7", "linux", true, "user-2@example.com"),
         ("host-8", "linux", true, "tag:t1"),
@@ -100,7 +94,6 @@ async fn a_stranger_is_no_error_but_a_failure_is() {
     assert!(error.to_string().contains("no daemon"));
 }
 
-/// Asks the real one. Changes nothing.
 #[tokio::test]
 #[ignore = "needs Tailscale"]
 async fn live() {

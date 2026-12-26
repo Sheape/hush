@@ -1,7 +1,3 @@
-//! Draws the app's icon: the hermit crab on a rounded square, as macOS lays icons out.
-//!
-//!     cargo run -p hush-avatar --example icon -- icon.png
-
 use hush_avatar::{Mascot, Mood};
 use resvg::{
     tiny_skia::{FillRule, Mask, PathBuilder, Pixmap, Rect, Transform},
@@ -9,7 +5,6 @@ use resvg::{
 };
 
 const CANVAS: f32 = 1024.0;
-/// Apple's grid: the square leaves room around it for the shadow the Dock draws.
 const SQUARE: f32 = 824.0;
 const CORNER: f32 = 186.0;
 
@@ -37,7 +32,6 @@ fn main() {
 }
 
 fn rounded_square(margin: f32) -> resvg::tiny_skia::Path {
-    // How far a curve's handles reach to look like a quarter of a circle.
     const ROUND: f32 = 0.5523;
     let square = Rect::from_xywh(margin, margin, SQUARE, SQUARE).expect("a non-empty square");
     let (l, t, r, b) = (square.left(), square.top(), square.right(), square.bottom());

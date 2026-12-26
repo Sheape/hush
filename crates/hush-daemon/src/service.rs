@@ -1,5 +1,3 @@
-//! The running daemon: the hub on its thread, the server in front of it, and a clock.
-
 use crate::{
     hub::{Caller, ConnId, Host, Hub, Msg},
     machine,
@@ -29,13 +27,9 @@ use tokio::{
 pub struct Options {
     pub data_dir: PathBuf,
     pub socket: PathBuf,
-    /// The `hush` program, which harnesses run as `hush mcp`.
     pub exe: PathBuf,
-    /// Holds `fleet.toml` and `skills/`, for configuring all machines.
     pub config_dir: PathBuf,
-    /// Listen on the tailnet, on this port.
     pub tailnet: Option<u16>,
-    /// Further addresses, for networks the user trusts.
     pub listen: Vec<SocketAddr>,
 }
 
@@ -54,7 +48,6 @@ pub enum Error {
     Stopped(String),
 }
 
-/// Run until `stop` completes.
 pub async fn run(
     options: Options,
     harnesses: Vec<Arc<dyn Harness>>,
@@ -121,18 +114,14 @@ pub async fn run(
     result
 }
 
-/// The addresses to listen on. One may be taken by another program for now, or appear
-/// later: Tailscale can start after the daemon, and its address can change.
 struct Doors {
     fixed: Vec<SocketAddr>,
     tailnet: Option<u16>,
     looked: Option<Instant>,
     open: Vec<SocketAddr>,
-    /// The others: when to try again, and how long to wait after that.
     closed: HashMap<SocketAddr, (Instant, Duration)>,
 }
 
-/// How often to look for new tailnet addresses.
 const LOOK: Duration = Duration::from_secs(20);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(60);
@@ -148,14 +137,12 @@ impl Doors {
         }
     }
 
-    /// Open what can be opened now. Only an address that must not be used is an error.
     async fn open(&mut self, server: &Server) -> Result<(), server::Error> {
         let now = Instant::now();
         if self.looked.is_none_or(|at| now - at >= LOOK) {
             self.looked = Some(now);
             let mut wanted = self.fixed.clone();
             wanted.extend(self.tailnet.into_iter().flat_map(tailnet_addresses));
-            // An old address of the tailnet does not come back.
             self.closed.retain(|addr, _| wanted.contains(addr));
             for addr in wanted.into_iter().filter(|a| !self.open.contains(a)) {
                 self.closed.entry(addr).or_insert((now, FIRST_RETRY));
@@ -170,7 +157,6 @@ impl Doors {
                 }
                 Err(error @ server::Error::Exposed(_)) => return Err(error),
                 Err(error) => {
-                    // Once is enough.
                     if *pause == FIRST_RETRY {
                         tracing::warn!(%addr, %error, "cannot listen yet, will try again");
                     }
@@ -190,8 +176,6 @@ fn tailnet_addresses(port: u16) -> Vec<SocketAddr> {
     ours.map(|i| SocketAddr::new(i.ip(), port)).collect()
 }
 
-/// Internet providers give out addresses from Tailscale's IPv4 range too, but not on a
-/// tunnel that a program on this machine made.
 fn is_tunnel(interface: &str) -> bool {
     if cfg!(target_os = "macos") {
         interface.starts_with("utun")
@@ -216,7 +200,6 @@ fn private_dir(path: &PathBuf) -> Result<(), Error> {
     })
 }
 
-/// Passes what connections ask on to the hub.
 struct Front(mpsc::UnboundedSender<Msg>);
 
 #[async_trait::async_trait]

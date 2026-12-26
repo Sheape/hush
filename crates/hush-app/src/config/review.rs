@@ -1,10 +1,7 @@
-//! The plans on screen and what the user decided about them.
-
 use crate::fleet::DaemonId;
 use hush_core::ids::MachineId;
 use hush_protocol::sync::{ChangeId, MachinePlan, Pick, Picks, Plan, PlanId, Selection};
 
-/// What one daemon would do. Only the daemon that made a plan can apply it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Share {
     pub daemon: DaemonId,
@@ -14,23 +11,17 @@ pub struct Share {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Review {
     shares: Vec<Share>,
-    /// Machines nobody could look at, each with the reason as its error.
     left_out: Vec<MachinePlan>,
     picks: Picks,
 }
 
-/// What the user agreed to: these plans as they were shown, and these picks. Only
-/// [`Review::accept`] makes one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Accepted {
     orders: Vec<Order>,
-    /// How many changes go to which machines. Machines without any are left out.
     pub counts: Vec<(MachineId, usize)>,
-    /// Changes left out because the machine's side stays.
     pub kept: usize,
 }
 
-/// One daemon's part of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Order {
     pub daemon: DaemonId,
@@ -43,7 +34,6 @@ impl Accepted {
     pub fn total(&self) -> usize {
         self.counts.iter().map(|(_, count)| count).sum()
     }
-    /// Only daemons that have something to do.
     pub fn orders(&self) -> &[Order] {
         &self.orders
     }
@@ -66,7 +56,6 @@ impl Review {
         &self.shares
     }
 
-    /// Every machine once, those left out at the end.
     pub fn machines(&self) -> impl Iterator<Item = &MachinePlan> + Clone {
         planned(&self.shares).chain(&self.left_out)
     }
@@ -91,7 +80,6 @@ impl Review {
         self.left_out = left_out;
     }
 
-    /// How many changes wait for a choice, made or not.
     pub fn conflicts(&self) -> usize {
         let changes = self.machines().flat_map(|part| &part.changes);
         changes.filter(|change| change.conflict.is_some()).count()

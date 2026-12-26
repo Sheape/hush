@@ -1,5 +1,3 @@
-//! The manifest with the files beside it.
-
 use crate::{
     edit::MARKDOWN,
     manifest::{Manifest, ManifestError, Name},
@@ -12,20 +10,16 @@ use std::{collections::BTreeMap, fs, path::Path};
 pub const MANIFEST: &str = "fleet.toml";
 pub const SKILLS: &str = "skills";
 
-/// Everything to hand out, read once.
 #[derive(Debug, Clone)]
 pub struct Source {
-    /// The manifest as it was written.
     text: String,
     pub manifest: Manifest,
     pub(crate) instructions: Option<String>,
     pub(crate) skills: BTreeMap<Name, Tree>,
-    /// Skills that are there but cannot be handed out. Machines keep what they have.
     pub(crate) broken: BTreeMap<Name, String>,
 }
 
 impl Source {
-    /// Read `fleet.toml`, `skills/` and the instructions from hush's configuration folder.
     pub fn load(dir: &Path) -> Result<Self, ManifestError> {
         let read = |name: &str| {
             fs::read_to_string(dir.join(name)).map_err(|e| error(format!("{name}: {e}")))
@@ -37,7 +31,6 @@ impl Source {
         let instructions = instructions.map(|i| read(&i.file)).transpose()?;
         let (mut skills, mut broken) = (BTreeMap::new(), BTreeMap::new());
         if manifest.skills.any() {
-            // Without this check a folder gone missing would empty every machine.
             let folder = fs::read_dir(dir.join(SKILLS));
             let folder = folder.map_err(|e| error(format!("{SKILLS}: {e}")))?;
             for item in folder {
@@ -86,10 +79,8 @@ impl Source {
         })
     }
 
-    /// Everything as one value, for a daemon on another machine.
     pub fn hand_over(&self) -> Result<Configuration, ManifestError> {
         let skills = self.skills.iter();
-        // An override can name one that is not included, and has to find it there too.
         let wanted = &self.manifest.skills;
         let named = |name: &Name| wanted.named().any(|n| n == name.as_str());
         let skills = skills.filter(|(name, _)| wanted.includes(name) || named(name));
@@ -98,7 +89,6 @@ impl Source {
             files: tree.iter().filter_map(file).collect(),
             problem: None,
         });
-        // Without word of these, the others would take them for removed.
         let broken = self.broken.iter().map(|(name, why)| Skill {
             name: name.as_str().into(),
             files: vec![],
@@ -114,8 +104,6 @@ impl Source {
         Ok(configuration)
     }
 
-    /// What another daemon handed over. Its names and paths may be anything, and later say
-    /// where files are written. Reads and writes no files itself.
     pub fn receive(configuration: Configuration) -> Result<Self, ManifestError> {
         check_size(&configuration)?;
         let Configuration {
@@ -152,7 +140,6 @@ fn error(message: String) -> ManifestError {
 }
 
 fn file((path, entry): (&str, &Entry)) -> Option<SkillFile> {
-    // A skill that was loaded to be handed out has no links any more.
     let Entry::File { bytes, executable } = entry else {
         return None;
     };
@@ -167,7 +154,6 @@ fn tree(files: Vec<SkillFile>) -> Result<Tree, String> {
     let mut tree = Tree::default();
     for file in files {
         let path = file.path;
-        // A second spelling of a path, which nothing of hush's sends.
         if path.starts_with("./") {
             return Err(format!("{path:?} is not a plain path"));
         }
@@ -191,12 +177,9 @@ fn tree(files: Vec<SkillFile>) -> Result<Tree, String> {
     }
 }
 
-/// Encoded, this and what else is waiting have to fit into the 16 MB that `hush-net` queues
-/// for a client before it gives up on it.
 const MAX_BYTES: usize = 8 << 20;
 
 fn check_size(configuration: &Configuration) -> Result<(), ManifestError> {
-    // Quotes and newlines in text take twice their size, and every file has a frame.
     let text = |text: &String| 2 * text.len();
     let file = |f: &SkillFile| text(&f.path) + f.base64.len() / 4 * 3 + 64;
     let skill = |s: &Skill| {

@@ -1,5 +1,3 @@
-//! Files on a page of the demo, without the page around them.
-
 use super::{Added, Adding, Media, choose, from_clipboard, from_files, is, line::Line, picture};
 use crate::{
     demo,
@@ -17,7 +15,6 @@ use hush_protocol::Request;
 use proptest::prelude::*;
 use std::{fs, path::PathBuf, time::Duration};
 
-/// A PNG of one colour, stored without being compressed.
 fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     let mut rows = Vec::new();
     for _ in 0..height {
@@ -58,7 +55,6 @@ fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     out
 }
 
-/// Frames of one pixel on a larger canvas.
 fn gif(width: u16, height: u16, frames: usize) -> Vec<u8> {
     let mut out = b"GIF89a".to_vec();
     out.extend(width.to_le_bytes());
@@ -87,7 +83,6 @@ fn a_picture_is_kept_no_larger_than_it_is_drawn(cx: &mut TestAppContext) {
     assert_eq!((large.size.width, large.size.height), (3001., 1000.));
     let kept = large.image.size(0);
     assert_eq!((kept.width.0, kept.height.0), (1504, 501));
-    // The colour and what shines through stay, in the order of the screen.
     let pixels = large.image.as_bytes(0).unwrap();
     assert!(pixels.chunks(4).all(|pixel| pixel == [30, 200, 10, 128]));
 }
@@ -368,7 +363,6 @@ async fn a_pasted_picture_is_shown_as_it_is_and_gets_a_caption(cx: &mut TestAppC
         "{line}"
     );
 
-    // The buttons are there for the keyboard too.
     desk.act(|window, cx| window.click("picture", cx));
     desk.click("caption");
     desk.act(|window, cx| window.input("A [red] bar", cx));
@@ -379,7 +373,6 @@ async fn a_pasted_picture_is_shown_as_it_is_and_gets_a_caption(cx: &mut TestAppC
     assert!(matches!(said.last(), Some(PartEvent::Below)));
     assert!(matches!(said.first(), Some(PartEvent::Edited)));
 
-    // The page takes it back, and says so without being told again.
     let media = desk.host(|host| host.media[0].clone());
     desk.act(|window, cx| media.update(cx, |media, cx| media.set_markdown(&line, window, cx)));
     assert_eq!(desk.markdown(), line);
@@ -451,7 +444,6 @@ async fn choosing_nothing_leaves_nothing(cx: &mut TestAppContext) {
     assert!(desk.host(|host| host.adding.is_none() && host.lines.is_empty()));
 }
 
-/// A test has no system player, so the file goes to the system's app.
 #[gpui_kit::test]
 async fn only_what_the_user_presses_is_fetched_and_opened(cx: &mut TestAppContext) {
     let mut desk = open(900., cx).await;
@@ -505,7 +497,6 @@ async fn a_video_does_not_start_where_nobody_sees_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_program_can_be_saved_and_not_opened(cx: &mut TestAppContext) {
     let mut desk = open(900., cx).await;
-    // It says it is a script, and what is in it does not matter.
     let script = desk.file("run me.command", b"#!/bin/sh\n");
     desk.add_files(&[script]);
     assert!(!desk.shows("main") && !desk.shows("open"));
@@ -532,11 +523,9 @@ async fn a_web_page_is_read_without_its_scripts(cx: &mut TestAppContext) {
     desk.click("main");
     assert!(!desk.shows("page-source"));
     let wrapped = super::files::harmless("<LINK rel=preconnect><p title=\"&amp;\">é\"</p><meta x>");
-    // Even a connection without a request tells a server that the page was read.
     assert!(
         wrapped.contains("<x-LINK rel=preconnect>") && wrapped.contains("é&quot;</p><x-meta x>")
     );
-    // Only a quote could end the frame's page early.
     assert_eq!(wrapped.matches("srcdoc=\"").count(), 1);
     assert_eq!(
         wrapped
@@ -645,7 +634,6 @@ async fn it_can_be_left_and_removed_with_the_keyboard(cx: &mut TestAppContext) {
     desk.act(|window, cx| window.press("backspace", cx));
     let said = desk.host(|host| std::mem::take(&mut host.said));
     assert!(matches!(said[..], [PartEvent::Below, PartEvent::Remove]));
-    // Where the page is only read, nothing takes it away.
     desk.act(|_, cx| media.update(cx, |media, cx| media.set_reading(true, cx)));
     desk.act(|window, cx| window.press("backspace", cx));
     assert!(!desk.shows("remove") && !desk.shows("replace") && desk.shows("save-file"));
@@ -665,7 +653,7 @@ async fn stopping_one_file_goes_on_with_the_next(cx: &mut TestAppContext) {
         let adding = from_files(&paths, thread, cx);
         host.update(cx, |host, cx| host.add(adding.clone(), window, cx));
         adding.update(cx, |adding, cx| {
-            adding.go_on(cx); // on its way
+            adding.go_on(cx);
             adding.remove(0, cx);
         });
     });

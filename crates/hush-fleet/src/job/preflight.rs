@@ -4,23 +4,18 @@ use hush_core::fleet::Os;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// What a machine offers for builds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preflight {
     pub os: Os,
-    /// As `uname -m` says it: `x86_64`, `aarch64`, or `arm64` on macOS.
     pub arch: String,
     pub cores: usize,
-    /// Free space where project copies are kept.
     pub disk_free_bytes: u64,
-    /// Build tools found on the login shell's PATH.
     pub tools: Vec<Tool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tool {
     pub name: String,
-    /// The first line it prints about itself. Empty if it fails to run.
     pub version: String,
 }
 
@@ -40,7 +35,6 @@ for tool in cargo rustc cc clang make cmake ninja node npm pnpm bun go python3 u
 done
 "#;
 
-/// Ask a machine what it has, so an agent can pick one.
 pub async fn preflight(target: &Target) -> Result<Preflight, SshError> {
     let (command, host) = target.shell();
     let body = format!("{LOGIN_PATH}\n{LOOK}");

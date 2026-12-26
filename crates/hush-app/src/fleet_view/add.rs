@@ -1,6 +1,3 @@
-//! Adding a machine: one that runs hush, by pairing with it, or one that only compiles,
-//! over ssh.
-
 use super::{Goal, Wanted};
 use crate::{
     fleet::{DaemonId, FleetExt as _},
@@ -27,9 +24,7 @@ use hush_protocol::{Failure, Peer, Request, Response};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Way {
-    /// hush runs there.
     Pair,
-    /// Nothing runs there.
     Ssh,
 }
 
@@ -41,7 +36,6 @@ enum Peers {
 
 pub(super) struct AddMachine {
     peers: Peers,
-    /// Set once a machine is chosen or is to be typed in.
     way: Option<Way>,
     address: Entity<InputState>,
     code: Entity<InputState>,
@@ -73,7 +67,6 @@ impl AddMachine {
                 .title("Add a machine")
                 .w(px(500.))
                 .child(form.clone())
-                // Enter sends the form, which closes the dialog once it worked.
                 .on_ok(move |_, window, cx| {
                     on_enter.update(cx, |form, cx| form.submit(window, cx));
                     false
@@ -92,7 +85,7 @@ impl AddMachine {
             .map(|input| {
                 cx.subscribe(input, |_, _, event, cx| {
                     if matches!(event, InputEvent::Change) {
-                        cx.notify(); // what can be sent may differ
+                        cx.notify();
                     }
                 })
             })
@@ -162,14 +155,12 @@ impl AddMachine {
     fn is_filled(&self, cx: &App) -> bool {
         let given = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
         match self.way {
-            // A pairing link has both in one.
             Some(Way::Pair) => given(&self.address) && given(&self.code) || self.link(cx).is_some(),
             Some(Way::Ssh) => given(&self.address),
             None => false,
         }
     }
 
-    /// A pairing link pasted into either field.
     fn link(&self, cx: &App) -> Option<PairingUrl> {
         let parse = |input: &Entity<InputState>| input.read(cx).value().trim().parse().ok();
         parse(&self.code).or_else(|| parse(&self.address))
@@ -248,8 +239,6 @@ impl AddMachine {
         }
         cx.notify();
     }
-
-    // What it looks like --------------------------------------------------------------
 
     fn pick(&self, cx: &mut Context<Self>) -> AnyElement {
         let quiet = cx.theme().muted_foreground;
@@ -523,19 +512,16 @@ fn row(at: usize, peer: &Peer, cx: &mut Context<AddMachine>) -> impl IntoElement
         })
 }
 
-/// Whether any daemon can look around or log in. A phone runs none itself.
 fn can_ask(cx: &App) -> bool {
     !is_touch(cx) || cx.daemons().read(cx).list().iter().any(|d| d.is_online())
 }
 
-/// The daemon that looks around and logs in: the one here, or else any that answers.
 fn asked(cx: &App) -> DaemonId {
     let daemons = cx.daemons();
     let mut online = daemons.read(cx).list().iter().filter(|d| d.is_online());
     online.next().map_or(DaemonId::LOCAL, |d| d.id)
 }
 
-/// Leaves out machines that are in the fleet, and puts those that can be added first.
 fn new_ones(peers: Vec<Peer>, cx: &App) -> Vec<Peer> {
     let mut known: Vec<String> = Vec::new();
     let host = |address: &str| {
@@ -568,7 +554,6 @@ fn new_ones(peers: Vec<Peer>, cx: &App) -> Vec<Peer> {
     peers
 }
 
-/// `you@host:2222` as ssh wants it. An IPv6 address keeps its colons.
 fn destination(address: &str) -> (String, Option<u16>) {
     match address.split_once(':') {
         Some((host, port)) if port.parse::<u16>().is_ok() => (host.into(), port.parse().ok()),

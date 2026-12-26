@@ -1,9 +1,3 @@
-//! How an approval is put to the user. Nobody should allow what they cannot read, so
-//! the harness's own words are handed over whole.
-//!
-//! What hush has to add comes first and stays on one line each. From there to the end
-//! it is all the harness's text, so a command cannot pass its own words off as hush's.
-
 use crate::prompt::one_line;
 use hush_core::request::RequestBody;
 use serde_json::{Map, Value};
@@ -15,11 +9,8 @@ use std::{
 
 const TITLE: usize = 200;
 const REASON: usize = 500;
-/// More than anyone reads, and little enough to send to every app.
 const MOST: usize = 256 * 1024;
 
-/// Reads a file an edit is about. Decoders do no I/O themselves, so the session gives
-/// them this.
 pub type Read = fn(&Path) -> std::io::Result<String>;
 
 pub fn command(
@@ -31,7 +22,6 @@ pub fn command(
     in_full(title, notes, "The whole command:", command, always)
 }
 
-/// For tools hush cannot show better than by all they are given.
 pub fn arguments(
     title: &str,
     notes: &[Option<String>],
@@ -46,7 +36,6 @@ pub fn arguments(
     in_full(title, notes, "", &text, always)
 }
 
-/// `text` is left out if the title already says all of it.
 pub fn in_full(
     title: &str,
     notes: &[Option<String>],
@@ -69,8 +58,6 @@ pub fn in_full(
     }
 }
 
-/// `diff` is a unified diff. Nothing may be written around it, because programs that
-/// draw a diff skip what is not part of it. So the notes go into the title.
 pub fn change(
     title: &str,
     notes: &[Option<String>],
@@ -91,7 +78,6 @@ pub fn change(
     }
 }
 
-/// Shorten what is too large, and say so at the top, where it is seen.
 fn cut(mut text: String) -> (String, Option<String>) {
     let all = text.len();
     if all <= MOST {
@@ -103,8 +89,6 @@ fn cut(mut text: String) -> (String, Option<String>) {
     (format!("{note}.\n\n{text}"), Some(note))
 }
 
-/// What "Always allow" would cover: phrases such as [`commands`] makes, and how long. If
-/// that is more than one reads before a click, there is nothing to offer.
 pub fn always(covers: &[String], how_long: &str) -> Option<String> {
     const READABLE: usize = 300;
     let text = format!("{}, {how_long}.", covers.join(" and "));
@@ -114,8 +98,6 @@ pub fn always(covers: &[String], how_long: &str) -> Option<String> {
     (text.chars().count() <= READABLE).then_some(text)
 }
 
-/// The commands that `pattern` covers, when `asked` is the one the user sees.
-/// `wildcards` are the characters that stand for something else: `*`, or also `?`.
 pub fn commands(pattern: &str, wildcards: &[char], asked: Option<&str>) -> String {
     if is_everything(pattern) {
         return "every command".into();
@@ -129,12 +111,10 @@ pub fn commands(pattern: &str, wildcards: &[char], asked: Option<&str>) -> Strin
     }
 }
 
-/// Whether nothing is left of a pattern but `*`.
 pub fn is_everything(pattern: &str) -> bool {
     pattern.chars().all(|c| c == '*' || c.is_whitespace())
 }
 
-/// A pattern that is not only a beginning.
 pub fn like(pattern: &str) -> String {
     match pattern.contains('*') {
         true => format!("{} (* is any text)", code(pattern)),
@@ -142,8 +122,6 @@ pub fn like(pattern: &str) -> String {
     }
 }
 
-/// The harness's own words inside a sentence of hush's, on one line and with nothing in
-/// them that stays invisible.
 pub fn code(text: &str) -> String {
     let mut out = String::from("`");
     for c in text.chars() {
@@ -162,20 +140,16 @@ pub fn code(text: &str) -> String {
     out + "`"
 }
 
-/// Words that explain the call but are not what will run, with who says them.
 pub fn said(who: &str, words: &Value) -> Option<String> {
     let words = one_line(words.as_str()?, REASON);
     (!words.is_empty()).then(|| format!("{who}: {words}"))
 }
 
-/// Where a command runs, if that is not the agent's own folder.
 pub fn folder(own: &Path, given: &Value) -> Option<String> {
     let given = given.as_str().filter(|dir| !dir.is_empty())?;
-    // Quoted, so that no line break in the name can add a line here.
     (own.join(given) != own).then(|| format!("Runs in {given:?}"))
 }
 
-/// Arguments beside the ones shown already, such as one that turns a sandbox off.
 pub fn also(arguments: &Value, shown: &[&str]) -> Option<String> {
     let rest = arguments.as_object()?.iter();
     let rest = rest.filter(|(key, value)| !shown.contains(&key.as_str()) && !value.is_null());
@@ -183,8 +157,6 @@ pub fn also(arguments: &Value, shown: &[&str]) -> Option<String> {
     (!rest.is_empty()).then(|| format!("Also set: {}", Value::Object(rest)))
 }
 
-/// What a tool that writes a file or replaces text in it would do, as a diff. `None` if
-/// that cannot be told for sure, for example because of an argument not known here.
 pub fn preview(read: Option<Read>, cwd: &Path, arguments: &Value) -> Option<String> {
     let mut rest = arguments.as_object()?.clone();
     let path = rest.remove("file_path").or_else(|| rest.remove("path"))?;
@@ -215,7 +187,6 @@ fn replace(text: String, edit: &Value) -> Option<String> {
     }
     let (old, new) = (old?, new?);
     if old.is_empty() {
-        // This creates a file.
         return text.is_empty().then(|| new.into());
     }
     match text.matches(old).count() {
@@ -225,15 +196,12 @@ fn replace(text: String, edit: &Value) -> Option<String> {
     }
 }
 
-/// The diff that `edit` makes to the file at `path`. It is given the text of the file,
-/// or `None` if there is none yet.
 pub fn diff_of(
     read: Read,
     cwd: &Path,
     path: &str,
     edit: impl FnOnce(Option<&str>) -> Option<String>,
 ) -> Option<String> {
-    // Some harnesses take these for another path, and the wrong file must not be shown.
     let odd = |c: char| c.is_whitespace() && c != ' ' || c.is_control();
     if path.starts_with(['~', '@']) || path.starts_with("file:") || path.contains(odd) {
         return None;
@@ -252,17 +220,14 @@ pub fn diff_of(
 pub fn read_file(path: &Path) -> std::io::Result<String> {
     const LARGEST: u64 = 1024 * 1024;
     let meta = path.metadata()?;
-    // Opening a pipe would wait for its other end.
     if !meta.is_file() || meta.len() > LARGEST {
         return Err(Error::new(ErrorKind::InvalidData, "not a text file"));
     }
     std::fs::read_to_string(path)
 }
 
-/// A diff with one hunk that spans everything changed. `None` if nothing is.
 fn diff(path: &str, old: Option<&str>, new: &str) -> Option<String> {
     const CONTEXT: usize = 3;
-    // With their line ends, as those may be all that changes.
     let a: Vec<&str> = old.unwrap_or_default().split_inclusive('\n').collect();
     let b: Vec<&str> = new.split_inclusive('\n').collect();
     let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
@@ -308,8 +273,6 @@ pub(crate) mod tests {
     use proptest::{prelude::*, test_runner::TestRunner};
     use serde_json::json;
 
-    /// Pieces of commands that get lost easily: line breaks, what a terminal hides, quotes,
-    /// the marks of a diff, and hush's own words.
     pub fn text() -> impl Strategy<Value = String> {
         let pieces = [
             "rm -rf x",
@@ -372,7 +335,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// `ask` makes the adapter's approval of a command.
     pub fn commands_are_shown_whole(ask: impl Fn(&str) -> RequestBody) {
         check(text(), |command| {
             let (title, detail, always) = parts(ask(&command));
@@ -388,11 +350,9 @@ pub(crate) mod tests {
         });
     }
 
-    /// `ask` makes the adapter's approval of a tool hush does not know.
     pub fn arguments_are_shown_whole(ask: impl Fn(&Value) -> RequestBody) {
         let few = prop::collection::btree_map("[a-z]{1,8}", text(), 1..4);
         check(few, |arguments| {
-            // Two adapters look for a command by this name.
             let mut arguments = json!(arguments);
             arguments["command"] = "ls".into();
             let (_, detail, always) = parts(ask(&arguments));
@@ -405,19 +365,15 @@ pub(crate) mod tests {
         });
     }
 
-    /// Patterns as a harness proposes them, few and short enough to always be readable.
     pub fn patterns() -> impl Strategy<Value = Vec<String>> {
         let end = prop::sample::select(&["", "", "*", " *", ":*"][..]);
         let pattern = (text(), end).prop_map(|(text, end)| format!("{text}{end}"));
-        // An empty one covers nothing.
         let pattern = pattern.prop_filter("empty or long", |p| {
             !p.is_empty() && p.escape_unicode().count() < 900
         });
         prop::collection::vec(pattern, 1..3)
     }
 
-    /// Check that whatever an "always" lets through is named in the text of its button.
-    /// `ask` returns the text and the patterns that the harness would get back.
     pub fn whatever_is_allowed_is_named(ask: impl Fn(&[String]) -> (Option<String>, Vec<String>)) {
         check(patterns(), |proposed| {
             let (always, sent) = ask(&proposed);
@@ -446,7 +402,6 @@ pub(crate) mod tests {
 
     pub const OLD: &str = "one\ntwo\r\nthree";
 
-    /// A folder with one file, `a.txt`, that holds [`OLD`].
     pub fn only_a_txt(path: &Path) -> std::io::Result<String> {
         match path.file_name().is_some_and(|name| name == "a.txt") {
             true => Ok(OLD.into()),
@@ -454,7 +409,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// `ask` makes the adapter's approval for writing a text to a file.
     pub fn changes_are_shown_whole(ask: impl Fn(&str, &str) -> RequestBody) {
         check((any::<bool>(), text()), |(exists, new)| {
             let (path, old) = match exists {
@@ -471,13 +425,11 @@ pub(crate) mod tests {
         });
     }
 
-    /// The file a diff with one hunk leads to.
     fn apply(old: &str, diff: &str) -> String {
         let (head, hunk) = diff.split_once(" @@\n").unwrap();
         let (_, range) = head.rsplit_once("@@ -").unwrap();
         let (start, count) = range.split_once(' ').unwrap().0.split_once(',').unwrap();
         let (start, count): (usize, usize) = (start.parse().unwrap(), count.parse().unwrap());
-        // For no lines it is the number of the line before them.
         let start = start - usize::from(count > 0);
         let old: Vec<_> = old.split_inclusive('\n').collect();
         let kept = hunk.split_inclusive('\n').filter(|l| !l.starts_with('-'));
@@ -519,13 +471,11 @@ pub(crate) mod tests {
         assert_eq!(preview(edit("one")).as_deref(), Some(shown));
         let pi = json!({"path": "a.txt", "edits": [{"oldText": "one", "newText": "2"}]});
         assert_eq!(preview(pi).as_deref(), Some(shown));
-        // Not there, there more than once, and with an argument that is new.
         assert_eq!(preview(edit("four")), None);
         assert_eq!(preview(edit("e")), None);
         let mut new = edit("one");
         new["line"] = 7.into();
         assert_eq!(preview(new), None);
-        // pi would write this to the home folder.
         assert_eq!(preview(json!({"path": "~/.zshrc", "content": "x"})), None);
     }
 }

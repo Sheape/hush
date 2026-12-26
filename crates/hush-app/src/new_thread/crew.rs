@@ -1,5 +1,3 @@
-//! Choosing the mode and filling its slots.
-
 use super::{
     modes::ModeCard,
     setup::{Mode, ROUNDS, Setup},
@@ -23,19 +21,16 @@ use gpui_kit::{
 };
 use hush_core::agent::AgentSpec;
 
-/// The setup changed.
 pub struct Edited;
 
 pub struct Crew {
     pub setup: Setup,
     daemon: DaemonId,
-    /// Fields for the slots of the mode on show, in their order.
     fields: Vec<Fields>,
     next_id: usize,
 }
 
 struct Fields {
-    /// Stays with the slot when one before it is removed.
     id: usize,
     name: Entity<InputState>,
     brief: Entity<InputState>,
@@ -68,7 +63,6 @@ impl Crew {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Laying it out again would take the focus from a name being written.
         if self.setup != setup || self.daemon != daemon {
             self.setup = setup;
             self.daemon = daemon;

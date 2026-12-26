@@ -1,6 +1,3 @@
-//! The samplers on the machine that runs the tests, with real processes. It may be
-//! very busy, so nothing here expects a certain load.
-
 use hush_core::ids::{AgentId, MachineId};
 use hush_fleet::sample::{Reading, Root, SampleError, Sampler};
 use std::{
@@ -14,7 +11,6 @@ use std::{
 };
 use tokio::{process::Command, time::sleep};
 
-/// The probe on this machine, as if ssh had brought it here.
 fn sh(script: &str) -> Command {
     let mut command = Command::new("sh");
     match script {
@@ -32,7 +28,6 @@ fn samplers() -> [(&'static str, Sampler); 2] {
     ]
 }
 
-/// A shell script in a process group of its own, which ends with the test.
 struct Script(Child);
 
 impl Script {
@@ -51,8 +46,6 @@ impl Script {
         }
     }
 
-    /// Ends it and returns the seconds it and its children used. The script must wait
-    /// for its children on SIGTERM, or theirs are lost.
     fn end(&mut self) -> f64 {
         let pid = self.0.id() as i32;
         // SAFETY: signals our own process group, and fills `usage` for our own child.
@@ -114,10 +107,8 @@ async fn both_ways_describe_this_machine_alike() {
     assert!((used(native) - used(probe)).abs() < 0.2);
 }
 
-/// Compares what was sampled with what the system says when the processes are done.
 #[tokio::test]
 async fn an_agent_is_charged_what_it_used() {
-    // One long process, and a series of short ones as in a build.
     let long = "trap exit TERM; sh -c 'while :; do :; done'; true";
     let short =
         "trap exit TERM; while :; do sh -c 'i=0; while [ $i -lt 9999 ]; do i=$((i+1)); done'; done";
@@ -141,7 +132,6 @@ async fn an_agent_is_charged_what_it_used() {
                 if cfg!(target_os = "macos") {
                     assert!(load.cores.is_empty(), "{name}: it cannot know");
                 } else {
-                    // Only time that is read a moment after the core's can be extra.
                     assert!(placed <= load.cpu_percent + 5.0, "{name}: {load:?}");
                 }
             }
@@ -181,7 +171,6 @@ async fn a_pinned_process_shows_on_its_core() {
     }
 }
 
-/// `docker run --privileged`, as making a control group needs root.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "needs root"]
@@ -210,8 +199,6 @@ async fn an_orphan_stays_with_its_agent() {
     for (name, mut sampler) in samplers() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("pid");
-        // The middle shell is the only link between the agent and the loop.
-        // The last `:` keeps bash from turning into the `sleep`.
         let script = Script::run(&format!(
             "sh -c 'sh -c \"while :; do :; done\" & echo $$ > {0}.new; mv {0}.new {0}; wait' 2>/dev/null; sleep 60; :",
             file.display()
@@ -266,7 +253,6 @@ async fn a_lost_probe_is_replaced_and_leaves_nothing_behind() {
             .parse()
             .unwrap()
     };
-    // The probe keeps the pid of this shell.
     let script = format!("echo $$ > {}; exec sh -s -- tick", file.display());
     let mut sampler = Sampler::shell(MachineId::new(), move || sh(&script));
 
@@ -336,7 +322,6 @@ async fn a_silent_machine_is_given_up_on() {
     }
 }
 
-/// `HUSH_TEST_SSH=host cargo test ... live_over_ssh -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "needs a machine"]
 async fn live_over_ssh() {
@@ -356,7 +341,6 @@ async fn live_over_ssh() {
     }
 }
 
-/// Run with `--release -- --ignored --nocapture`.
 #[tokio::test]
 #[ignore = "a measurement"]
 async fn cost_of_a_native_sample() {

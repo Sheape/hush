@@ -1,9 +1,3 @@
-//! The connections to the user's daemons, for as long as the process lives, and what the
-//! phone says while nobody looks at the app.
-//!
-//! Android ends the window whenever it likes, but keeps a foreground service. So the
-//! service and the window share these connections: whoever comes first opens them.
-
 use hush_app::{
     composer::everything_allowed,
     fleet::{Keeper, Paired},
@@ -30,51 +24,34 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-/// Every ping wakes the phone's radio.
 const PING: Duration = Duration::from_secs(60);
-/// While someone looks, a dead connection has to show sooner than [`PING`] would tell.
 const LOOK: Duration = Duration::from_secs(10);
-/// Agents change many times a second. One look at all of it is enough.
 const PACE: Duration = Duration::from_millis(200);
 
-/// How long an answer from a notification waits for its machine.
 const PATIENCE: Duration = Duration::from_secs(15);
 
-/// What the phone does for us.
 pub trait Device: fmt::Debug + Send + Sync {
-    /// Such as "Pixel 9".
     fn name(&self) -> String;
 
-    // Tokens. These block.
     fn token(&self, machine: MachineId) -> Result<String, String>;
     fn keep(&self, machine: MachineId, token: &str) -> Result<(), String>;
     fn forget(&self, machine: MachineId) -> Result<(), String>;
 
-    // Notifications.
     fn show(&self, notice: &Notice);
-    /// The requests of a machine that are on show, perhaps since before this process.
     fn shown(&self, machine: MachineId) -> Vec<RequestId>;
     fn withdraw(&self, machine: MachineId, request: RequestId);
-    /// An answer given from a notification did not arrive.
     fn failed(&self, machine: MachineId, request: RequestId, why: &str);
-    /// What the lasting notification says. `None` when there is no machine to listen to.
     fn say(&self, words: Option<&str>);
 }
 
-/// A request, as a notification puts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub machine: MachineId,
     pub request: RequestId,
     pub thread: ThreadId,
-    /// Who asks.
     pub title: String,
-    /// Where: the project and the machine.
     pub place: String,
-    /// The question, or all that a yes allows.
     pub text: String,
-    /// It can be answered with yes or no, and `text` leaves nothing out. Whoever shows it
-    /// must still make sure that all of `text` can be seen before offering a yes.
     pub answerable: bool,
 }
 
@@ -117,7 +94,6 @@ struct Line {
     follower: JoinHandle<()>,
 }
 
-/// What the service says of each machine: its name, and what is wrong with it.
 type Reach = BTreeMap<MachineId, (String, Option<&'static str>)>;
 
 pub struct Link {
@@ -135,7 +111,6 @@ impl fmt::Debug for Link {
 }
 
 impl Link {
-    /// Connect to the daemons paired so far.
     pub fn start(device: Arc<dyn Device>, paired: Vec<Paired>) -> Arc<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -150,7 +125,6 @@ impl Link {
             reach: Arc::default(),
             in_front: watch::Sender::new(false),
         });
-        // Before this returns: the service ends itself when there is nothing to listen to.
         link.tell(|reach| {
             let lost = |p: &Paired| (p.machine, (host(&p.address), Some("is out of reach")));
             reach.extend(paired.iter().map(lost));
@@ -170,14 +144,12 @@ impl Link {
         link
     }
 
-    /// Change what is known of the machines, and say it.
     fn tell(&self, change: impl FnOnce(&mut Reach)) {
         let mut reach = lock(&self.reach);
         change(&mut reach);
         self.device.say(words(&reach).as_deref());
     }
 
-    /// The app is on screen, or no longer. While it is, there is nothing to notify about.
     pub fn in_front(&self, yes: bool) {
         self.in_front.send_if_modified(|was| {
             let changed = *was != yes;
@@ -187,15 +159,12 @@ impl Link {
         self.wake();
     }
 
-    /// The phone woke up or its network changed.
     pub fn wake(&self) {
         for line in lock(&self.lines).values() {
             line.connection.wake();
         }
     }
 
-    /// Yes or no to an approval, from its notification. Android may have started this
-    /// process only for that, so the connection may still have to come.
     pub fn answer(self: &Arc<Self>, machine: MachineId, request: RequestId, allow: bool) {
         let answer = match allow {
             true => Answer::Allow { always: false },
@@ -207,7 +176,6 @@ impl Link {
             let sent = timeout(PATIENCE, this.insist(machine, message)).await;
             match sent {
                 Ok(Ok(())) => this.device.withdraw(machine, request),
-                // Answered elsewhere meanwhile, or no longer wanted.
                 Ok(Err(failure))
                     if matches!(failure.code, ErrorCode::NotFound | ErrorCode::Conflict) =>
                 {
@@ -222,7 +190,6 @@ impl Link {
         });
     }
 
-    /// Send something that does no harm twice, until its machine has answered.
     async fn insist(
         &self,
         machine: MachineId,
@@ -235,7 +202,7 @@ impl Link {
                 .map(|l| l.connection.clone());
             if let Some(connection) = line {
                 if !std::mem::replace(&mut woken, true) {
-                    connection.wake(); // it may have given up for a while, or be dead
+                    connection.wake();
                 }
                 match connection.call(request.clone()).await {
                     Ok(_) => return Ok(()),
@@ -307,14 +274,12 @@ impl Keeper for Link {
     }
 }
 
-/// Tells the user what one daemon's agents ask.
 struct Follower {
     machine: MachineId,
     address: String,
     connection: Connection,
     device: Arc<dyn Device>,
     reach: Arc<Mutex<Reach>>,
-    /// Requests that are on show or were seen in the app.
     known: BTreeSet<RequestId>,
 }
 
@@ -356,7 +321,7 @@ impl Follower {
         let (new, gone) = {
             let view = self.connection.view();
             if view.daemon.is_none() {
-                return; // nothing was heard yet
+                return;
             }
             let waiting = &view.state.requests;
             let new = waiting.values().filter(|r| !self.known.contains(&r.id));
@@ -393,7 +358,6 @@ impl Follower {
     }
 }
 
-/// What a machine is called before it has said its name.
 fn host(address: &str) -> String {
     match address.parse() {
         Ok(hush_net::Endpoint::Tcp { host, .. }) => host,
@@ -401,7 +365,6 @@ fn host(address: &str) -> String {
     }
 }
 
-/// What the lasting notification says about all machines.
 fn words(reach: &Reach) -> Option<String> {
     let lost = reach
         .values()
@@ -423,6 +386,5 @@ fn listed(names: &[&str]) -> String {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    // Nothing here can be left half done.
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

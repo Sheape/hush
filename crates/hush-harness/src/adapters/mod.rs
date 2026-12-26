@@ -1,5 +1,3 @@
-//! One module per harness.
-
 mod antigravity;
 mod claude;
 mod codex;
@@ -22,7 +20,6 @@ pub fn all() -> Vec<Box<dyn Harness>> {
     ]
 }
 
-/// What to tell the user when a harness has no way back to its defaults.
 fn kept(harness: &str, asked: &ModelChoice, using: &ModelChoice) -> Option<String> {
     let model = asked.model.is_none() && using.model.is_some();
     let effort = asked.effort.is_none() && using.effort.is_some();

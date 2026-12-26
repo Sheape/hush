@@ -19,7 +19,6 @@ pub(crate) fn retain(tx: &Connection, thread: &str, revision: u64, markdown: &st
             return Err(Error::UnknownAttachment);
         }
     }
-    // Only the newest reference matters: history always drops its oldest revision.
     if revision > HISTORY_LIMIT as u64 {
         tx.execute(
             "UPDATE page_media SET expires = 0 WHERE thread = ?1 AND revision <= ?2",

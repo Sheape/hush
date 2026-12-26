@@ -1,18 +1,3 @@
-//! The machines, their cores, and which agent uses which. See "Fleet" in
-//! `docs/design/app.md`.
-//!
-//! | File | |
-//! |---|---|
-//! | `totals.rs` | the sums at the top, and all machines at a glance |
-//! | `machine.rs` | one machine, with `people.rs` (agents), `jobs.rs` and `charts.rs` |
-//! | `grid/` | the cores: layout, whose load, painting, claiming |
-//! | `marks.rs` | the colour and pattern of an agent |
-//! | `add.rs`, `machine_actions.rs` | adding a machine, renaming and removing one |
-//!
-//! Readings come once a second from every machine, each in its own time. The page takes
-//! them over together, in one [`FleetView::beat`], so that it draws once and not twelve
-//! times a second.
-
 mod add;
 mod charts;
 pub mod grid;
@@ -50,12 +35,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Between two takeovers of the readings.
 const BEAT: Duration = Duration::from_millis(950);
-/// Machines measured at the same time report within this of each other.
 const TOGETHER: Duration = Duration::from_millis(60);
 
-/// What to do on the page, asked for from elsewhere: it may not be open yet.
 #[derive(Clone, Copy, PartialEq)]
 enum Goal {
     Add,
@@ -98,16 +80,12 @@ pub(crate) fn init(cx: &mut App) {
     });
 }
 
-/// Ask which machine to add, on whatever page is showing.
 pub fn add_machine(window: &mut Window, cx: &mut App) {
-    // The palette or a second click could otherwise stack one on another.
     if !window.has_active_dialog(cx) {
         AddMachine::open(None, window, cx);
     }
 }
 
-/// The same with a pairing link filled in. Nothing happens until the user agrees, because
-/// any page or message can have such a link.
 pub fn follow_link(link: PairingUrl, window: &mut Window, cx: &mut App) {
     window.close_all_dialogs(cx);
     AddMachine::open(Some(link), window, cx);
@@ -116,7 +94,6 @@ pub fn follow_link(link: PairingUrl, window: &mut Window, cx: &mut App) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
     Machine(MachineId),
-    /// Paired, but not reached since the app started, so its machine is not known.
     Daemon(DaemonId),
 }
 
@@ -124,13 +101,10 @@ pub struct FleetView {
     entries: Vec<Entry>,
     list: ListState,
     grids: HashMap<MachineId, Entity<CoreGrid>>,
-    /// The jobs whose output is open.
     outputs: HashMap<JobId, Entity<jobs::Output>>,
-    /// Machines that show more than their latest jobs.
     all_jobs: HashSet<MachineId>,
     beat: Option<Task<()>>,
     beaten: Option<Instant>,
-    /// Samples come only while this page exists.
     _watch: Watching,
     _subscriptions: [Subscription; 3],
 }
@@ -147,8 +121,6 @@ impl FleetView {
             beaten: None,
             _watch: cx.watch_fleet(),
             _subscriptions: [
-                // Agents change many times a second while they work, and all this page
-                // shows of them is who they are.
                 fleet::on_change([Topic::Samples, Topic::Agents], cx, |this, _, cx| {
                     this.wait_for_beat(cx)
                 }),
@@ -184,7 +156,6 @@ impl FleetView {
         let now = cx.background_executor().now();
         let next = self.beaten.map(|last| last + BEAT);
         let wait = next.map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
-        // Nobody should look at an empty machine for longer than it takes.
         let wait = if self.grids.values().any(blank) {
             TOGETHER
         } else {
@@ -200,7 +171,6 @@ impl FleetView {
         }));
     }
 
-    /// Take over what the daemons know now.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let fleet = cx.fleet();
         let machines: Vec<MachineId> = fleet.machines().iter().map(|m| m.id).collect();
@@ -220,7 +190,6 @@ impl FleetView {
         let entries: Vec<Entry> = machines.iter().map(|id| Entry::Machine(*id)).collect();
         let entries = [entries, unknown].concat();
         if entries != self.entries {
-            // Keep the place in the list: only what differs is new to it.
             let same = |(a, b): &(&Entry, &Entry)| a == b;
             let start = self.entries.iter().zip(&entries).take_while(same).count();
             let rest = self.entries[start..].iter().rev();
@@ -274,7 +243,6 @@ impl FleetView {
         div().w_full().pb_4().child(card).into_any_element()
     }
 
-    /// Bring a machine into view and move the keyboard to its cores.
     fn show(&mut self, machine: MachineId, window: &mut Window, cx: &mut Context<Self>) {
         let at = self
             .entries
@@ -315,7 +283,6 @@ impl FleetView {
         cx.send(daemon, request);
     }
 
-    /// Try an unreachable machine now instead of at the next attempt.
     fn reach(&mut self, id: MachineId, cx: &mut Context<Self>) {
         let request = {
             let fleet = cx.fleet();
@@ -323,7 +290,6 @@ impl FleetView {
                 return;
             };
             let ssh = matches!(machine.link, MachineLink::Ssh { .. }) && machine.online;
-            // Adding a machine again keeps it as it is and looks at it right away.
             ssh.then(|| {
                 let request = Request::AddMachine {
                     name: Some(machine.name.clone()),

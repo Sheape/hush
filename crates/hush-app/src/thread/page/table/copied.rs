@@ -1,8 +1,5 @@
-//! Cells copied from a spreadsheet, or from another table on a page.
-
 use super::{super::inline::Rich, grid};
 
-/// `None` if it is only words, for one cell.
 pub fn cells(text: &str) -> Option<Vec<Vec<String>>> {
     let table = text.trim();
     if grid::length(table) == Some(table.len()) {
@@ -38,8 +35,6 @@ fn rows(text: &str) -> Vec<Vec<String>> {
     }
 }
 
-/// Spreadsheets put quotes around a cell with a line break or a tab in it, and double the
-/// quotes that are inside.
 fn quoted(text: &str) -> Option<(String, usize)> {
     let inner = text.strip_prefix('"')?;
     let mut words = String::new();

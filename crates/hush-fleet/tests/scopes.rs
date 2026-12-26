@@ -1,5 +1,3 @@
-//! Labelling, binding and ending process trees on Linux. With a systemd user session the
-//! scopes are systemd's, in a container they are marks in the environment; both must do.
 #![cfg(target_os = "linux")]
 
 use hush_core::{
@@ -54,7 +52,6 @@ async fn a_tree_starts_on_its_cores_moves_while_forking_and_ends_whole() {
     };
     let scope = Scope::agent(AgentId::new());
 
-    // One child leaves the session and ignores TERM, and one forks all the time.
     let script = "setsid sh -c 'trap \"\" TERM; while :; do sleep 60; done' &
         away=$!; (while :; do sleep 0.01; done) & echo $$ $away '${HOME}'; wait";
     let mut child = spawn(scopes.wrapper(&scope, Some(&one)), script);
@@ -72,13 +69,11 @@ async fn a_tree_starts_on_its_cores_moves_while_forking_and_ends_whole() {
     for cores in [&other, &one, &other] {
         let hold = scopes.pin(&scope, Some(cores)).await.unwrap();
         assert_eq!(hold, Hold::Bound(cores.clone()));
-        // Whoever was forked since then has the new cores too.
         assert_eq!(scopes.pin(&scope, Some(cores)).await.unwrap(), hold);
         for pid in &pids {
             assert_eq!(allowed(pid).unwrap(), *cores);
         }
     }
-    // Unpinning may also release a narrower affinity inherited from the test runner.
     let Hold::Bound(all) = scopes.pin(&scope, None).await.unwrap() else {
         panic!("the scope was not bound")
     };
@@ -87,7 +82,6 @@ async fn a_tree_starts_on_its_cores_moves_while_forking_and_ends_whole() {
         assert_eq!(allowed(pid).unwrap(), all);
     }
 
-    // Cores that do not exist are refused, and change nothing.
     let nowhere = CoreSet::from_iter([all.iter().max().unwrap() + 1]);
     assert!(scopes.pin(&scope, Some(&nowhere)).await.is_err());
     for pid in &pids {

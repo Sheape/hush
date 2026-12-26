@@ -1,5 +1,3 @@
-//! Test support shared by the adapters.
-
 use crate::{Command, Event, Harness, Launch, ModelChoice, Session, TurnOutcome};
 use hush_core::{
     agent::{AgentSpec, AgentStatus},
@@ -22,7 +20,6 @@ pub fn fixture_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Read a recording such as `claude/text.ndjson`.
 pub fn fixture(name: &str) -> Vec<Value> {
     let path = fixture_path(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
@@ -32,8 +29,6 @@ pub fn fixture(name: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Panic unless `events` keeps the promises listed on [`Event`]. Pass a whole
-/// session, from its first event to `Closed`.
 pub fn check_contract(events: &[Event]) {
     use Event::*;
     assert!(matches!(
@@ -142,7 +137,6 @@ pub fn check_contract(events: &[Event]) {
     assert!(active.is_empty(), "subagents left active: {active:?}");
 }
 
-/// The final text of every item, deltas applied, in order of first appearance.
 pub fn texts(events: &[Event]) -> Vec<String> {
     let mut order: Vec<(&str, ItemBody)> = vec![];
     for event in events {
@@ -170,8 +164,6 @@ pub fn texts(events: &[Event]) -> Vec<String> {
         .collect()
 }
 
-/// Open the installed harness in an empty git repository, for `#[ignore]`d live
-/// tests. Keep the returned directory alive for the whole test.
 pub async fn live(
     harness: &dyn Harness,
     edit: impl FnOnce(&mut Launch),
@@ -211,13 +203,11 @@ pub async fn live(
     (harness.open(launch).await.unwrap(), dir)
 }
 
-/// Collect events up to and including the first one `until` accepts.
 pub fn choice(model: Option<&str>, effort: Option<Effort>) -> ModelChoice {
     let model = model.map(Into::into);
     ModelChoice { model, effort }
 }
 
-/// Choices the harness did not take, and what it goes on with instead.
 pub fn refusals(events: &[Event]) -> Vec<(ModelChoice, ModelChoice)> {
     let refused = events.iter().filter_map(|event| match event {
         Event::Refused { asked, using } => Some((asked.clone(), using.clone())),
@@ -226,7 +216,6 @@ pub fn refusals(events: &[Event]) -> Vec<(ModelChoice, ModelChoice)> {
     refused.collect()
 }
 
-/// The titles of the calls that requests are about, as far as the harness said.
 pub fn asked_about(events: &[Event]) -> Vec<Option<&str>> {
     let title = |wanted: &str| {
         events.iter().rev().find_map(|event| match event {
@@ -267,10 +256,7 @@ pub async fn collect(session: &mut Session, until: impl Fn(&Event) -> bool) -> V
     }
 }
 
-/// Write a program that stands in for a harness.
 pub fn install(program: &Path, script: &str) {
-    // Linux runs no file that is open for writing, and a process that another test
-    // starts meanwhile would inherit a file open here. So another process writes it.
     let mut child = std::process::Command::new("/bin/sh")
         .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
         .arg(program)
@@ -283,18 +269,14 @@ pub fn install(program: &Path, script: &str) {
     assert!(child.wait().unwrap().success());
 }
 
-/// A prompt to a fake harness and what the user does around it.
 #[derive(Debug, Clone)]
 pub struct Round {
     prompt: &'static str,
     new_model: bool,
-    /// Stop this long, in milliseconds, after the prompt.
     stop: Option<u64>,
-    /// Stop when the turn has just ended, as a click that came too late does.
     late_stop: bool,
 }
 
-/// Up to six rounds. The prompts `hang` make the fake wait to be stopped.
 pub fn rounds(
     prompts: &'static [&'static str],
     hang: &'static [&'static str],
@@ -318,8 +300,6 @@ async fn tell(session: &mut Session, command: Command) {
     }
 }
 
-/// Send each prompt the moment the last turn ends, as the daemon does, and check that
-/// every turn ends as its own prompt and stop say.
 pub fn converse<T>(open: impl Future<Output = (Session, T)>, model: &str, rounds: Vec<Round>) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {

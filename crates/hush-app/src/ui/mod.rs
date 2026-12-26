@@ -1,11 +1,3 @@
-//! Shared components. Conventions:
-//!
-//! - Text is 13 px (`text_sm`, what the shell sets) and 11 px (`text_xs`) for quiet
-//!   lines. Spacing uses the rem helpers (`gap_2`, `p_3`).
-//! - Every icon-only button has a tooltip; one with a shortcut uses
-//!   `.tooltip_with_action(..)`. Tooltips say what will happen or what is meant, never
-//!   repeat a visible label.
-
 pub mod agent_spec;
 mod avatar;
 mod code;

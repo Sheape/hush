@@ -1,8 +1,3 @@
-//! What the app remembers between runs, as one JSON file of named values. Everything
-//! else lives in the daemons.
-//!
-//! Each feature picks its own key and type: `prefs::get::<Layout>("layout", cx)`.
-
 use futures_util::{FutureExt as _, future::Shared};
 use gpui_kit::*;
 use serde::{Serialize, de::DeserializeOwned};
@@ -12,7 +7,6 @@ use std::{collections::BTreeMap, io::Write as _, path::PathBuf};
 #[derive(Default)]
 pub struct Prefs {
     values: BTreeMap<String, Value>,
-    /// `None` keeps nothing, for the demo and tests.
     file: Option<PathBuf>,
     saving: Option<Shared<Task<()>>>,
 }
@@ -32,7 +26,6 @@ impl Prefs {
         }
     }
 
-    /// The value under `key`, or the default if there is none or it no longer fits.
     pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
         let value = self.values.get(key);
         value
@@ -61,7 +54,6 @@ pub fn get<T: DeserializeOwned + Default>(key: &str, cx: &App) -> T {
     cx.global::<Prefs>().get(key)
 }
 
-/// Remember `value` under `key`. Written to disk in the background.
 pub fn set<T: Serialize>(key: &str, value: &T, cx: &mut App) {
     let value = serde_json::to_value(value).expect("preferences are plain data");
     let executor = cx.background_executor().clone();
@@ -77,7 +69,7 @@ pub fn set<T: Serialize>(key: &str, value: &T, cx: &mut App) {
     let previous = prefs.saving.take();
     let saving = executor.spawn(async move {
         if let Some(previous) = previous {
-            previous.await; // writes must land in order
+            previous.await;
         }
         if let Err(error) = write(&file, &json) {
             tracing::warn!("cannot save {}: {error}", file.display());
@@ -86,7 +78,6 @@ pub fn set<T: Serialize>(key: &str, value: &T, cx: &mut App) {
     prefs.saving = Some(saving.shared());
 }
 
-/// Replaces the file in one step, so a crash leaves the old one or the new one.
 fn write(file: &std::path::Path, json: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;

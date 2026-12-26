@@ -1,5 +1,3 @@
-//! Files of this machine.
-
 use super::{Content, Item, KEEP, Node, Want, Write, WriteError, servers_only};
 use crate::tree::{Entry, Tree};
 use rustix::fs::{AtFlags, CWD, RenameFlags};
@@ -44,7 +42,6 @@ fn servers(bytes: &[u8]) -> Content {
     }
 }
 
-/// Like `canonicalize`, and also for a path where nothing is yet.
 fn real(path: &Path) -> PathBuf {
     let mut at = path.to_path_buf();
     for _ in 0..40 {
@@ -55,7 +52,6 @@ fn real(path: &Path) -> PathBuf {
     }
     for dir in at.ancestors() {
         if let (Ok(real), Ok(rest)) = (dir.canonicalize(), at.strip_prefix(dir)) {
-            // Joining nothing would add a slash.
             return if rest.as_os_str().is_empty() {
                 real
             } else {
@@ -94,10 +90,8 @@ pub fn write(w: &Write) -> Result<(), WriteError> {
     let stage = dir.join(format!(".hush-stage-{}", name.to_string_lossy()));
     remove(&stage)?;
     let result = replace(w, path, &stage);
-    // After an exchange or an error something is left there.
     let _ = remove(&stage);
     result?;
-    // Makes the new name last through a power cut.
     File::open(dir)?.sync_all()?;
     Ok(())
 }
@@ -136,7 +130,6 @@ fn replace(w: &Write, path: &Path, stage: &Path) -> Result<(), WriteError> {
             options.write(true).create_new(true).mode(0o600);
             match options.open(&backup) {
                 Ok(mut file) => file.write_all(bytes)?,
-                // One sync can change a file more than once. The first copy is the user's.
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e.into()),
             }
@@ -158,8 +151,6 @@ fn replace(w: &Write, path: &Path, stage: &Path) -> Result<(), WriteError> {
             if rename(stage, path, RenameFlags::EXCHANGE).is_ok() {
                 put_away(stage, &backup)?;
             } else {
-                // Not every file system can exchange. The record of an unfinished write
-                // covers the moment in between.
                 put_away(path, &backup)?;
                 fs::rename(stage, path)?;
             }
@@ -173,7 +164,6 @@ fn rename(from: &Path, to: &Path, flags: RenameFlags) -> io::Result<()> {
         Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS | rustix::io::Errno::NOTSUP)
             if flags == RenameFlags::NOREPLACE =>
         {
-            // A second name for the file, which fails if the name is taken.
             if fs::symlink_metadata(from)?.is_file() {
                 rustix::fs::linkat(CWD, from, CWD, to, AtFlags::empty())?;
                 return fs::remove_file(from);
@@ -184,7 +174,6 @@ fn rename(from: &Path, to: &Path, flags: RenameFlags) -> io::Result<()> {
     }
 }
 
-/// Is the expected item still there?
 fn check(path: &Path, old: &Item) -> Result<(), WriteError> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => Some(meta),
@@ -225,8 +214,6 @@ fn write_tree(dir: &Path, tree: &Tree) -> io::Result<()> {
     Ok(())
 }
 
-/// Move something into the backups, which may be on another file system. What this sync
-/// has put there before stays.
 fn put_away(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_err() {
         if fs::rename(from, to).is_ok() {
@@ -237,7 +224,6 @@ fn put_away(from: &Path, to: &Path) -> io::Result<()> {
     remove(from)
 }
 
-/// All of it, also what does not belong to a skill, such as a `.git` folder.
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     let kind = fs::symlink_metadata(from)?.file_type();
     if kind.is_symlink() {

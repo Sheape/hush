@@ -1,5 +1,3 @@
-//! Starts a conversation or an experiment: the folder first, then the agent in it.
-
 use super::scratch;
 use crate::{
     composer::{
@@ -49,7 +47,6 @@ use std::collections::BTreeMap;
 const WIDTH: Pixels = px(712.);
 const ROUND: Pixels = px(29.);
 
-/// Stored under the preference `assistant`.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Remembered {
@@ -59,11 +56,9 @@ struct Remembered {
 
 const REMEMBERED: &str = "assistant";
 
-/// A folder that has nothing in it yet.
 struct Made {
     daemon: DaemonId,
     project: ProjectId,
-    /// What was asked for in it, should that have got through after all.
     sent: Option<String>,
 }
 
@@ -73,12 +68,10 @@ pub(in crate::workspace) struct Start {
     prompt: Entity<Prompt>,
     daemon: Option<DaemonId>,
     spec: AgentSpec,
-    /// The user has changed them, so they are theirs to keep.
     chose_machine: bool,
     chose_spec: bool,
     made: Option<Made>,
     starting: Option<Task<()>>,
-    /// Enter was pressed while something was missing.
     pressed: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -138,7 +131,6 @@ impl Start {
         this
     }
 
-    /// The folder that is being filled, which no list has to show yet.
     pub fn folder(&self) -> Option<ProjectId> {
         self.made.as_ref().map(|made| made.project)
     }
@@ -147,7 +139,6 @@ impl Start {
         self.prompt.read(cx).is_empty(cx)
     }
 
-    /// Use a folder that was made before and has nothing in it.
     pub fn go_on_in(
         &mut self,
         project: ProjectId,
@@ -173,10 +164,9 @@ impl Start {
             .update(cx, |prompt, cx| prompt.focus(window, cx));
     }
 
-    /// The shell takes the focus when it shows another page, so go after it.
     pub fn write_soon(&self, window: &mut Window, cx: &mut Context<Self>) {
         if is_touch(cx) {
-            return; // the keyboard would cover half the page
+            return;
         }
         let this = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -188,8 +178,6 @@ impl Start {
         });
     }
 
-    /// Machines and harnesses may only be known after the page opened, and an answer that
-    /// got lost shows in what the daemon has.
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let made = self.made.as_ref().filter(|_| self.starting.is_none());
         let filled = made.and_then(|made| scratch::thread_in(&cx.fleet(), made.project));
@@ -237,7 +225,6 @@ impl Start {
         });
     }
 
-    /// What is still missing before this can start.
     fn missing(&self, known: &[HarnessStatus], cx: &App) -> Option<String> {
         let Some(daemon) = self.daemon else {
             return Some("No machine is online. Your text is kept here.".into());
@@ -344,7 +331,6 @@ impl Start {
     ) {
         self.chose_spec = false;
         self.prompt.update(cx, |prompt, cx| {
-            // More may have been written since.
             if drafts::get(prompt.key(), cx).to_send() == sent {
                 prompt.clear(window, cx);
             }
@@ -394,7 +380,6 @@ impl Start {
             .child(div().text_color(cx.theme().muted_foreground).child(words))
     }
 
-    /// The harnesses that can answer on this machine.
     fn harness_cards(
         &self,
         known: &[HarnessStatus],
@@ -501,7 +486,6 @@ impl Start {
             .ml(px(-12.))
             .gap(px(2.))
             .text_color(cx.theme().muted_foreground)
-            // They would be put before what is written.
             .when(!empty, |this| this.invisible())
             .children(rows)
     }
@@ -636,13 +620,11 @@ impl Start {
             .into_any_element()
     }
 
-    /// What is left of the plan behind the harness on that machine: its tightest window.
     fn plan_left(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let machine = machine_id(self.daemon?, cx)?;
         let (now, kind) = (Timestamp::now(), self.spec.harness);
         let fleet = cx.fleet();
         let accounts = fleet.all_limits();
-        // The newest reading of the account may be from another machine.
         let account = accounts.iter().find(|readings| {
             let mut readings = readings.iter();
             readings.any(|l| l.harness == kind && l.machine == machine)
@@ -674,7 +656,6 @@ impl Start {
         )
     }
 
-    /// Below the field: what is missing, or where it will run.
     fn footnote(
         &self,
         missing: Option<String>,
@@ -758,7 +739,6 @@ fn machine_name(daemon: DaemonId, cx: &App) -> String {
     machine.map_or("this machine".into(), |machine| machine.name.clone())
 }
 
-/// The one used last, else this one, else any that is online.
 fn usual_machine(cx: &App) -> Option<DaemonId> {
     let daemons = cx.daemons();
     let online = || daemons.read(cx).list().iter().filter(|d| d.is_online());
@@ -778,7 +758,6 @@ fn remember(daemon: DaemonId, spec: AgentSpec, cx: &mut App) {
     prefs::set(REMEMBERED, &remembered, cx);
 }
 
-/// The name of a model, or of the one the harness takes by itself.
 pub(in crate::workspace) fn model(
     id: Option<&str>,
     kind: HarnessKind,

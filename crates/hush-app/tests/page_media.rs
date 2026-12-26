@@ -1,7 +1,3 @@
-//! Files on the page of a thread, added and changed as a user would. What counts is the
-//! Markdown that the daemon gets. Import kit types by name: `use gpui_kit::*` shadows
-//! Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, ExternalPaths,
     FileDropEvent, Image, ImageFormat, PlatformInput, Point, TestAppContext, Window, WindowBounds,
@@ -20,7 +16,6 @@ use std::{fs, path::PathBuf, time::Duration};
 
 const LOCAL: DaemonId = DaemonId::LOCAL;
 
-/// A picture of 2 by 1 pixels.
 const GIF: &[u8] =
     b"GIF89a\x02\0\x01\0\x80\0\0\xff\0\0\0\0\xff,\0\0\0\0\x02\0\x01\0\0\x02\x02\x44\x0a\0;";
 
@@ -68,7 +63,6 @@ async fn open<'a>(text: &str, wide: f32, cx: &'a mut TestAppContext) -> Desk<'a>
         dir: tempfile::tempdir().unwrap(),
         cx,
     };
-    // Only a window in use says what has the keyboard.
     desk.act(|window, _| window.activate_window());
     desk.click("view-page");
     desk
@@ -132,7 +126,6 @@ impl Desk<'_> {
     }
 }
 
-/// The words of each file on the page, in order.
 fn files(markdown: &str) -> Vec<&str> {
     let lines = markdown
         .lines()
@@ -151,7 +144,7 @@ fn files(markdown: &str) -> Vec<&str> {
 #[gpui_kit::test]
 async fn a_picture_is_pasted_named_removed_and_brought_back(cx: &mut TestAppContext) {
     let mut desk = open("Before", 1320., cx).await;
-    desk.click("undo"); // gives the text the keyboard, and has nothing to undo yet
+    desk.click("undo");
     desk.press("secondary-down enter");
     desk.paste_picture();
     assert!(desk.shows("picture"));
@@ -168,7 +161,6 @@ async fn a_picture_is_pasted_named_removed_and_brought_back(cx: &mut TestAppCont
     let named = desk.saved().await;
     assert!(named.contains(r"![Two \[pixels\]](hush-media:"), "{named}");
 
-    // They have to be about the picture, and not about the words that had the caret before.
     desk.press("escape backspace");
     assert!(!desk.shows("picture"));
     let removed = desk.saved().await;

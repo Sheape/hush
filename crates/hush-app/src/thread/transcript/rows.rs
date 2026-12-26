@@ -1,6 +1,3 @@
-//! Which rows a transcript has, and what must change on screen when it does. No
-//! drawing here: this runs for every update of a transcript of any length.
-
 use super::social::Replies;
 use hush_core::{
     ids::{AgentId, ItemId},
@@ -11,38 +8,29 @@ use std::{
     ops::Range,
 };
 
-/// Finished steps in a row that fold into one line. Fewer would hide more than they save.
 const FOLD: u16 = 3;
 
-/// Characters of a one-line summary that can be on screen.
 const LINE: usize = 160;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub key: Key,
     pub what: What,
-    /// The first of several by the same author, so it says who that is.
     pub opens: bool,
-    /// Space above, in pixels.
     pub gap: u8,
-    /// Differs when the row has to be drawn again.
     pub print: usize,
-    /// The same for what stands below a message: reactions and replies.
     pub notes: u64,
 }
 
-/// Rows are in the order of their keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     pub item: ItemId,
-    /// Shown below the line of its unfolded run.
     pub inside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     Item,
-    /// Finished steps, starting with the item of the key.
     Run(Run),
 }
 
@@ -51,7 +39,6 @@ pub struct Run {
     pub steps: u16,
     pub failed: u16,
     pub open: bool,
-    /// How many of each [`ToolClass`], in the order of [`CLASSES`].
     pub classes: [u16; 8],
 }
 
@@ -66,19 +53,13 @@ pub const CLASSES: [ToolClass; 8] = [
     ToolClass::Other,
 ];
 
-/// What the reader unfolded.
 #[derive(Debug, Default, Clone)]
 pub struct Unfolded {
-    /// Runs, by any of their items: loading older items can move a run's start.
     pub runs: HashSet<ItemId>,
-    /// Items shown in full.
     pub items: HashSet<ItemId>,
-    /// Items the reader unfolded while they stood alone. They never disappear into a
-    /// run afterwards, which would move the text from under the reader's eyes.
     pub touched: HashSet<ItemId>,
 }
 
-/// Who a row is by.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Author {
     User,
@@ -93,7 +74,6 @@ fn author(item: &Item) -> Author {
     }
 }
 
-/// Whether an item belongs to what `agent` was told, said and did.
 pub fn concerns(item: &Item, agent: AgentId) -> bool {
     item.agent == agent || author(item) == Author::Agent(agent)
 }
@@ -106,7 +86,6 @@ fn can_fold(item: &Item) -> bool {
     }
 }
 
-/// One-line rows stand closer together than text.
 fn is_step(item: &Item) -> bool {
     matches!(
         item.body,
@@ -142,7 +121,6 @@ fn notes(item: &Item, replies: &HashMap<ItemId, Replies>) -> u64 {
     given | u64::from(count) << 8 | (by as u64) << 40
 }
 
-/// The rows for `items`, which must be in the order of their ids.
 pub fn rows<'a>(
     items: impl Iterator<Item = &'a Item>,
     unfolded: &Unfolded,
@@ -174,7 +152,6 @@ pub fn rows<'a>(
 
 struct Rows<'a> {
     rows: Vec<Row>,
-    /// Author of the last row, and whether it was a step.
     last: Option<(Author, bool)>,
     unfolded: &'a Unfolded,
     replies: &'a HashMap<ItemId, Replies>,
@@ -234,11 +211,9 @@ impl Rows<'_> {
         });
     }
 
-    /// How an item's row stands to the one before it.
     fn follow(&mut self, item: &Item) -> (bool, u8) {
         let now = (author(item), is_step(item));
         let last = self.last.replace(now);
-        // A message names its sender and its receiver, whoever spoke before.
         let message = matches!(item.body, ItemBody::Prompt { .. });
         let opens = message || last.is_none_or(|last| last.0 != now.0);
         let gap = match last {
@@ -251,15 +226,12 @@ impl Rows<'_> {
     }
 }
 
-/// How to bring a list in line. Apply in order: positions count what came before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Replace { rows: Range<usize>, with: usize },
     Redraw(usize),
 }
 
-/// The fewest changes that make `old` into `new`, so that rows the reader looks at
-/// stay where they are.
 pub fn changes(old: &[Row], new: &[Row]) -> Vec<Change> {
     let mut changes = Vec::new();
     let (mut i, mut j) = (0, 0);
@@ -353,11 +325,9 @@ mod tests {
         }
     }
 
-    /// Mostly finished tools, so that there are runs.
     fn items() -> impl Strategy<Value = Vec<Item>> {
         vec((0u8..20, 0usize..3, any::<bool>()), 0..60).prop_map(|parts| {
             let parts = parts.into_iter().enumerate();
-            // Some ids are missing: other agents' items, or ones not loaded.
             let kept = parts.filter(|(n, (.., keep))| *keep || n % 5 > 0);
             kept.map(|(n, (kind, agent, _))| {
                 let (body, streaming) = body(kind, agent);
@@ -445,7 +415,6 @@ mod tests {
                 match change {
                     Change::Replace { rows, with } => {
                         let start = rows.start;
-                        // What is put in at the wrong place, or not needed, shows below.
                         drop(list.splice(rows, new[start..start + with].iter().cloned()));
                     }
                     Change::Redraw(at) => {

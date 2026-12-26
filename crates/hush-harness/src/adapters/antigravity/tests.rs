@@ -11,8 +11,6 @@ use hush_core::{
 };
 use std::collections::BTreeMap;
 
-// Recordings.
-
 const REPO: &str = "/Users/dev/work/repo";
 
 fn decoder(resume: Option<&str>, earlier: Option<Totals>) -> Decoder {
@@ -47,7 +45,6 @@ fn outcomes(events: &[Event]) -> Vec<&TurnOutcome> {
     found.collect()
 }
 
-/// The last word on each tool call, in order of appearance.
 fn calls(events: &[Event]) -> Vec<ToolCall> {
     let mut calls: Vec<ToolCall> = vec![];
     for event in events {
@@ -70,7 +67,6 @@ fn titles(events: &[Event]) -> Vec<(ToolClass, String, ToolStatus)> {
     calls.map(|c| (c.class, c.title, c.status)).collect()
 }
 
-/// What the store would hold: the last record under each key.
 fn usage(events: &[Event]) -> Vec<Tokens> {
     let mut records: Vec<(&str, Tokens)> = vec![];
     for event in events {
@@ -165,9 +161,7 @@ fn a_resumed_conversation_reports_only_the_new_turn() {
     let events = replay_with(decoder(Some(id), known), "resume");
     assert_eq!(usage(&events), turn);
     assert_eq!(texts(&events), ["`sleep 47`"]);
-    // Without what came before, the turn's steps are added up instead.
     assert_eq!(usage(&replay_with(decoder(Some(id), None), "resume")), turn);
-    // Likewise when turns happened elsewhere in between.
     let events = replay_with(decoder(Some(id), known), "resume-other-model");
     assert_eq!(usage(&events), [used(33289, 0, 42, 35)]);
 }
@@ -352,7 +346,6 @@ fn an_interrupt_closes_what_was_open() {
     let events = replay("interrupt-text");
     assert_eq!(outcomes(&events), [&TurnOutcome::Interrupted]);
     assert!(texts(&events)[0].ends_with("to find safe harbor"));
-    // The interrupted step itself never reports usage; only the result does.
     assert_eq!(usage(&events), [used(23200, 0, 365, 290)]);
     for name in ["interrupt-tool", "sigterm-tool", "hook-interrupt"] {
         let events = replay(name);
@@ -379,7 +372,6 @@ fn errors_say_what_to_do() {
     );
     assert!(error("bad-conversation").ends_with("not found"));
 
-    // The same with a prompt already sent.
     let mut decoder = decoder(None, None);
     decoder.begin();
     let line = &fixture("antigravity/slash-usage.ndjson")[1];
@@ -414,8 +406,6 @@ fn unknown_events_are_skipped() {
         assert_eq!(decoder.decode(&line), []);
     }
 }
-
-// Reports.
 
 fn captured(name: &str) -> Captured {
     let text = std::fs::read_to_string(fixture_path(&format!("antigravity/{name}"))).unwrap();
@@ -517,8 +507,6 @@ fn old_versions() {
     assert!(!is_too_old("nightly"));
 }
 
-// The command line and the folder.
-
 fn spec(model: Option<&str>, effort: Option<Effort>, permission: Permission) -> AgentSpec {
     AgentSpec {
         harness: HarnessKind::Antigravity,
@@ -532,7 +520,6 @@ fn spec(model: Option<&str>, effort: Option<Effort>, permission: Permission) -> 
 fn command_line() {
     let line = |spec: AgentSpec, resume| {
         let mut words = arguments(&spec, resume, Path::new("/f"));
-        // Built together with the app, serde_json keeps keys in the order of writing.
         for word in words.iter_mut().filter(|w| w.starts_with('{')) {
             let keys: BTreeMap<String, Value> = serde_json::from_str(word).unwrap();
             *word = serde_json::to_string(&keys).unwrap();
@@ -549,7 +536,6 @@ fn command_line() {
         line(spec(Some("m-low"), None, Permission::Ask), Some("id")),
         format!("{io} --model m-low --conversation id {ask}")
     );
-    // Antigravity rejects two efforts at once.
     assert_eq!(
         line(
             spec(Some("m-low"), Some(Effort::High), Permission::Ask),
@@ -557,7 +543,6 @@ fn command_line() {
         ),
         format!("{io} --model m --effort high {ask}")
     );
-    // Whatever is allowed, a broken hook must leave everything denied.
     assert_eq!(
         line(spec(None, None, Permission::AcceptEdits), None),
         format!("{io} {ask}")
@@ -622,7 +607,6 @@ fn the_folder_holds_hook_servers_and_instructions() {
     );
     assert_eq!(read("AGENTS.md"), "Be brief.");
 
-    // A later session without them must not find the old ones.
     launch.instructions = None;
     launch.mcp.clear();
     write_folder(&launch, Path::new("/s")).unwrap();
@@ -642,8 +626,6 @@ fn a_long_scratch_path_gets_a_socket_elsewhere() {
     drop((listener, socket));
     assert!(!dir.exists());
 }
-
-// Sessions with a stand-in for `agy` that calls the hook the way it does.
 
 const FAKE: &str = r#"#!/usr/bin/env python3
 import json, os, signal, subprocess, sys, threading, time
@@ -882,7 +864,6 @@ async fn parallel_approvals_are_answered_one_by_one() {
     );
     assert_eq!(texts(&events), ["ran"]);
 
-    // "Always" holds for the rest of the session.
     let events = fake.turn("run one").await;
     assert!(!events.iter().any(|e| matches!(e, Event::Request { .. })));
     fake.finish().await;
@@ -950,7 +931,6 @@ async fn an_edit_shows_its_diff() {
         panic!("{body:?}")
     };
     assert_eq!((&*title, detail.as_deref()), ("a.txt", Some(diff)));
-    // Links are followed, so it is the whole path.
     let always = always.unwrap();
     let whole =
         always.starts_with("Changes to `/") && always.ends_with("/a.txt`, in this session.");
@@ -985,7 +965,6 @@ async fn an_interrupted_session_goes_on_in_a_new_process() {
     fake.prompt("run date").await;
     let (_, _) = fake.request().await;
     fake.send(Command::Interrupt).await;
-    // Sent before the old process is gone.
     fake.prompt("args").await;
     let stopped = fake.until(is_end).await;
     assert_eq!(outcomes(&stopped), [&TurnOutcome::Interrupted]);
@@ -995,7 +974,6 @@ async fn an_interrupted_session_goes_on_in_a_new_process() {
         "{events:?}"
     );
     assert!(events.iter().any(|e| matches!(e, Event::Process { .. })));
-    // The totals grew by this much per turn, across both processes.
     assert_eq!(usage(&fake.seen), [used(100, 0, 10, 0); 3]);
     let dir = fake.finish().await;
 
@@ -1060,12 +1038,8 @@ async fn another_model_takes_another_process() {
     fake.finish().await;
 }
 
-// The real thing.
-
-/// The cheapest there is.
 const MODEL: &str = "gemini-4-hydrogen-low";
 
-/// Stands in for `hush relay`.
 fn relay_example() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let mut built = exe.ancestors().map(|dir| dir.join("examples/relay"));

@@ -1,8 +1,3 @@
-//! Threads in the states that are hard to get by hand, and what a long one costs:
-//!
-//!     cargo run -p hush-app --features shots --example thread -- <folder> [scene]
-//!     cargo run -p hush-app --features shots --example thread -- frames [items]
-
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{
     demo,
@@ -29,7 +24,6 @@ use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
 const WIDE: (f32, f32) = (1320., 860.);
-/// That of the prototype.
 const ROOMY: (f32, f32) = (1440., 900.);
 const SMALL: (f32, f32) = (820., 520.);
 
@@ -44,7 +38,6 @@ fn main() {
         return measure(items);
     }
     let (dark, light) = (Appearance::Dark, Appearance::Light);
-    // The page, what is different about it, and what is done there.
     let scenes = [
         ("thread", "thread", WIDE, dark),
         ("thread-light", "thread", WIDE, light),
@@ -109,7 +102,6 @@ fn main() {
     }
 }
 
-/// `change` gets the daemons, the local one first, and the thread shown on `page`.
 fn open(
     page: &'static str,
     size: (f32, f32),
@@ -143,7 +135,6 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
             "empty" => drop(state.transcripts.insert(thread, Default::default())),
             "loading" => drop(state.transcripts.remove(&thread)),
             "gone" => drop(state.threads.remove(&thread)),
-            // Never opened before its machine went away.
             "offline" => views[1].state.transcripts.clear(),
             _ => {}
         }
@@ -169,7 +160,6 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
                     .find(|item| matches!(&item.body, ItemBody::Tool(call) if call.diff.is_some()));
                 (thread, call.expect("an edit").id)
             });
-            // As from a search. It unfolds the run around it and marks it.
             stage.act(|_, cx| nav::go_to(thread, Spot::Item(edit), cx));
             let id = (ElementId::from("tool"), edit.to_string());
             stage.act(|window, cx| window.click(id, cx));
@@ -292,12 +282,10 @@ fn agents_shown(stage: &mut Stage) -> Vec<AgentId> {
     })
 }
 
-/// Its row in the side panel while the map is shown.
 fn row(agent: AgentId) -> ElementId {
     (ElementId::from("tree"), agent.to_string()).into()
 }
 
-/// Take hold of something and hold it over something else.
 fn carry(stage: &mut Stage, from: ElementId, to: ElementId) {
     let (from, to) = stage.act(|window, _| {
         let middle = |id| window.find(id).bounds().center();
@@ -325,7 +313,6 @@ fn carry(stage: &mut Stage, from: ElementId, to: ElementId) {
     }
 }
 
-/// Much of everything, with long names.
 fn fill(state: &mut State, thread: ThreadId) {
     let long = "Bartholomew the Exceptionally Thorough";
     let mut agents: Vec<AgentId> = state.thread_agents(thread).map(|a| a.id).collect();
@@ -384,7 +371,6 @@ fn fill(state: &mut State, thread: ThreadId) {
     }
 }
 
-/// Everything that can go wrong, as the user sees it.
 fn fail(state: &mut State, thread: ThreadId) {
     let lead = state.threads[&thread].lead;
     let agent = state.agents.get_mut(&lead).expect("a lead");
@@ -448,7 +434,6 @@ fn tool(title: &str, status: ToolStatus, output: &str) -> ItemBody {
     })
 }
 
-/// Put `count` items of every kind before what is there.
 fn lengthen(state: &mut State, thread: ThreadId, count: usize) {
     let agents: Vec<AgentId> = state.thread_agents(thread).map(|a| a.id).collect();
     let answer = "The queue waits for a **free slot** and not for the frame:\n\n\
@@ -470,7 +455,7 @@ fn lengthen(state: &mut State, thread: ThreadId, count: usize) {
                 text: answer.into(),
             },
         };
-        let id = Uuid::from_u128(n as u128 + 1).into(); // before any real one
+        let id = Uuid::from_u128(n as u128 + 1).into();
         item(id, agents[n / 7 % agents.len()], thread, body)
     });
     let transcript = state.transcripts.entry(thread).or_default();

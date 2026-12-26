@@ -1,5 +1,3 @@
-//! A recurring check in a solo thread. The transcript keeps the full replies.
-
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;

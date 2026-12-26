@@ -1,5 +1,3 @@
-//! One change of a plan, in words and as a row.
-
 use crate::{
     theme::ActiveHush as _,
     ui::{CodeBlock, DiffView, HarnessGlyph},
@@ -31,7 +29,6 @@ pub fn color(action: Action, cx: &App) -> Hsla {
     }
 }
 
-/// The word for a change on a coloured ground, `Choose` as long as it waits for that.
 pub fn badge(change: &Change, included: bool, cx: &App) -> Div {
     let (word, color) = match included {
         true => (verb(change.action), color(change.action, cx)),
@@ -71,7 +68,6 @@ pub fn icon(subject: Subject, harness: Option<HarnessKind>, cx: &App) -> AnyElem
         .into_any_element()
 }
 
-/// The versions before and after, of a change that installs something.
 pub fn versions(change: &Change) -> (Option<&str>, Option<&str>) {
     if !runs(change.action) {
         return (None, None);
@@ -80,16 +76,13 @@ pub fn versions(change: &Change) -> (Option<&str>, Option<&str>) {
         let mut lines = change.diff.as_deref().unwrap_or_default().lines();
         lines.find_map(|line| line.strip_prefix(mark))
     };
-    // Without a version in the manifest, being there is all that counts.
     (side("- "), side("+ ").filter(|after| *after != "installed"))
 }
 
-/// Whether hush runs the target as a command, rather than writing to it.
 pub fn runs(action: Action) -> bool {
     matches!(action, Action::Install | Action::Update)
 }
 
-/// What the user has to know to choose, and the words for taking the change.
 pub fn choice(conflict: Conflict, action: Action, machine: &str) -> (String, &'static str) {
     let removes = action == Action::Remove;
     let why = match conflict {
@@ -111,7 +104,6 @@ pub fn choice(conflict: Conflict, action: Action, machine: &str) -> (String, &'s
     (why, take)
 }
 
-/// The command to be run, or before and after.
 pub fn detail(id: SharedString, change: &Change) -> AnyElement {
     match &change.diff {
         Some(diff) if !runs(change.action) => {
@@ -121,7 +113,6 @@ pub fn detail(id: SharedString, change: &Change) -> AnyElement {
     }
 }
 
-/// The sync's diff marks each line with two characters and has no headers.
 fn unified(target: &str, diff: &str) -> String {
     let count = |without: &str| diff.lines().filter(|l| !l.starts_with(without)).count();
     let (before, after) = (count("+ "), count("- "));

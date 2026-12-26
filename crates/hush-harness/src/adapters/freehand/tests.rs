@@ -7,8 +7,6 @@ use hush_core::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-// ---- fixtures ----
-
 fn exit(code: Option<i32>, stderr: &str, stopped: bool) -> Exit {
     Exit {
         code,
@@ -17,7 +15,6 @@ fn exit(code: Option<i32>, stderr: &str, stopped: bool) -> Exit {
     }
 }
 
-/// Decode `lines` as one turn and wrap it into a whole session.
 fn replay_lines(lines: &[Value], decoder: &mut Decoder, exit: Exit) -> Vec<Event> {
     let ready = Event::Ready {
         session: None,
@@ -52,7 +49,6 @@ fn outcome(events: &[Event]) -> &TurnOutcome {
     ends.next_back().expect("a turn ended")
 }
 
-/// The last state of every tool call, in order.
 fn tools(events: &[Event]) -> Vec<ToolCall> {
     let mut calls: Vec<ToolCall> = vec![];
     for event in events {
@@ -83,7 +79,6 @@ fn notices(events: &[Event]) -> Vec<&str> {
         .collect()
 }
 
-/// Tokens and millionths of a dollar of every usage event.
 fn usage(events: &[Event]) -> Vec<(&str, Tokens, Option<u64>)> {
     events
         .iter()
@@ -256,7 +251,6 @@ fn stop_reasons() {
         result("stopped_usage_limit"),
         TurnOutcome::LimitReached { message: message() }
     );
-    // These exit with 0.
     for status in ["context_full", "stopped_refusal", "a_new_one"] {
         assert_eq!(result(status), TurnOutcome::Failed { message: message() });
     }
@@ -351,8 +345,6 @@ fn only_a_lone_mcp_command_counts_as_mcp() {
     }
 }
 
-// ---- command line, probe ----
-
 fn spec(permission: Permission) -> AgentSpec {
     AgentSpec {
         harness: HarnessKind::Freehand,
@@ -364,7 +356,6 @@ fn spec(permission: Permission) -> AgentSpec {
 
 #[test]
 fn command_line() {
-    // Freehand has no permission flags; `Driver::turn` deals with permissions.
     let mut spec = spec(Permission::Full);
     assert_eq!(arguments(&spec, None), ["-p", "-", "--json"]);
     spec.model = Some("gpt-6-luna".into());
@@ -414,10 +405,6 @@ fn models() {
     );
 }
 
-// ---- sessions against a fake Freehand ----
-
-/// A shell script in place of `freehand`. `turn` is what it does for `-p`; the
-/// arguments and prompt of each turn are appended to `log`.
 struct Fake {
     dir: tempfile::TempDir,
 }
@@ -467,7 +454,6 @@ esac
     }
 }
 
-/// Prints a session line and a result with the given total of input tokens.
 fn turn_script(resumed: bool, input: u64) -> String {
     format!(
         r#"echo '{{"type":"session","id":"s1","resumed":{resumed}}}'
@@ -614,7 +600,6 @@ async fn mcp_servers_get_a_home_of_their_own() {
 
 #[tokio::test]
 async fn an_unanswered_interrupt_ends_the_whole_tree() {
-    // Like Freehand, the fake starts its command in another process group.
     let fake = Fake::new(
         r#"trap '' INT TERM; set -m
 echo '{"type":"session","id":"s1","resumed":false}'
@@ -646,7 +631,6 @@ wait; wait; wait"#,
 #[tokio::test]
 async fn an_interrupt_keeps_the_session_and_close_ends_it() {
     let fake = Fake::new(
-        // The trap could take the signal just before `exec` and lose it.
         r#"trap - INT
 echo '{"type":"session","id":"s1","resumed":false}'
 echo '{"type":"text","delta":"a"}'
@@ -674,8 +658,6 @@ proptest! {
 
     #[test]
     fn turns_never_mix(rounds in rounds(&["hi"], &["hang"])) {
-        // Has no handler for SIGINT and starts no other process while it runs. Python while
-        // it starts, and macOS's shell when a child exits, now and then lose the signal.
         let fake = Fake::new("");
         let script = format!(
             r#"#!/bin/sh
@@ -686,7 +668,6 @@ while read -r line || [ -n "$line" ]; do last=$line; done
             turn_script(false, 1)
         );
         install(&fake.dir.path().join("freehand"), &script);
-        // With the patience of real sessions, as nothing here refuses to stop.
         let launch = fake.launch(Permission::Full);
         let open = async { (Freehand::default().open(launch).await.unwrap(), ()) };
         converse(open, "m", rounds);
@@ -737,9 +718,6 @@ async fn probe_reads_the_fake() {
     assert!(!missing.usable());
 }
 
-// ---- live ----
-
-/// The Freehand sessions a test made, deleted for good at its end.
 async fn delete(events: &[Event]) {
     let ids = events.iter().filter_map(|e| match e {
         Event::Ready {
@@ -786,7 +764,6 @@ async fn live_text_resume_and_interrupt() {
     .await;
     assert_eq!(texts(&events), ["ready"]);
 
-    // A second process of the same session, stopped while a command runs.
     let mark = "sleep 61.25";
     prompt(&session, &format!("Run exactly this bash command: {mark}")).await;
     let running = |e: &Event| {
@@ -814,7 +791,6 @@ async fn live_text_resume_and_interrupt() {
     events.extend(close(&mut session).await);
     check_contract(&events);
 
-    // hush restarted: a new hush session with the same scratch directory.
     let resume = events.iter().rev().find_map(|e| match e {
         Event::Ready { session, .. } => session.clone(),
         _ => None,

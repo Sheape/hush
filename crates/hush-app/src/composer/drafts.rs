@@ -1,35 +1,23 @@
-//! What the user has written and not sent, per thread. Kept outside the composer, so
-//! that it survives leaving the thread, closing the app and a message that could not be
-//! sent.
-
 use super::images::Picture;
 use crate::prefs;
 use gpui_kit::*;
 use std::{collections::BTreeMap, time::Duration};
 
-/// Text is saved under the preference `drafts` once the user pauses.
 const PAUSE: Duration = Duration::from_millis(500);
-/// Older drafts are dropped. Keys are thread ids, which sort by age.
 const KEPT: usize = 50;
 
-/// Something the message is about, shown above it until it is sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quote {
-    /// Where it is from, such as the name of a page.
     pub source: SharedString,
     pub text: SharedString,
-    /// What the agent reads instead, before the user's own words.
     pub prompt: String,
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct Draft {
     pub text: String,
-    /// Like the images not saved, only kept while the app runs.
     pub quotes: Vec<Quote>,
-    /// Not saved, only kept while the app runs.
     pub images: Vec<Picture>,
-    /// Why it came back instead of being sent.
     pub problem: Option<SharedString>,
 }
 
@@ -38,7 +26,6 @@ impl Draft {
         self.text.trim().is_empty() && self.images.is_empty() && self.quotes.is_empty()
     }
 
-    /// The whole message, as the agent reads it.
     pub fn to_send(&self) -> String {
         let quotes = self.quotes.iter().map(|quote| quote.prompt.trim());
         let parts = quotes.chain([self.text.trim()]);
@@ -47,7 +34,6 @@ impl Draft {
     }
 }
 
-/// A message was not sent, and is back in the draft of this thread.
 pub struct Returned(pub String);
 
 pub struct Drafts {
@@ -93,8 +79,6 @@ pub fn set(key: &str, draft: Draft, cx: &mut App) {
     drafts(cx).update(cx, |this, cx| this.set(key, draft, cx));
 }
 
-/// Give a message back that was not sent, before whatever was written since. Its problem
-/// says why.
 pub fn give_back(key: &str, sent: Draft, cx: &mut App) {
     drafts(cx).update(cx, |this, cx| {
         let since = this.drafts.remove(key).unwrap_or_default();

@@ -1,5 +1,3 @@
-//! What OpenCode's tools are called and how their calls read in a list.
-
 use crate::{approval, prompt::one_line};
 use hush_core::transcript::{PlanStep, StepState, ToolCall, ToolClass, ToolStatus};
 use serde_json::Value;
@@ -7,7 +5,6 @@ use std::path::Path;
 
 const TITLE: usize = 200;
 
-/// The prefix OpenCode puts before the names of an MCP server's tools.
 pub fn mcp_prefix(server: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     let name: String = server
@@ -48,14 +45,12 @@ pub fn title(name: &str, input: &Value, cwd: &Path, mcp: &[String]) -> String {
     one_line(title.as_deref().unwrap_or(name), TITLE)
 }
 
-/// The name of an MCP tool as `server: tool`. One server's prefix can begin another's.
 fn server_and_tool(name: &str, mcp: &[String]) -> Option<String> {
     let prefixes = mcp.iter().filter(|prefix| name.starts_with(*prefix));
     let (server, tool) = name.split_at(prefixes.map(String::len).max()?);
     Some(format!("{}: {tool}", server.strip_suffix('_')?))
 }
 
-/// What the rules for "Always allow" cover, in words.
 pub fn covered(rules: &[Value], call: Option<&ToolCall>) -> Option<String> {
     let asked = call.and_then(|call| call.input["command"].as_str());
     let covers = rules.iter().map(|rule| {
@@ -83,7 +78,6 @@ pub fn relative(path: &str, cwd: &Path) -> String {
     }
 }
 
-/// The files a patch touches, from lines such as `*** Update File: src/a.rs`.
 fn patched(patch: &str, cwd: &Path) -> Option<String> {
     let files: Vec<String> = patch
         .lines()
@@ -93,14 +87,12 @@ fn patched(patch: &str, cwd: &Path) -> Option<String> {
     (!files.is_empty()).then(|| files.join(", "))
 }
 
-/// The unified diffs of `{files: [{patch}]}`.
 pub fn diff(metadata: &Value) -> Option<String> {
     let files = metadata["files"].as_array()?;
     let patches: Vec<&str> = files.iter().filter_map(|f| f["patch"].as_str()).collect();
     (!patches.is_empty()).then(|| patches.join("\n"))
 }
 
-/// Text of a tool's `content`, with a word for what is not text.
 fn output(content: &Value) -> String {
     let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
     let parts = parts.iter().map(|part| match part["type"].as_str() {
@@ -110,8 +102,6 @@ fn output(content: &Value) -> String {
     parts.collect::<Vec<_>>().join("\n")
 }
 
-/// Fill in the result, from `session.tool.success` or `.failed` or the same fields in
-/// a stored message.
 pub fn settle(call: &mut ToolCall, result: &Value) {
     let metadata = &result["metadata"];
     call.diff = diff(metadata);

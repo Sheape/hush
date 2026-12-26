@@ -1,21 +1,14 @@
-//! The lines on the map, from who handed over work to who does it.
-
 use gpui_kit::{prelude::*, *};
 use std::time::Duration;
 
 const WIDTH: Pixels = px(2.6);
-/// Pieces a curve is cut into to lay dashes along it.
 const PIECES: usize = 48;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The work is done.
     Solid,
-    /// Someone is at it: dashes that move towards them.
     Moving,
-    /// It has not begun.
     Dots,
-    /// It ended before it was done.
     Pale,
 }
 
@@ -23,7 +16,6 @@ pub enum Kind {
 pub struct Line {
     pub from: Point<Pixels>,
     pub to: Point<Pixels>,
-    /// It leaves downwards, along a list.
     pub down: bool,
     pub color: Hsla,
     pub kind: Kind,
@@ -80,7 +72,6 @@ impl Line {
         }
     }
 
-    /// `moved` is how far they have gone, from 0 to 1 of a dash and its gap.
     fn dashes(&self, pen: &mut PathBuilder, origin: Point<Pixels>, on: f32, off: f32, moved: f32) {
         let period = on + off;
         let mut along = period * (1. - moved);
@@ -89,7 +80,6 @@ impl Line {
         for piece in 1..=PIECES {
             let next = self.at(piece as f32 / PIECES as f32);
             let step = (next - last).magnitude() as f32;
-            // A piece can hold several ends of dashes.
             let mut done = 0.;
             while done < step {
                 let phase = (along + done) % period;
@@ -112,7 +102,6 @@ impl Line {
     }
 }
 
-/// Draws them over the whole of its parent.
 pub fn lines(lines: Vec<Line>) -> AnyElement {
     let moves = lines.iter().any(|line| line.kind == Kind::Moving);
     let board = div().absolute().inset_0();

@@ -1,6 +1,3 @@
-//! Finding out what installed a harness and updating it by the same way. The installers
-//! are fakes that write down how they were called.
-
 mod support;
 
 use hush_core::{harness::HarnessKind, ids::MachineId};
@@ -9,8 +6,6 @@ use hush_sync::Source;
 use std::{fs, os::unix::fs::symlink};
 use support::{Lab, errors, put, settled};
 
-/// Answers questions about the newest version from `newest`, and "installs" by setting
-/// the version of every harness to what `after` says.
 const INSTALLER: &str = r#"#!/bin/sh
 me=$(basename "$0")
 newest=$(cat "$HOME/newest")
@@ -28,7 +23,6 @@ cp "$HOME/after" "$HOME/version"
 
 const HARNESS: &str = "#!/bin/sh\necho \"some-name v$(cat \"$HOME/version\") (x)\"\n";
 
-/// A machine with a harness of version 1.0.0 whose program lies at `real`.
 fn lab(ssh: bool, kind: HarnessKind, real: &str) -> Lab {
     let lab = if ssh { Lab::ssh() } else { Lab::local() };
     for name in ["brew", "mise", "npm", "uv", "vp", "curl"] {
@@ -106,7 +100,6 @@ async fn updates_go_through_what_installed_it() {
             let lab = lab(i % 2 == 0, kind, real);
             lab.write("plugin", plugin);
             if kind == ClaudeCode {
-                // It installs itself.
                 let script = format!(
                     "{HARNESS}[ \"$1\" = install ] && {{\n{}\n}}\nexit 0",
                     &INSTALLER[10..]
@@ -157,14 +150,12 @@ async fn what_hush_does_not_know_it_leaves_alone() {
     use HarnessKind::*;
     let uv = ".local/share/uv/tools/freehand-ai/bin/freehand";
     let cases = [
-        // Copied there by hand, perhaps.
         (
             Codex,
             "bin/codex",
             "2.0.0",
             "hush cannot tell what installed",
         ),
-        // A package of the same path but another name.
         (
             Codex,
             "opt/lib/node_modules/my-codex/cli.js",
@@ -187,7 +178,6 @@ async fn what_hush_does_not_know_it_leaves_alone() {
     ];
     for (kind, real, wanted, note) in cases {
         let lab = lab(false, kind, real);
-        // Built from a repository: no version names it.
         let receipt =
             "requirements = [{ name = \"freehand-ai\", git = \"https://example.com/x\" }]";
         put(
@@ -203,7 +193,6 @@ async fn what_hush_does_not_know_it_leaves_alone() {
         assert!(plan.changes.is_empty(), "{plan:#?}");
         assert!(plan.notes[0].contains(note), "{plan:#?}");
     }
-    // Wanted as it is, or not at all: nothing to say.
     for version in ["version = \"1.0.0\"", ""] {
         let lab = lab(false, Codex, "bin/codex");
         lab.manifest(&format!("[harness.codex]\n{version}"));
@@ -221,7 +210,6 @@ async fn what_hush_does_not_know_it_leaves_alone() {
 async fn a_running_harness_is_never_updated() {
     let mut lab = lab(false, HarnessKind::Codex, "opt/Caskroom/codex/1.0.0/codex");
     lab.manifest("[harness.codex]\nversion = \"latest\"");
-    // Started after the plan was shown.
     let prepared = lab.plan().await;
     lab.running.insert(HarnessKind::Codex);
     let outcomes = lab.apply(prepared, true).await;
@@ -256,7 +244,6 @@ async fn an_update_that_changed_nothing_is_an_error() {
     assert!(error.ends_with("failed: it ended with code 3 and gave no reason"));
 }
 
-/// A missing harness is installed as the manifest says, and configured at once.
 #[tokio::test]
 async fn install_then_configure() {
     for ssh in [false, true] {
@@ -317,7 +304,6 @@ async fn other_tools() {
         assert!(plan.changes.is_empty());
         let tool = |name: &str| (None, Subject::Tool, name.to_string());
         assert_eq!(settled(&plan), [tool("rg"), tool("sh")]);
-        // 14.1 and 14.1.1 are the same request, 14.10 is another.
         manifest("14.10");
         let error = errors(&lab.sync(false).await).remove(0);
         assert!(error.contains("says 14.1.1 instead of 14.10"), "{error}");
@@ -325,7 +311,6 @@ async fn other_tools() {
     }
 }
 
-/// What was found before a plan failed must not look like all there is.
 #[tokio::test]
 async fn a_failed_plan_lists_nothing() {
     let lab = Lab::local();

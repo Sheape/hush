@@ -1,7 +1,3 @@
-//! Carrying someone to where they are needed, and giving them a task. Nothing is sent
-//! before the user confirms it. Import kit types by name: `use gpui_kit::*` shadows Rust's
-//! `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, InputEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext, Window,
@@ -98,7 +94,6 @@ impl Page<'_> {
     fn point(&mut self, event: impl InputEvent) {
         self.act(|window, cx| window.dispatch_event(event.to_platform_input(), cx));
     }
-    /// Each event by itself, as from a real pointer: views follow in between.
     fn lift(&mut self, from: impl Into<ElementId>, to: Point<Pixels>) {
         let from = self.middle(from);
         let moved = |position, pressed_button| MouseMoveEvent {
@@ -129,7 +124,6 @@ impl Page<'_> {
         self.lift(from, to);
         self.release(to);
     }
-    /// Whether there is a drawer, and the side talk or the task in it.
     fn beside(&mut self) -> [bool; 3] {
         ["drawer", "side-talk", "handoff"].map(|id| self.there(id))
     }
@@ -160,7 +154,6 @@ impl Page<'_> {
         agent.status = status;
         self.act(|_, cx| demo::happen(DaemonId::LOCAL, Event::Agent { agent }, cx));
     }
-    /// What would cost something, since this was last asked.
     fn sent(&mut self) -> Vec<Request> {
         let heard = demo::heard();
         let costs = |r: &Request| matches!(r, Request::StartWorker { .. } | Request::Send { .. });
@@ -352,7 +345,6 @@ async fn one_can_write_at_once_after_closing_it_in_a_small_window(cx: &mut TestA
     );
 }
 
-/// A narrow window with a task being handed over, and a reply one may have a link to.
 async fn handing_over<'a>(cx: &'a mut TestAppContext) -> (Page<'a>, Spot) {
     let mut page = open("thread", 820., cx).await;
     let thread = page.thread;
@@ -394,7 +386,6 @@ async fn a_link_from_elsewhere_shows_a_reply_instead_of_the_task(cx: &mut TestAp
     assert_eq!(page.beside(), [true, true, false]);
 }
 
-/// It is found while the page is drawn, and opened just after that.
 #[gpui_kit::test]
 async fn a_reply_stays_closed_when_the_user_went_on_before_it_opened(cx: &mut TestAppContext) {
     let (mut page, reply) = handing_over(cx).await;

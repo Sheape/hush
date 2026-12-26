@@ -1,5 +1,3 @@
-//! Ferris: a wide, soft-spined orange crab.
-
 use super::{
     Mood, Pose,
     props::{LAPTOP, SWEAT, ZS, mouth},
@@ -42,7 +40,6 @@ const BODY: [Mark; 6] = [
     Line(DEEP, 3.4, through![137 106, 142 110]),
 ];
 
-/// Held up beside the head, open.
 const RAISED: [Mark; 2] = [
     Shape(
         ORANGE,
@@ -54,7 +51,6 @@ const RAISED: [Mark; 2] = [
     ),
 ];
 
-/// Thrown as high as they go.
 const CHEERING: [Mark; 2] = [
     Shape(
         ORANGE,
@@ -66,19 +62,16 @@ const CHEERING: [Mark; 2] = [
     ),
 ];
 
-/// Tucked under the chin.
 const FOLDED: [Mark; 1] = [Shape(
     ORANGE,
     through![58 172, 62 158, 80 154, 100 160, 114 171 K, 102 173, 96 177 K, 104 182, 108 189 K, 88 192, 68 186],
 )];
 
-/// On the keys, showing either side of the lid.
 const TYPING: [Mark; 1] = [Shape(
     ORANGE,
     through![56 192, 48 176, 58 162, 76 160, 90 168 K, 80 173, 76 180 K, 86 183, 92 192 K, 74 200],
 )];
 
-/// Pressed to the cheeks.
 const FRETTING: [Mark; 1] = [Shape(
     ORANGE,
     through![52 178, 46 160, 56 144, 74 138 K, 71 149, 76 155 K, 82 149, 92 149 K, 92 164, 82 178, 66 184],

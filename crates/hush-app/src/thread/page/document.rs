@@ -1,20 +1,15 @@
-//! The page as blocks. Each keeps the exact Markdown it was read from, so that only what
-//! is changed is ever written anew.
-
 use super::{media, table};
 use std::{collections::HashMap, ops::Range};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Text,
-    /// 1 to 6.
     Heading(u8),
     Bullet,
     Number,
     Task(bool),
     Quote,
     Code,
-    /// HTML, and what is only a definition. Shown as it is written.
     Raw,
     Divider,
     Table,
@@ -26,12 +21,10 @@ impl Kind {
         matches!(self, Self::Bullet | Self::Number | Self::Task(_))
     }
 
-    /// Whether it has words to write in, as opposed to a part that edits itself.
     pub fn has_words(self) -> bool {
         !matches!(self, Self::Divider | Self::Table | Self::Media)
     }
 
-    /// Whether its words can be bold or a link.
     pub fn is_rich(self) -> bool {
         self.has_words() && !self.is_verbatim()
     }
@@ -59,16 +52,12 @@ pub type BlockId = u64;
 pub struct Block {
     pub id: BlockId,
     pub kind: Kind,
-    /// In how many lists it is.
     pub depth: usize,
-    /// The line breaks before it.
     gap: String,
     source: String,
-    /// What its first line starts with: the indent, and the marker.
     prefix: String,
 }
 
-/// The words of a block, and for every byte and the end where it is in the block's source.
 pub struct Body {
     pub text: String,
     pub from: Vec<usize>,
@@ -118,7 +107,6 @@ impl Block {
         &self.prefix[..self.prefix.len() - marker.len()]
     }
 
-    /// How far what belongs to this list item is indented.
     fn content(&self) -> String {
         let marker = self.prefix[self.indent().len()..].split(' ').next();
         let width = columns(self.indent()) + marker.map_or(0, str::len) + 1;
@@ -129,13 +117,11 @@ impl Block {
         self.source.is_empty()
     }
 
-    /// The language of code, as it is written after the fence.
     pub fn language(&self) -> &str {
         let first = self.source.lines().next().unwrap_or_default().trim();
         first.trim_start_matches(['`', '~']).trim()
     }
 
-    /// A line without the indent that all of the block has.
     fn inner(&self, line: &Range<usize>) -> Range<usize> {
         let text = &self.source[line.clone()];
         let spaces = text.len() - text.trim_start_matches([' ', '\t']).len();
@@ -183,7 +169,6 @@ impl Block {
                         line = trim(source, line);
                     }
                     let text = &source[line.clone()];
-                    // A list in a quote stays one line for each item.
                     if quote && at > 0 && (text.is_empty() || starts_block(text, true)) {
                         glue = "\n";
                     }
@@ -205,7 +190,6 @@ impl Block {
         }
     }
 
-    /// Give it other words and keep the marker.
     fn write(&mut self, body: &str, language: &str) {
         if matches!(self.kind, Kind::Heading(_)) && !self.prefix.contains('#') {
             self.prefix.push_str(&self.kind.marker());
@@ -280,7 +264,6 @@ impl Block {
         };
     }
 
-    /// Code without an end would take in what comes after it.
     fn close(&mut self) {
         let last = self.source.rsplit_once('\n').map(|(_, last)| last);
         if self.kind == Kind::Code && !last.is_some_and(|last| closes(last, &self.source)) {
@@ -335,7 +318,6 @@ impl Block {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Doc {
     blocks: Vec<Block>,
-    /// The line breaks after the last one.
     tail: String,
     next: BlockId,
 }
@@ -383,7 +365,6 @@ impl Doc {
         self.blocks.push(block);
     }
 
-    /// More empty lines than a gap needs are empty blocks. Returns what is left of it.
     fn blanks(&mut self, gap: &str, end: bool) -> String {
         let start = self.blocks.is_empty();
         if gap.bytes().any(|byte| byte != b'\n') {
@@ -427,7 +408,6 @@ impl Doc {
         self.blocks.iter().position(|block| block.id == id)
     }
 
-    /// Where the source of a block is in the source of the page.
     pub fn place(&self, ix: usize) -> Range<usize> {
         let before = self.blocks[..ix].iter();
         let before: usize = before.map(|b| b.gap.len() + b.source.len()).sum();
@@ -443,7 +423,6 @@ impl Doc {
         })
     }
 
-    /// The Markdown of some blocks, for the clipboard.
     pub fn part(&self, range: Range<usize>) -> String {
         let mut part = String::new();
         for (at, block) in self.blocks[range].iter().enumerate() {
@@ -455,7 +434,6 @@ impl Doc {
         part
     }
 
-    /// The words of a block, with the marker as it was.
     pub fn set_body(&mut self, ix: usize, body: &str) {
         let block = &mut self.blocks[ix];
         let (blank, language) = (block.is_blank(), block.language().to_string());
@@ -470,7 +448,6 @@ impl Doc {
         self.blocks[ix].write(&body, language);
     }
 
-    /// The Markdown of a part that edits itself.
     pub fn set_source(&mut self, ix: usize, source: &str) {
         self.blocks[ix].write(source, "");
     }
@@ -498,7 +475,6 @@ impl Doc {
         block.source.replace_range(at + 1..at + 2, sign);
     }
 
-    /// Move blocks into or out of the list above them, with everything that is in them.
     pub fn shift(&mut self, range: Range<usize>, inwards: bool) -> bool {
         let Some(top) = self.blocks.get(range.start) else {
             return false;
@@ -518,7 +494,6 @@ impl Doc {
         true
     }
 
-    /// A block and all that is in it.
     pub fn family(&self, ix: usize) -> Range<usize> {
         let depth = self.blocks[ix].depth;
         let inner = self.blocks[ix + 1..].iter();
@@ -533,14 +508,12 @@ impl Doc {
         self.put(ix, vec![Block::new(kind, depth, body)])
     }
 
-    /// They get names of their own, so they may be from here.
     pub fn insert_blocks(&mut self, ix: usize, blocks: Vec<Block>) {
         if !blocks.is_empty() {
             self.put(ix, blocks);
         }
     }
 
-    /// Move blocks as a whole into or out of lists, as far as there are any.
     pub fn set_depth(&mut self, range: Range<usize>, depth: usize) {
         let Some(top) = self.blocks.get(range.start).map(|block| block.depth) else {
             return;
@@ -551,7 +524,6 @@ impl Doc {
         self.mend(range);
     }
 
-    /// Put other Markdown there, such as from the clipboard. Returns how many blocks it was.
     pub fn insert_source(&mut self, ix: usize, source: &str) -> usize {
         let blocks = Self::read(source.trim_matches('\n')).blocks;
         let count = blocks.len();
@@ -570,7 +542,6 @@ impl Doc {
         first
     }
 
-    /// There is always a block to write in.
     pub fn remove(&mut self, range: Range<usize>) {
         self.blocks.drain(range.clone());
         if self.blocks.is_empty() {
@@ -579,7 +550,6 @@ impl Doc {
         self.mend(range.start..range.start);
     }
 
-    /// Move blocks before the one that is at `to` now. Returns where they are then.
     pub fn relocate(&mut self, range: Range<usize>, to: usize) -> Range<usize> {
         if range.contains(&to) || to == range.end {
             return range;
@@ -590,7 +560,6 @@ impl Doc {
         self.blocks.splice(to..to, moved);
         self.mend(range.start..range.start);
         self.mend(to..to + count);
-        // The gap that was closed is in another place now.
         let old = if to <= range.start {
             range.end
         } else {
@@ -600,8 +569,6 @@ impl Doc {
         to..to + count
     }
 
-    /// Take over another text. Blocks that are in both stay the same ones, and one that
-    /// was changed in its place keeps its name.
     pub fn adopt(&mut self, source: &str) {
         let mut new = Self::read(source);
         new.next = self.next;
@@ -621,7 +588,6 @@ impl Doc {
         }
     }
 
-    /// Bring gaps, indents and numbers in line after blocks were changed.
     fn mend(&mut self, range: Range<usize>) {
         let last = range.end.min(self.blocks.len() - 1);
         if !matches!(self.tail.as_str(), "" | "\n") {
@@ -651,8 +617,6 @@ impl Doc {
         }
     }
 
-    /// Indent the blocks so that they are read as deep as they are, `all` of them or only
-    /// those that need it. Returns whether that was enough.
     fn nest(&mut self, range: &Range<usize>, all: bool) -> bool {
         let above = self.blocks[..range.start].iter();
         let start = above.rev().take_while(|b| b.depth > 0 || b.kind.is_list());
@@ -714,7 +678,6 @@ impl Doc {
         }
     }
 
-    /// Number the list this item is in from its first number on.
     fn count(&mut self, ix: usize) -> usize {
         let depth = self.blocks[ix].depth;
         let same = |block: &Block| block.kind == Kind::Number && block.depth == depth;
@@ -736,7 +699,6 @@ impl Doc {
             }
             if at > first && self.blocks[at].number() != Some(number) {
                 let resized = self.blocks[at].set_number(number);
-                // Right below other words a large number is only a number.
                 if number > 99 && !self.blocks[at - 1].kind.is_list() {
                     self.blocks[at].gap = "\n\n".into();
                 }
@@ -749,7 +711,6 @@ impl Doc {
         self.blocks.len()
     }
 
-    /// The marker of a list item got longer or shorter, so what is in it moves.
     fn follow(&mut self, ix: usize) {
         let depth = self.blocks[ix].depth;
         let mut parents = Vec::new();
@@ -768,13 +729,11 @@ impl Doc {
         }
     }
 
-    /// The number a list item is shown with.
     pub fn number(&self, ix: usize) -> u32 {
         self.blocks[ix].number().unwrap_or(1)
     }
 }
 
-/// The lists that are open: where their markers are.
 #[derive(Default)]
 struct Lists(Vec<usize>);
 
@@ -784,7 +743,6 @@ impl Lists {
         self.0.partition_point(|&list| list < limit)
     }
 
-    /// In how many of them the next block is.
     fn place(&mut self, kind: Kind, indent: &str) -> usize {
         let column = columns(indent);
         let depth = self.depth(kind, column);
@@ -908,7 +866,6 @@ fn is_divider(line: &str) -> bool {
     })
 }
 
-/// Turns the line above into a heading.
 fn is_underline(line: &str) -> bool {
     let line = line.trim();
     let all = |sign| line.len() > 1 && line.chars().all(|c| c == sign);
@@ -921,7 +878,6 @@ fn heading(line: &str) -> Option<u8> {
     ((1..=6).contains(&level) && (rest.is_empty() || rest.starts_with(' '))).then_some(level as u8)
 }
 
-/// The marker of a list item with the space after it, and what kind of item it is.
 fn item(line: &str) -> Option<(usize, Kind)> {
     if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
         let rest = match rest.strip_prefix(' ') {
@@ -960,7 +916,6 @@ fn is_raw(line: &str) -> bool {
     html || definition
 }
 
-/// Whether a line is the start of a block even right below other words.
 fn starts_block(line: &str, in_list: bool) -> bool {
     let line = line.trim_start();
     fence(line).is_some()
@@ -970,13 +925,11 @@ fn starts_block(line: &str, in_list: bool) -> bool {
         || is_raw(line)
         || media::is(line.trim_end())
         || match item(line) {
-            // A year at the start of a line is no list.
             Some((marker, Kind::Number)) => in_list || marker < 5,
             other => other.is_some(),
         }
 }
 
-/// How long the table is that a text starts with. In a list it is indented.
 fn table(text: &str) -> Option<usize> {
     let first = first_line(text);
     let rule = first_line(text.get(first.len() + 1..)?).trim();
@@ -985,7 +938,7 @@ fn table(text: &str) -> Option<usize> {
     }
     let columns = rule.split('|').filter(|column| !column.trim().is_empty());
     if item(rule).is_some() && columns.count() < 2 {
-        return None; // the next item of a list, about a bar
+        return None;
     }
     let indent = first.len() - first.trim_start_matches([' ', '\t']).len();
     let mut plain = String::new();
@@ -1003,7 +956,6 @@ fn table(text: &str) -> Option<usize> {
     )
 }
 
-/// The first block of a text: its length, its kind and the length of its marker.
 fn take(text: &str) -> (usize, Kind, usize) {
     let first = first_line(text).trim_end_matches('\r');
     let line = first.trim_start_matches([' ', '\t']);
@@ -1065,7 +1017,6 @@ fn take(text: &str) -> (usize, Kind, usize) {
     }
 }
 
-/// Words that would start a block of another kind.
 fn escape(line: &str, below: bool, marker: &str) -> String {
     let signs = line
         .chars()

@@ -1,5 +1,3 @@
-//! Whatever several daemons know, the merged reads show each thing exactly once.
-
 use hush_app::{
     demo,
     fleet::{Fleet, Of},
@@ -13,14 +11,12 @@ use proptest::{collection::vec, prelude::*};
 use std::{collections::BTreeSet, sync::LazyLock};
 use uuid::Uuid;
 
-/// Few enough ids that daemons often share some.
 const IDS: u8 = 6;
 
 #[derive(Debug, Clone)]
 struct Daemon {
     online: bool,
     threads: Vec<u8>,
-    /// Id, whether the daemon runs on it, cores.
     machines: Vec<(u8, bool, u8)>,
     leases: Vec<u8>,
     limits: Vec<Reading>,
@@ -70,7 +66,6 @@ fn id<T: From<Uuid>>(n: u8) -> T {
     Uuid::from_u128(u128::from(n) + 1).into()
 }
 
-/// Complete entities to copy.
 static EXAMPLE: LazyLock<State> = LazyLock::new(|| demo::views().remove(0).state);
 
 fn view(daemon: &Daemon) -> View {
@@ -97,7 +92,7 @@ fn view(daemon: &Daemon) -> View {
     for (n, local, cores) in &daemon.machines {
         let mut machine = Machine {
             id: id(*n),
-            name: format!("machine {}", n % 2), // names are not unique
+            name: format!("machine {}", n % 2),
             link: if *local {
                 MachineLink::Local
             } else {
@@ -149,7 +144,6 @@ fn view(daemon: &Daemon) -> View {
     }
 }
 
-/// Each of `known` once, and from a connected daemon if one has it.
 fn exactly_once<'a, T: 'a, I: Ord + Copy + std::fmt::Debug>(
     shown: impl IntoIterator<Item = Of<'a, T>>,
     id: impl Fn(&T) -> I,
@@ -179,7 +173,6 @@ proptest! {
         let known = parts().flat_map(|(d, v)| v.state.threads.keys().map(|id| (*id, d.online)));
         exactly_once(fleet.threads(), |t| t.id, known.clone())?;
         for (id, _) in known.clone() {
-            // Lists and lookups agree on whose thread it is.
             let listed = fleet.threads().find(|t| t.id == id).map(|t| t.daemon);
             prop_assert_eq!(fleet.thread(id).map(|t| t.daemon), listed);
             prop_assert_eq!(fleet.thread_agents(id).count(), 1);
@@ -202,7 +195,6 @@ proptest! {
         let cores: usize = up.map(|m| m.info.as_ref().unwrap().cores.len()).sum();
         prop_assert_eq!(fleet.capacity().cores, cores);
 
-        // Readings of a named account belong together, others only on one machine.
         let account = |l: &AccountLimits| {
             (l.harness, l.account.clone(), l.account.is_none().then_some(l.machine))
         };
@@ -217,7 +209,6 @@ proptest! {
         let all = views.iter().flat_map(|v| &v.state.limits).map(account).collect::<BTreeSet<_>>();
         prop_assert_eq!(seen, all);
 
-        // Grouping drops no reading and puts none with another account.
         let groups = fleet.all_limits();
         prop_assert!(groups.iter().all(|g| g.iter().all(|l| account(l) == account(&g[0]))));
         prop_assert!(groups.iter().all(|g| g.is_sorted_by(|a, b| worth(a) >= worth(b))));

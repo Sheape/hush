@@ -1,5 +1,3 @@
-//! The agents that use a machine: what each takes, and the way to its thread.
-
 use super::marks::Mark;
 use crate::{
     fleet::FleetExt as _,
@@ -17,7 +15,6 @@ use hush_core::{
     ids::{AgentId, MachineId},
 };
 
-/// Widths of the columns with numbers.
 const COLUMNS: [f32; 3] = [66., 60., 34.];
 
 fn numbers(cells: [SharedString; 3]) -> impl IntoElement {
@@ -29,7 +26,6 @@ fn numbers(cells: [SharedString; 3]) -> impl IntoElement {
     )
 }
 
-/// `7.4 cores`: the same unit as the grid above.
 pub fn cores(percent: f32) -> String {
     if percent < 5. {
         "idle".into()

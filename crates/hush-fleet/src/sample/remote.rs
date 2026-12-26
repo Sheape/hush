@@ -1,5 +1,3 @@
-//! Keeps the probe running on another machine and asks it for samples.
-
 use super::{SampleError, wire};
 use std::{process::ExitStatus, time::Duration};
 use tokio::{
@@ -9,7 +7,6 @@ use tokio::{
 
 const SCRIPT: &str = include_str!("../../assets/probe.sh");
 const SILENCE: Duration = Duration::from_secs(15);
-/// How much of the end of stderr to keep for explaining a failure.
 const LAST_WORDS: usize = 4096;
 
 pub struct Remote {
@@ -18,14 +15,12 @@ pub struct Remote {
     pub wire: wire::Wire,
 }
 
-/// Dropping it kills the local process. The probe then finds its input closed and ends.
 struct Link {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
     stderr: ChildStderr,
     unsent: Vec<u8>,
-    /// A sample has been asked for and not arrived. The start of a probe counts.
     waiting: bool,
     said: Vec<u8>,
 }
@@ -39,10 +34,6 @@ impl Remote {
         }
     }
 
-    /// Fills `wire` with the next sample. Connects first when there is no connection,
-    /// so calling again after an error tries again.
-    ///
-    /// Cancel safe: everything that has been sent and received is in `self`.
     pub async fn tick(&mut self) -> Result<(), SampleError> {
         let result = match tokio::time::timeout(SILENCE, self.exchange()).await {
             Ok(result) => result,
@@ -96,7 +87,6 @@ impl Link {
         })
     }
 
-    /// Moves some bytes in any direction. False when the other side has hung up.
     async fn receive(&mut self, wire: &mut wire::Wire) -> bool {
         let mut chunk = [0; 16 << 10];
         let mut noise = [0; 1 << 10];
@@ -108,12 +98,10 @@ impl Link {
                     true
                 }
             },
-            // The end of stderr is no news: stdout ends as well.
             Ok(n @ 1..) = self.stderr.read(&mut noise) => {
                 self.remember(&noise[..n]);
                 true
             }
-            // Nor is a failed write.
             Ok(n) = self.stdin.write(&self.unsent), if !self.unsent.is_empty() => {
                 self.unsent.drain(..n);
                 true
@@ -128,7 +116,6 @@ impl Link {
         self.said.drain(..extra);
     }
 
-    /// Why it hung up.
     async fn explain(&mut self) -> SampleError {
         let mut status = None;
         let mut noise = Vec::new();
@@ -150,7 +137,6 @@ fn explain(said: &str, status: Option<ExitStatus>) -> SampleError {
         Some(status) => status.to_string(),
         None => "the connection closed".into(),
     });
-    // ssh exits with 255 for its own failures, and otherwise as the probe did.
     if status.and_then(|s| s.code()) != Some(255) {
         return if has(&["is not recognized as"]) {
             SampleError::Unsupported("it has no `sh`".into())

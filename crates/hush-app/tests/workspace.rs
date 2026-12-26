@@ -1,6 +1,3 @@
-//! The chat, the map and the page of a thread, and what goes on beside them, driven as a
-//! user would. Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, Point, ScrollDelta,
     TestAppContext, Window, WindowBounds, WindowOptions, point, px, size,
@@ -137,7 +134,6 @@ impl Page<'_> {
             body: ItemBody::Text { text: text.into() },
         }
     }
-    /// An agent says something, or goes on saying it.
     fn says(&mut self, agent: AgentId, text: &str, streaming: bool) -> ItemId {
         let item = self.words(agent, text, streaming);
         let id = item.id;
@@ -179,7 +175,6 @@ async fn the_views_change_and_nothing_is_lost(cx: &mut TestAppContext) {
     };
     let before = shown(&mut page);
 
-    // The keys work while the user writes, and write nothing.
     page.press("alt-2");
     assert!(page.there("map") && !page.there("transcript"));
     assert!(page.selected("view-map") && !page.selected("view-chat"));
@@ -206,7 +201,6 @@ async fn the_views_change_and_nothing_is_lost(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_chat_scrolls_below_what_floats_over_it(cx: &mut TestAppContext) {
-    // An approval waits above the composer here.
     let mut page = open("thread", 1440., cx).await;
     let to_latest = || ElementId::from((ElementId::from("rows"), "jump-to-latest"));
     let by = |y: f32| ScrollDelta::Pixels(point(px(0.), px(y)));
@@ -240,7 +234,6 @@ async fn the_map_has_a_card_for_everyone_and_chooses_whom_one_talks_to(cx: &mut 
         let label = page.label(card(agent.id));
         assert!(label.starts_with(&agent.persona.name), "{label}");
     }
-    // Whoever was started stands to the right of who started them.
     for agent in &agents {
         if let Some(parent) = agent.parent {
             let (from, to) = (page.place(card(parent)), page.place(card(agent.id)));
@@ -261,7 +254,6 @@ async fn the_map_has_a_card_for_everyone_and_chooses_whom_one_talks_to(cx: &mut 
         .clone();
     assert!(page.label("card").starts_with(&name));
 
-    // The arrows go along the lines, and Enter chooses.
     let child = agents.iter().find(|a| a.parent == Some(lead)).unwrap().id;
     page.press("right");
     page.press("enter");
@@ -270,7 +262,6 @@ async fn the_map_has_a_card_for_everyone_and_chooses_whom_one_talks_to(cx: &mut 
     page.press("enter");
     assert!(page.selected(card(lead)));
 
-    // The choice holds in the chat.
     page.press("alt-1");
     assert!(page.there("only"));
     page.click("only");
@@ -347,7 +338,6 @@ async fn a_message_gets_a_reaction_and_loses_it(cx: &mut TestAppContext) {
     page.click(of("add-reaction", said));
     page.click(("reaction", 1_usize));
     assert_eq!(given(&mut page), [Reaction::Love]);
-    // From then on the rest stands beside it, for the keys too.
     page.click(of("add-reaction", said));
     page.click(("reaction", 0_usize));
     assert_eq!(given(&mut page).len(), 2);
@@ -539,7 +529,6 @@ async fn only_what_is_looked_at_is_drawn(cx: &mut TestAppContext) {
             .update(|cx| views.map(|view| probe::renders(view, cx)))
     };
     let before = drawn(&mut page);
-    // Without `settle`, which draws the whole window.
     for word in ["One", "One two", "One two three"] {
         let item = page.words(agent.id, word, true);
         page.cx

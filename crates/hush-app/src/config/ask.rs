@@ -1,5 +1,3 @@
-//! The step between seeing the plan and changing machines.
-
 use super::{model, name_of};
 use crate::ui::fmt;
 use gpui_kit::{
@@ -8,7 +6,6 @@ use gpui_kit::{
     *,
 };
 
-/// Say what goes where, and apply only when that is confirmed.
 pub fn ask(window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;

@@ -1,4 +1,3 @@
-//! A made-up machine with its own home folder, reached directly or through a fake ssh.
 #![allow(dead_code)]
 
 #[path = "../../../hush-fleet/tests/support/fake_ssh.rs"]
@@ -19,16 +18,13 @@ use std::{
 
 pub struct Lab {
     pub home: PathBuf,
-    /// hush's own configuration folder, outside the machine.
     pub config: PathBuf,
     pub target: Target,
     pub running: BTreeSet<HarnessKind>,
-    // Kept for their folders.
     _temp: tempfile::TempDir,
     _machine: Option<fake_ssh::Machine>,
 }
 
-/// Where a harness's servers are, and an example of the file.
 pub const CONFIGS: [(HarnessKind, &str, &str); 7] = [
     (
         HarnessKind::ClaudeCode,
@@ -67,7 +63,6 @@ pub const CONFIGS: [(HarnessKind, &str, &str); 7] = [
     ),
 ];
 
-/// Variables that move a harness's files.
 pub const MOVERS: [&str; 7] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
@@ -78,7 +73,6 @@ pub const MOVERS: [&str; 7] = [
     "DSH_HOME",
 ];
 
-/// `claude mcp` as far as hush uses it, on the same file.
 const CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 home = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ["HOME"]
@@ -121,7 +115,6 @@ impl Lab {
     pub fn local() -> Self {
         fake_ssh::seal();
         let temp = tempfile::tempdir().unwrap();
-        // As harnesses and shells see it, /var is /private/var on macOS.
         let root = temp.path().canonicalize().unwrap();
         let home = root.join("home");
         fs::create_dir(&home).unwrap();
@@ -150,7 +143,6 @@ impl Lab {
         }
     }
 
-    /// Put a program on the machine that says it is this version.
     pub fn harness(&self, kind: HarnessKind) {
         let script = match kind {
             HarnessKind::ClaudeCode => CLAUDE.to_string(),
@@ -217,7 +209,6 @@ impl Lab {
         );
     }
 
-    /// Fails the test before hush looks at anything outside of the made-up machine.
     pub fn assert_sealed(&self) {
         let root = fake_ssh::seal();
         fake_ssh::assert_fixture(&self.home);
@@ -251,11 +242,10 @@ impl Lab {
         }
     }
 
-    /// The same for what a plan would write.
     pub fn assert_inside(&self, prepared: &Prepared) {
         for change in &prepared.plan.changes {
             if matches!(change.subject, Subject::Harness | Subject::Tool) {
-                continue; // The target is a command.
+                continue;
             }
             let target = Path::new(&change.target);
             let target = match target.strip_prefix("~") {
@@ -281,7 +271,6 @@ impl Lab {
         prepared
     }
 
-    /// Only for the test of the guards. Reads, and never writes.
     pub async fn unguarded_plan(&self) -> Prepared {
         let source = Source::load(&self.config).unwrap();
         self.unguarded_plan_from(&source).await
@@ -294,7 +283,6 @@ impl Lab {
         prepared
     }
 
-    /// Plan and apply, overwriting where hush asks if `overwrite` is set.
     pub async fn sync(&self, overwrite: bool) -> Vec<Outcome> {
         let prepared = self.plan().await;
         self.apply(prepared, overwrite).await
@@ -317,7 +305,6 @@ impl Lab {
         self.plan().await.plan.changes
     }
 
-    /// Every path below the home folder, links as links.
     pub fn snapshot(&self) -> BTreeMap<PathBuf, Seen> {
         self.snapshot_of(&self.home)
     }
@@ -328,7 +315,6 @@ impl Lab {
         all
     }
 
-    /// The same without hush's own records, and without times.
     pub fn content(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let state = self.home.join(".local/state");
         let all = self.snapshot().into_iter();
@@ -338,7 +324,6 @@ impl Lab {
     }
 }
 
-/// What a change is about.
 pub type About = (Option<HarnessKind>, Subject, String);
 
 pub fn changing<'a>(changes: impl IntoIterator<Item = &'a Change>) -> Vec<About> {
@@ -385,7 +370,6 @@ fn walk(dir: &Path, all: &mut BTreeMap<PathBuf, Seen>) {
     for item in fs::read_dir(dir).unwrap() {
         let path = item.unwrap().path();
         if path.join("Caches/com.apple.python").exists() {
-            // Apple's python3, which runs the fake `claude`, keeps a cache in ~/Library.
             continue;
         }
         let meta = path.symlink_metadata().unwrap();
@@ -416,7 +400,6 @@ fn walk(dir: &Path, all: &mut BTreeMap<PathBuf, Seen>) {
     }
 }
 
-/// Paths that differ. The contents may be long, so they are not printed.
 pub fn differing(a: &BTreeMap<PathBuf, Seen>, b: &BTreeMap<PathBuf, Seen>) -> Vec<PathBuf> {
     let paths: BTreeSet<_> = a.keys().chain(b.keys()).collect();
     let paths = paths.into_iter().filter(|p| a.get(*p) != b.get(*p));
@@ -430,7 +413,6 @@ pub fn errors(outcomes: &[Outcome]) -> Vec<String> {
         .collect()
 }
 
-/// Compare with a checked in file. `UPDATE=1 cargo test` rewrites it.
 pub fn expect(name: &str, found: &str) {
     let path = format!("{}/tests/expected/{name}", env!("CARGO_MANIFEST_DIR"));
     if std::env::var_os("UPDATE").is_some() {

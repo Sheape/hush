@@ -1,5 +1,3 @@
-//! One request: who asks, exactly what for, and the ways to answer.
-
 use super::{
     AnswerRequest,
     question::{Form, FormEvent},
@@ -34,8 +32,6 @@ use std::time::{Duration, Instant};
 
 actions!(request, [Allow, AlwaysAllow, Deny, DenyWithReason]);
 
-/// A card that has just taken another's place ignores answers for this long: they were
-/// meant for what was there before.
 const SETTLING: Duration = Duration::from_millis(500);
 const CONTEXT: &str = "Request";
 
@@ -46,7 +42,6 @@ pub(super) fn init(cx: &mut App) {
     bind("r", DenyWithReason, Some(CONTEXT), cx);
 }
 
-/// The card changed how it looks to the list around it.
 pub struct Answered;
 
 pub struct Card {
@@ -54,14 +49,11 @@ pub struct Card {
     body: Body,
     focus: FocusHandle,
     appeared: Instant,
-    /// An answer is on its way.
     sending: bool,
     problem: Option<SharedString>,
-    /// How tall it may be.
     room: Pixels,
     details: ScrollHandle,
     scrolls: bool,
-    /// Not all of the details fit, which the card says.
     more: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -69,11 +61,8 @@ pub struct Card {
 enum Body {
     Approval {
         subject: Option<Verbatim>,
-        /// Prose, or a diff.
         detail: Option<Detail>,
-        /// The harness passed on only the beginning of what it wants to do.
         cut_off: bool,
-        /// What "Always allow" covers, if it is on offer.
         always: Option<SharedString>,
         reason: Entity<InputState>,
         giving_reason: bool,
@@ -145,7 +134,6 @@ impl Card {
         }
     }
 
-    /// It took the place of another card, perhaps under the pointer.
     pub fn appeared(&mut self, cx: &mut Context<Self>) {
         self.appeared = cx.background_executor().now();
         cx.notify();
@@ -158,7 +146,6 @@ impl Card {
         }
     }
 
-    /// Whether a wheel over it has something to move.
     pub fn scrolls(&self) -> bool {
         self.scrolls
     }
@@ -196,7 +183,6 @@ impl Card {
         }
     }
 
-    /// Whether the keys y, a and n mean an answer rather than text.
     fn hears_keys(&self, window: &Window, cx: &App) -> bool {
         match &self.body {
             Body::Approval { reason, .. } => !reason.read(cx).focus_handle(cx).is_focused(window),
@@ -220,7 +206,6 @@ impl Card {
         );
         self.sending = true;
         self.problem = None;
-        // Detached: leaving the thread must not take the answer back.
         cx.spawn(async move |this, cx| {
             if let Err(failure) = sent.await {
                 let _ = this.update(cx, |this, cx| {
@@ -299,7 +284,6 @@ impl Card {
                 false => format!("{}, in {folder}{machine}", a.role),
             }
         });
-        // Very large text needs the width for who asks what.
         let timed = cx.theme().font_size < px(24.);
         h_flex()
             .when(!timed, |header| {
@@ -339,7 +323,6 @@ impl Card {
             })
     }
 
-    /// `keys` says whether the letters answer now.
     fn buttons(&self, keys: bool, cx: &mut Context<Self>) -> Div {
         let off = self.sending;
         let row = h_flex().flex_1().min_w_0().flex_wrap().gap(px(8.));
@@ -451,7 +434,6 @@ impl Card {
     }
 }
 
-/// Where a request is answered now. A daemon paired twice may have gone offline once.
 fn home(id: RequestId, cx: &App) -> Option<crate::fleet::DaemonId> {
     let fleet = cx.fleet();
     fleet.requests().find(|r| r.id == id).map(|r| r.daemon)
@@ -461,8 +443,6 @@ fn surface(cx: &App) -> Hsla {
     cx.hush().card.blend(cx.hush().waiting.opacity(0.06))
 }
 
-/// A button with its key beside the label while the key works. Its place stays empty
-/// otherwise: a button must not move when the press that reaches it brings the focus.
 fn keyed(id: &'static str, label: &'static str, key: &'static str, works: bool) -> Button {
     let both = h_flex().gap(px(6.)).child(label).child(
         div()
@@ -488,7 +468,6 @@ fn keyed(id: &'static str, label: &'static str, key: &'static str, works: bool) 
     button.child(div().relative().min_w_0().child(both).child(alone))
 }
 
-/// The key that brings the focus to the card, where the letters work.
 fn way_here(focused: bool, window: &Window, cx: &App) -> Option<AnyElement> {
     if is_touch(cx) {
         return None;
@@ -508,7 +487,6 @@ fn way_here(focused: bool, window: &Window, cx: &App) -> Option<AnyElement> {
     })
 }
 
-/// Splits an approval into what must be read letter by letter and what explains it.
 fn what(title: &str, detail: Option<&str>) -> (Option<Verbatim>, Option<Detail>, bool) {
     let subject = || Some(Verbatim::new(title));
     let start = title.strip_suffix('…').map(flat);
@@ -523,7 +501,6 @@ fn what(title: &str, detail: Option<&str>) -> (Option<Verbatim>, Option<Detail>,
             start.is_some(),
         );
     }
-    // Harnesses that shorten a command in the title give all of it in the detail.
     if start
         .as_ref()
         .is_some_and(|start| flat(detail).contains(start.as_str()))
@@ -540,14 +517,11 @@ fn what(title: &str, detail: Option<&str>) -> (Option<Verbatim>, Option<Detail>,
     (subject(), Some(detail), start.is_some())
 }
 
-/// All that an approval allows, for showing it outside the app, and whether that really
-/// is all of it.
 pub fn everything_allowed(title: &str, detail: Option<&str>) -> (String, bool) {
     let (subject, _, cut_off) = what(title, detail);
     let title = subject.map(|_| title);
     let parts = title.into_iter().chain(detail.map(str::trim_end));
     let lines = parts.flat_map(|part| part.split('\n')).map(spelled_out);
-    // hush's own notes follow a title that was cut before them.
     let whole = !cut_off && !title.is_some_and(|title| title.contains("… ("));
     (lines.collect::<Vec<_>>().join("\n"), whole)
 }
@@ -558,7 +532,6 @@ fn flat(text: &str) -> String {
 
 impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The answers must stay on screen however much there is to read.
         let height = window.viewport_size().height;
         let room = (height * 0.3).min(height - px(464.)).max(px(56.));
         let body = match &self.body {
@@ -633,8 +606,6 @@ impl Render for Card {
                 .child(words)
         });
         let (edge, ring) = (cx.hush().waiting.opacity(0.35), cx.theme().ring);
-        // Whether it all fits is known once it has been laid out. The line that says so
-        // takes room itself, so it leaves later than it came.
         let cut = |details: &ScrollHandle, more: bool| {
             details.max_offset().y > px(if more { 20. } else { 1. })
         };
@@ -662,8 +633,6 @@ impl Render for Card {
             .children(way_here(focused, window, cx));
         let covers = covers.map(IntoElement::into_any_element);
         let foot = covers.into_iter().chain([answers.into_any_element()]);
-        // What an answer covers, and the answers, stay in sight. With large text on a small
-        // phone they would leave no room for what is asked, so there all of it scrolls.
         let whole = is_touch(cx) && self.room < window.rem_size() * 24.;
         let tight = whole && self.room < window.rem_size() * 6.;
         let (head, details, foot) = match whole {
@@ -739,8 +708,6 @@ impl Render for Card {
     }
 }
 
-/// Where `code` stands in a sentence, with its marks: they stay, so that this can only
-/// change how something looks and never what is read.
 fn quoted(text: &str) -> Vec<std::ops::Range<usize>> {
     let marks: Vec<usize> = text.match_indices('`').map(|(at, _)| at).collect();
     let (pairs, _) = marks.as_chunks();

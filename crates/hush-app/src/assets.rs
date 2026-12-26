@@ -1,7 +1,6 @@
 use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-/// The kit's icons and hush's harness glyphs.
 pub struct Assets;
 
 macro_rules! glyphs {

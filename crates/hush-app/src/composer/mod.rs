@@ -1,6 +1,3 @@
-//! Where the user writes to an agent, with the requests that wait for an answer docked
-//! above it. See "Requests" and "Composer" in `docs/design/app.md`.
-
 mod card;
 pub mod drafts;
 mod glass;
@@ -54,26 +51,18 @@ use requests::{Cleared, Requests, SMALL};
 actions!(composer, [WriteMessage, AnswerRequest, InterruptAgent]);
 
 const CONTEXT: &str = "Composer";
-/// Title bar and the head of the thread.
 const ABOVE: Pixels = px(156.);
 const WIDEST: Pixels = px(704.);
 const COMPACT: Pixels = px(52.);
 const ROUND: Pixels = px(29.);
-/// Between the end of the transcript and what floats over it.
 const GAP: Pixels = px(18.);
-/// Between the requests and the field.
 const APART: Pixels = px(8.);
-/// How narrow the name of who gets the message may become.
 const LEAST: Pixels = px(44.);
-/// Around the row below the field's words, and between what stands in it.
 const EDGE: Pixels = px(10.);
 const BETWEEN: Pixels = px(4.);
 const PLAN_EDGE: Pixels = px(6.);
-/// How narrow the model may become.
 const READABLE: Pixels = px(80.);
-/// How far up the words below fade.
 const FADE: Pixels = px(120.);
-/// As wide as the transcript, and a little more.
 const SHADE: Pixels = px(836.);
 
 pub(crate) fn init(cx: &mut App) {
@@ -111,12 +100,10 @@ pub(crate) fn init(cx: &mut App) {
     });
 }
 
-/// The composers that exist, for shortcuts that work wherever the focus is.
 #[derive(Default)]
 struct Open(Vec<(ThreadId, AnyWindowHandle, WeakEntity<Composer>)>);
 impl Global for Open {}
 
-/// Do something with the composer of the thread on screen.
 fn on_screen(
     cx: &mut App,
     act: impl FnOnce(&mut Composer, &mut Window, &mut Context<Composer>) + 'static,
@@ -132,7 +119,6 @@ fn on_screen(
     let Some((_, window, composer)) = found.cloned() else {
         return;
     };
-    // The window is busy handing out the action.
     cx.defer(move |cx| {
         let _ = window.update(cx, |_, window, cx| {
             composer.update(cx, |composer, cx| act(composer, window, cx))
@@ -140,32 +126,23 @@ fn on_screen(
     });
 }
 
-/// [`Composer::room`] is different now.
 pub struct RoomChanged;
 
-/// Floats over the lower end of its parent, which must be `relative`. A reply stands in
-/// the flow instead.
 pub struct Composer {
     thread: ThreadId,
-    /// Where a side conversation began, if this writes to one.
     head: Option<ItemId>,
     focused: Entity<Focused>,
     prompt: Entity<Prompt>,
-    /// Not above a reply.
     requests: Option<Entity<Requests>>,
-    /// Whether this window can have the system's glass.
     glass: bool,
     room: Pixels,
-    /// How large the field is.
     field: Size<Pixels>,
     available: Pixels,
     rows: usize,
-    /// Queued messages on their way back.
     leaving: Vec<MessageId>,
     _subscriptions: Vec<Subscription>,
 }
 
-/// What the composer has to know about the agent it writes to.
 struct Target {
     daemon: DaemonId,
     online: bool,
@@ -175,12 +152,10 @@ struct Target {
     spec: AgentSpec,
     active: bool,
     can: Capabilities,
-    /// It lives inside another agent's harness, where hush cannot reach it.
     inside: Option<(AgentId, String)>,
     queued: Vec<Waiting>,
 }
 
-/// A message of the user that the agent has not read yet.
 #[derive(Clone)]
 struct Waiting {
     id: MessageId,
@@ -220,7 +195,6 @@ impl Composer {
                     this.write_soon(window, cx);
                 }
             }),
-            // The user may come back from changing how much shines through.
             cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         ]);
         this.requests = Some(requests);
@@ -233,7 +207,6 @@ impl Composer {
         this
     }
 
-    /// Writes to `agent` in the side conversation that began with `head`.
     pub fn reply(
         thread: ThreadId,
         head: ItemId,
@@ -291,27 +264,23 @@ impl Composer {
         }
     }
 
-    /// What the end of the transcript must keep free to be read in full.
     pub fn room(&self) -> Pixels {
         self.room
     }
 
-    /// Put what the user wants to talk about above their message.
     pub fn quote(&mut self, quote: Quote, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| prompt.quote(quote, cx));
         self.write(window, cx);
     }
 
-    /// Give the field the keyboard.
     pub fn write(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt
             .update(cx, |prompt, cx| prompt.focus(window, cx));
     }
 
-    /// The shell takes the focus when it shows another page, so go after it.
     fn write_soon(&self, window: &mut Window, cx: &mut Context<Self>) {
         if is_touch(cx) {
-            return; // the keyboard would cover what one came to read
+            return;
         }
         let this = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -391,7 +360,6 @@ impl Composer {
         };
         let sent = cx.call(target.daemon, request);
         let (thread, draft) = (self.thread, self.prompt.read(cx).key().to_string());
-        // Of the app, not of this view, which may be gone when the answer comes.
         cx.spawn(async move |_, cx| {
             if let Err(failure) = sent.await {
                 cx.update(|cx| {
@@ -414,14 +382,11 @@ impl Composer {
         }
     }
 
-    /// Whether a message can return to the field without mixing with another.
     fn is_free(&self, cx: &App) -> bool {
         let prompt = self.prompt.read(cx);
         prompt.is_empty(cx) && !prompt.has_quotes()
     }
 
-    /// Take back a message that waits. It returns to the field unless another one is being
-    /// written there.
     fn take_back(&mut self, waiting: Waiting, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.target(cx);
         let Some(target) = target.filter(|_| !self.leaving.contains(&waiting.id)) else {
@@ -436,10 +401,8 @@ impl Composer {
             },
         );
         self.leaving.push(waiting.id);
-        // The button that has the focus is about to go.
         self.write(window, cx);
         let thread = self.thread;
-        // Detached: the text must come back even if the user has left the thread.
         cx.spawn(async move |this, cx| {
             let failure = removed.await.err();
             cx.update(|cx| {
@@ -447,7 +410,6 @@ impl Composer {
                     this.leaving.retain(|id| *id != waiting.id);
                     cx.notify();
                 });
-                // Without an answer it may be gone, and the text with it.
                 let unsure = |f: &Failure| f.code == ErrorCode::OutcomeUnknown;
                 if to_field && failure.as_ref().is_none_or(unsure) {
                     let pictures = "Its pictures did not come back. Add them again.";
@@ -475,7 +437,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Only what is different, so that a change from elsewhere stays.
     fn set_spec(&mut self, id: AgentId, spec: AgentSpec, cx: &mut Context<Self>) {
         let Some(old) = self.target(cx).filter(|t| t.id == id) else {
             return;
@@ -492,8 +453,6 @@ impl Composer {
         cx.send(old.daemon, changed);
     }
 
-    /// Who gets the message. A menu when there is a choice. Without its name if that would
-    /// be cut to a letter: the field says it too.
     fn who(
         &self,
         target: &Target,
@@ -530,7 +489,6 @@ impl Composer {
                 let name = div().min_w_0().truncate().font_semibold();
                 label.child(name.child(target.name.clone()))
             })
-            // A side talk is as narrow as a phone.
             .when(!is_touch(cx) && self.head.is_none(), |label| {
                 label.child(
                     div()
@@ -607,8 +565,6 @@ impl Composer {
             false => px(36.),
         };
         let buttons = (round + BETWEEN) * (1. + f32::from(u8::from(can_stop)));
-        // The name and the model come first, each with a few letters beside its picture and
-        // arrow. Then the plan. A side talk has no measure and no plan.
         let letters = window.rem_size();
         let (name, model) = (px(56.) + letters * 3., px(32.) + letters * 3.5);
         let room = self.field.width - (EDGE + px(1.)) * 2. - BETWEEN - buttons;
@@ -644,7 +600,6 @@ impl Composer {
             .px(EDGE)
             .pb(EDGE)
             .gap(BETWEEN)
-            // Or stopping an agent would open the phone's keyboard.
             .when(is_touch(cx), |bar| {
                 bar.on_click(|_, _, cx| cx.stop_propagation())
             })
@@ -688,7 +643,6 @@ impl Composer {
             )
     }
 
-    /// What the user said while the agent was busy and it has not read yet.
     fn queue(
         &self,
         queued: &[Waiting],
@@ -859,9 +813,7 @@ impl Composer {
         prompt::takes_files(field, &self.prompt, cx)
     }
 
-    /// Lay the field on glass, or on what stands in for it.
     fn on_surface(&self, field: Stateful<Div>, cx: &App) -> AnyElement {
-        // The words below must not hear what is meant for the field, but still scroll.
         let field = field.block_mouse_except_scroll();
         if self.head.is_some() {
             let field = field.rounded(px(22.)).bg(cx.hush().card);
@@ -872,7 +824,6 @@ impl Composer {
             return glass::on_glass(field.rounded(ROUND).test_support(), ROUND);
         }
         let field = field.glass_float(cx).rounded(ROUND).test_support();
-        // It lets a little through, and words cannot be blurred.
         let page = div().w_full().flex_none().rounded(ROUND);
         page.bg(cx.theme().background)
             .child(field)
@@ -915,8 +866,6 @@ fn rim(cx: &App) -> BoxShadow {
         .inset()
 }
 
-/// Words that pass below the field go out before they reach the edge of the page. Blurred,
-/// because the page has lights of its own, on which a straight edge would show.
 fn fade(side: Pixels, cx: &App) -> Div {
     let shade = BoxShadow::new(px(0.), px(0.), cx.theme().background).blur_radius(px(44.));
     h_flex()
@@ -940,7 +889,6 @@ fn fade(side: Pixels, cx: &App) -> Div {
         )
 }
 
-/// The agent whose harness runs `agent`, if hush cannot talk to it.
 fn host<'a>(fleet: &'a Fleet, agent: Of<'a, Agent>) -> Option<Of<'a, Agent>> {
     let mut above = agent;
     while above.origin == AgentOrigin::Native {
@@ -949,7 +897,6 @@ fn host<'a>(fleet: &'a Fleet, agent: Of<'a, Agent>) -> Option<Of<'a, Agent>> {
     (above.id != agent.id).then_some(above)
 }
 
-/// What changes between two values that may be the harness's default.
 fn change<T: PartialEq>(old: &Option<T>, new: Option<T>) -> Setting<T> {
     if new == *old {
         return Setting::Keep;
@@ -965,7 +912,6 @@ fn width_of(text: &SharedString, size: Pixels, window: &Window) -> Pixels {
         .width()
 }
 
-/// What is left of the plan behind the agent's harness: its tightest window.
 fn plan(
     target: &Target,
     room: Pixels,
@@ -975,7 +921,6 @@ fn plan(
     let now = Timestamp::now();
     let fleet = cx.fleet();
     let machine = fleet.machine_of(target.daemon).map(|m| m.id);
-    // The newest reading of the account may be from another machine.
     let accounts = fleet.all_limits();
     let mut accounts = accounts.iter().filter(|readings| {
         let here =

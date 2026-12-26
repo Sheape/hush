@@ -15,8 +15,6 @@ use hush_core::{
 };
 use jiff::tz::TimeZone;
 
-/// One window of a plan. `old` when the reading is too old to rely on. Every card has
-/// the same lines, so that cards in a row match.
 pub fn card(
     id: (usize, usize),
     window: &LimitWindow,

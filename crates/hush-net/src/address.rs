@@ -1,5 +1,3 @@
-//! Where a daemon is, and who else could be listening on the way there.
-
 use hush_protocol::PORT;
 use std::{
     fmt,
@@ -8,16 +6,12 @@ use std::{
     str::FromStr,
 };
 
-/// Who can reach an address, and so who could read plain `ws` traffic to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     Loopback,
-    /// Tailscale's ranges, `100.64.0.0/10` and `fd7a:115c:a1e0::/48`.
     Tailnet,
-    /// A home or office network.
     Private,
     Public,
-    /// `0.0.0.0` or `::`, meaning every network the machine is on.
     Everywhere,
 }
 
@@ -34,7 +28,6 @@ impl Reach {
         }
     }
 
-    /// Whether only this machine, or an encrypted tunnel, carries the traffic.
     pub fn is_protected(self) -> bool {
         matches!(self, Self::Loopback | Self::Tailnet)
     }
@@ -47,8 +40,6 @@ const TAILNET_V6: [u16; 3] = [0xfd7a, 0x115c, 0xa1e0];
 #[error("{0}")]
 pub struct BadAddress(String);
 
-/// Where to find a daemon. Parses from an absolute socket path, `ws://host[:port]`
-/// or `host[:port]`; the port defaults to [`PORT`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
     Unix(PathBuf),
@@ -84,7 +75,6 @@ impl fmt::Display for Endpoint {
     }
 }
 
-/// What `hush pair` prints and the phone scans: `hush://<host>:<port>?code=<code>`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PairingUrl {
     pub host: String,
@@ -114,7 +104,6 @@ impl FromStr for PairingUrl {
         let (address, query) = rest
             .split_once('?')
             .ok_or_else(|| BadAddress("the pairing link has no code".into()))?;
-        // Some scanners and browsers put a slash before the query.
         let (host, port) = host_and_port(address.strip_suffix('/').unwrap_or(address))?;
         let query = query.split('#').next().unwrap_or_default();
         let code = query
@@ -140,14 +129,12 @@ impl fmt::Display for PairingUrl {
     }
 }
 
-/// Without the code, so that logging one is harmless.
 impl fmt::Debug for PairingUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "PairingUrl({}:{})", Bracketed(&self.host), self.port)
     }
 }
 
-/// An IPv6 address needs brackets in front of a port.
 struct Bracketed<'a>(&'a str);
 
 impl fmt::Display for Bracketed<'_> {

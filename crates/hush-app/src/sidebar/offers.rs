@@ -1,5 +1,3 @@
-//! What the palette offers of threads, projects and agents.
-
 use crate::{
     command_palette::{Command, NEEDS_YOU, RECENT},
     fleet::FleetExt as _,
@@ -13,7 +11,6 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-/// Threads offered before anything is typed.
 const RECENT_SHOWN: usize = 6;
 
 pub fn offers(cx: &App) -> Vec<Command> {
@@ -60,7 +57,6 @@ pub fn offers(cx: &App) -> Vec<Command> {
             move |_, cx| nav::go(Route::Thread(id), cx),
         )
         .detail(detail)
-        // The latest ones a little before the others.
         .weight(if *waits {
             6.
         } else {
@@ -97,7 +93,6 @@ pub fn offers(cx: &App) -> Vec<Command> {
             })
             .detail(thread.title.clone())
             .keywords([agent.spec.harness.label()])
-            // Whoever types a thread's title wants the thread, not all who work in it.
             .weight(-15.)
             .only_found(),
         );

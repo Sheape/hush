@@ -1,5 +1,3 @@
-//! What differs, at a glance and in full: the matrix, then every machine's changes.
-
 use super::{
     change_display::{self as display, choice, verb},
     daemon_name,
@@ -38,12 +36,9 @@ use std::collections::BTreeSet;
 
 actions!(config_overview, [Up, Down, Left, Right, Open, Pick]);
 
-/// Rows of one kind that are the same everywhere are shown up to this many.
 const FEW: usize = 4;
 const NAME: Pixels = px(168.);
-/// Room for two versions and an arrow.
 const COLUMN: Pixels = px(116.);
-/// The content does not get wider than is good to read.
 const WIDEST: Pixels = px(920.);
 
 pub(super) fn init(cx: &mut App) {
@@ -56,25 +51,20 @@ pub(super) fn init(cx: &mut App) {
     crate::bind("space", Pick, context, cx);
 }
 
-/// Show where the manifest speaks of this.
 pub struct Find {
     pub subject: Subject,
     pub harness: Option<HarnessKind>,
     pub name: String,
 }
 
-/// One line of the list. Two equal lines look alike as long as the plan is the same.
 #[derive(Debug, Clone, PartialEq)]
 enum Line {
     Headline,
-    /// The plan is about the saved manifest, not the one in the editor.
     Unsaved,
     Notice(usize),
-    /// A machine that nothing is known about, and why.
     LeftOut(usize),
     Imported(usize),
     Report,
-    /// Its daemon went away or stopped in the middle.
     Broken(DaemonId),
     Step(DaemonId, usize),
     Columns,
@@ -94,7 +84,6 @@ enum Line {
     },
 }
 
-/// Where the keyboard is, whatever line that is on.
 #[derive(Debug, Clone, PartialEq)]
 enum Spot {
     Row(Subject, String),
@@ -107,9 +96,7 @@ pub struct Overview {
     matrix: Matrix,
     lines: Vec<Line>,
     list: ListState,
-    /// Shared by all rows of the matrix, so that they move together.
     across: ScrollHandle,
-    /// Whether there are more machines than fit.
     overflows: bool,
     open: BTreeSet<(MachineId, ChangeId)>,
     unfolded: Vec<Subject>,
@@ -147,7 +134,6 @@ impl Overview {
         self.config.read(cx).review.as_ref()
     }
 
-    /// Work out the lines. Those that stay keep their place on screen.
     fn lay_out(&mut self, cx: &mut Context<Self>) {
         self.installed = installed(cx);
         self.matrix = self
@@ -163,7 +149,6 @@ impl Overview {
         let after = after.take_while(same).count();
         let (replaced, by) = (before..old.len() - after, new.len() - after - before);
         self.list.splice(replaced, by);
-        // A line of the same kind may say more or less than before.
         self.list.remeasure();
         let told = |lines: &[Line]| {
             lines
@@ -173,7 +158,6 @@ impl Overview {
         let news = told(&lines) && !told(&self.lines);
         self.lines = lines;
         if news {
-            // What came of it is at the top, and was asked for.
             self.list.scroll_to(ListOffset {
                 item_ix: 0,
                 offset_in_item: px(0.),
@@ -197,7 +181,6 @@ impl Overview {
                 steps.map(|(at, step)| (Line::Step(run.daemon, at), &step.state))
             });
             let mut steps: Vec<_> = steps.collect();
-            // Nothing moves about while it goes on. Then what needs the user comes first.
             if runs.iter().all(|run| run.ended_at.is_some()) {
                 steps.sort_by_key(|(_, state)| match state {
                     StepState::Failed { .. } => 0,
@@ -262,8 +245,6 @@ impl Overview {
         Some((selection, selection.plan.changes.get(change)?))
     }
 
-    // The keyboard.
-
     fn spot_of(&self, line: &Line, cx: &App) -> Option<Spot> {
         match line {
             Line::Row(at) => {
@@ -303,7 +284,6 @@ impl Overview {
         }
     }
 
-    /// Bring the next machine to the left or right into view.
     fn slide(&mut self, right: bool, cx: &mut Context<Self>) {
         let mut offset = self.across.offset();
         let by = if right { -COLUMN } else { COLUMN };
@@ -344,7 +324,6 @@ impl Overview {
         self.lay_out(cx);
     }
 
-    /// Go to the first of these changes and open it.
     fn show(&mut self, machine: usize, changes: &[usize], cx: &mut Context<Self>) {
         let Some(first) = changes.first() else {
             return;
@@ -359,7 +338,6 @@ impl Overview {
         self.lay_out(cx);
         let wanted = |line: &Line| matches!(line, Line::Change { machine: m, change: c, .. } if (m, c) == (&machine, first));
         if let Some(at) = self.lines.iter().position(wanted) {
-            // Not only just inside: what it opens to should be seen too.
             self.list.scroll_to(ListOffset {
                 item_ix: at.saturating_sub(1),
                 offset_in_item: px(0.),
@@ -367,7 +345,6 @@ impl Overview {
         }
     }
 
-    /// How wide the matrix is, is known once the list is laid out.
     fn look_for_overflow(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (this, across, before) = (cx.entity().downgrade(), self.across.clone(), self.overflows);
         let look = move |_, window: &mut Window, cx: &mut App| {
@@ -383,8 +360,6 @@ impl Overview {
         };
         canvas(look, |_, _, _, _| {}).absolute().size_0()
     }
-
-    // The lines.
 
     fn line(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(line) = self.lines.get(at).cloned() else {
@@ -540,14 +515,12 @@ impl Overview {
             Count { failed, .. } => format!("{failed} of {all} failed"),
         };
         let skipped = (count.skipped > 0).then(|| faint(format!("{} skipped", count.skipped), cx));
-        // It may be from last week, or from another device.
         let ended = runs.iter().filter_map(|run| run.ended_at).max();
         let ended = ended.filter(|_| runs.iter().all(|run| run.ended_at.is_some()));
         let ended = ended.map(|at| {
             let age = Ago::new("applied-ago", at);
             div().text_xs().text_color(cx.hush().faint).child(age)
         });
-        // Once, and not from under what is still to come.
         let is_quiet = config.notices.is_empty() && config.applying.is_none();
         drop(runs);
         drop(fleet);
@@ -584,7 +557,6 @@ impl Overview {
         let (failed, quiet) = (cx.hush().failed, cx.hush().faint);
         let icon = |icon, color| Icon::new(icon).size(px(14.)).text_color(color);
         let icon = match &step.state {
-            // Of one that is away, only what was last known.
             StepState::Running if online => Spinner::new().xsmall().into_any_element(),
             StepState::Running | StepState::Waiting => {
                 icon(IconName::CircleDashed, quiet).into_any_element()
@@ -597,7 +569,6 @@ impl Overview {
         let name = title(step.subject, step.harness, &step.name);
         let what = format!("{} {name}", verb(step.action));
         let muted = cx.theme().muted_foreground;
-        // Beside it if there is room: of these there can be many.
         let skipped = match &step.state {
             StepState::Skipped { reason } => {
                 Some(div().text_xs().text_color(muted).child(reason.clone()))
@@ -639,7 +610,6 @@ impl Overview {
             .into_any_element()
     }
 
-    /// Why it failed, and what to do.
     fn failure(
         &self,
         daemon: DaemonId,
@@ -676,13 +646,11 @@ impl Overview {
         cells
     }
 
-    /// Room for every machine: a row that is only as wide as its box does not scroll.
     fn wide(&self) -> Div {
         let columns = COLUMN * self.matrix.machines.len();
         h_flex().flex_none().w(columns).min_w_full()
     }
 
-    /// Says that there are more machines than fit, and goes to them.
     fn slider(&self, cx: &mut Context<Self>) -> Div {
         let count = faint(fmt::plural(self.matrix.machines.len(), "machine"), cx);
         let button = |id, icon, label: &'static str, right| {
@@ -833,7 +801,6 @@ impl Overview {
         .into_any_element()
     }
 
-    /// One badge if all of them say the same.
     fn badges(&self, machine: usize, changes: &[usize], cx: &App) -> Option<AnyElement> {
         let selection = self.review(cx)?.selection(machine)?;
         let changes: Vec<&Change> = changes
@@ -1057,7 +1024,7 @@ impl Overview {
                         .label(take)
                         .checked(included)
                         .disabled(busy)
-                        .tab_stop(false) // space picks where the keyboard is
+                        .tab_stop(false)
                         .on_change(cx.listener(move |this, on: &bool, _, cx| {
                             let on = *on;
                             this.config
@@ -1118,7 +1085,6 @@ impl Render for Overview {
             .relative()
             .border_1()
             .border_color(transparent_black())
-            // With a row marked, that is where the keyboard is.
             .when(focused, |this| {
                 this.focus_visible(|this| this.border_color(cx.theme().ring))
             })
@@ -1134,7 +1100,6 @@ impl Render for Overview {
     }
 }
 
-/// What the daemons found on their machines.
 fn installed(cx: &App) -> Installed {
     let fleet = cx.fleet();
     let mut all = Installed::new();
@@ -1163,7 +1128,6 @@ fn title(subject: Subject, harness: Option<HarnessKind>, name: &str) -> String {
     }
 }
 
-/// Why a run does not say all there is to know, for after the name of its machine.
 fn broken(run: &Run, online: bool) -> Option<&'static str> {
     if run.interrupted {
         let why = "stopped in the middle. The change it was making may be done, in part or not \
@@ -1187,7 +1151,6 @@ fn group(subject: Subject) -> &'static str {
     }
 }
 
-/// Errors come with and without their full stop.
 fn sentence(text: &str) -> String {
     let text = text.trim_end();
     let end = if text.ends_with(['.', '!', '?']) {
@@ -1236,7 +1199,6 @@ fn note_line(note: String, cx: &App) -> Div {
         .child(div().min_w_0().flex_1().child(note))
 }
 
-/// Something to know before the rest, on a ground of its own.
 pub fn strip(icon: IconName, color: Hsla, text: impl Into<SharedString>, cx: &App) -> Div {
     h_flex()
         .my_1()

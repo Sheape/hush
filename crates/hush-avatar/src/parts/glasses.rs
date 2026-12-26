@@ -1,5 +1,3 @@
-//! Glasses. The lenses sit in y 99 to 131, clear of brows, fringe and moustache.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -8,14 +6,11 @@ use crate::{
 
 pub struct Glasses {
     pub weight: u32,
-    /// Drawn behind the eyes: a lens catches light, so eyes read on any skin.
     pub lenses: &'static [Mark],
     pub marks: &'static [Mark],
-    /// Dark lenses: no eyes are drawn behind them.
     pub opaque: bool,
 }
 
-/// From the near lens to the ear.
 const ARM: Mark = Line(Tone::Ink, 4.4, through![91 110, 82 107, 73 106]);
 const CLEAR: &[Mark] = &[
     Dot(Tone::Lens, 107.0, 114.0, 14.5, 14.5),
@@ -44,7 +39,6 @@ const CLEAR_CAT: &[Mark] = &[
 const BRIDGE: Mark = Line(Tone::Ink, 4.4, through![121 112, 127 109, 133 112]);
 
 pub static GLASSES: &[Glasses] = &[
-    // round
     Glasses {
         weight: 5,
         lenses: CLEAR,
@@ -64,7 +58,6 @@ pub static GLASSES: &[Glasses] = &[
         ],
         opaque: false,
     },
-    // square
     Glasses {
         weight: 4,
         lenses: CLEAR_SQUARE,
@@ -84,7 +77,6 @@ pub static GLASSES: &[Glasses] = &[
         ],
         opaque: false,
     },
-    // cat-eye
     Glasses {
         weight: 3,
         lenses: CLEAR_CAT,
@@ -103,7 +95,6 @@ pub static GLASSES: &[Glasses] = &[
         ],
         opaque: false,
     },
-    // half-rim
     Glasses {
         weight: 3,
         lenses: CLEAR_SQUARE,
@@ -133,7 +124,6 @@ pub static GLASSES: &[Glasses] = &[
         ],
         opaque: false,
     },
-    // shades
     Glasses {
         weight: 2,
         lenses: &[],
@@ -153,7 +143,6 @@ pub static GLASSES: &[Glasses] = &[
         ],
         opaque: true,
     },
-    // round-shades
     Glasses {
         weight: 1,
         lenses: &[],

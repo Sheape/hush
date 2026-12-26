@@ -1,15 +1,3 @@
-//! Running one command on a machine that needs no daemon, with the project's files.
-//!
-//! ```text
-//! Syncing   lock the machine's copy of the project, send what changed
-//! Running   output arrives as it is printed
-//! Exited    results asked for are copied back first
-//! ```
-//!
-//! Everything hangs on one `sh` per job that ends the command's process tree as soon as
-//! its stdin closes, see `job/run.sh`. So a cancelled job, a dropped [`JobHandle`], a
-//! daemon that dies and a lost connection all end the same way.
-
 mod fetch;
 mod output;
 mod preflight;
@@ -35,44 +23,28 @@ use tokio::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// This machine. The command runs in the project itself.
     Local,
-    /// A machine reached with ssh. The command runs in a copy of the project kept there.
     Ssh(Host),
 }
 
 #[derive(Debug, Clone)]
 pub struct JobSpec {
     pub id: JobId,
-    /// Where to run. For another machine it must be in a git repository: git decides
-    /// which files travel.
     pub cwd: PathBuf,
-    /// The command and its arguments, taken literally. For pipes and such ask for a
-    /// shell: `["sh", "-c", "..."]`.
     pub argv: Vec<String>,
-    /// Cores to run on. Linux keeps to them; elsewhere they only set how many jobs
-    /// build tools are told to run.
     pub cores: Option<CoreSet>,
-    /// Files and folders below `cwd` to copy back afterwards, also when the command
-    /// failed: test reports are wanted most then.
     pub fetch: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// Files to send although they look like secrets, relative to the project's root.
     pub include: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobEvent {
-    /// `Exited`, `Cancelled` or `Failed` is always the last event.
     State(JobState),
-    /// What the command printed, stdout and stderr together in order of arrival. Split
-    /// only between characters; bytes that are not UTF-8 are replaced.
     Output(String),
-    /// Something the agent should know, such as files that were left out.
     Note(String),
 }
 
-/// Ends the job when dropped. The last event comes once its processes are gone.
 #[derive(Debug)]
 pub struct JobHandle {
     _alive: oneshot::Sender<()>,
@@ -82,10 +54,6 @@ impl JobHandle {
     pub fn cancel(self) {}
 }
 
-/// Start a job. Whatever goes wrong is reported as [`JobState::Failed`].
-///
-/// Events must be read: the command waits when some hundred kilobytes of output are
-/// pending. Dropping the receiver discards them and lets the job run on.
 pub fn start(target: Target, spec: JobSpec) -> (JobHandle, mpsc::Receiver<JobEvent>) {
     let (alive, cancelled) = oneshot::channel();
     let (events, receiver) = mpsc::channel(32);
@@ -110,7 +78,6 @@ pub fn start(target: Target, spec: JobSpec) -> (JobHandle, mpsc::Receiver<JobEve
 
 struct Notes(mpsc::Sender<JobEvent>);
 
-// Nobody listening is fine: a job may be run for its effects.
 impl Notes {
     async fn say(&self, text: String) {
         let _ = self.0.send(JobEvent::Note(text)).await;
@@ -125,11 +92,8 @@ impl Notes {
     }
 }
 
-/// Copies of projects on other machines, below the home folder.
 const WORK: &str = ".cache/hush/work";
 
-/// Tools installed by a user are often only on the PATH of a login shell. The marker is
-/// there because startup files may print whatever they like.
 const LOGIN_PATH: &str = r#"
 login=$("${SHELL:-/bin/sh}" -lic 'printf "\nhush-path %s\n" "$PATH"' </dev/null 2>/dev/null |
   sed -n 's/^hush-path //p' | tail -n 1)
@@ -238,10 +202,8 @@ fn script(spec: &JobSpec, name: &str, folder: &str) -> Result<String, String> {
     ))
 }
 
-/// The shell that runs `job/run.sh`.
 struct Session {
     script: Script,
-    /// Tells the task that owns stdin to start the command.
     run: Option<oneshot::Sender<()>>,
     pulse: tokio::task::JoinHandle<()>,
 }
@@ -249,7 +211,6 @@ struct Session {
 impl Session {
     async fn open(target: &Target, body: &str) -> Result<Self, String> {
         let (mut command, name) = target.shell();
-        // Killed outright, `sh` could not end the command. Closing stdin is enough.
         command.kill_on_drop(false);
         let mut script = Script::start(command, &name, body, Duration::from_secs(60))
             .await
@@ -263,7 +224,6 @@ impl Session {
         })
     }
 
-    /// Wait until no other job uses the same copy of the project.
     async fn lock(&mut self, notes: &Notes) -> Result<(), String> {
         const LOGIN: Duration = Duration::from_secs(60);
         let mut waiting = false;
@@ -301,7 +261,6 @@ impl Session {
         }
     }
 
-    /// Pass on output until the command ends, and return its exit code.
     async fn output(&mut self, notes: &Notes) -> Result<i32, String> {
         let mut chunks = Chunks::new(self.script.ending.mark.clone());
         let mut buffer = vec![0; 16 * 1024];
@@ -316,23 +275,18 @@ impl Session {
         Err(self.script.ending.failure(true).await.to_string())
     }
 
-    /// Close stdin, which ends whatever still runs, and wait until it has.
     async fn close(self) {
         self.pulse.abort();
         let _ = self.pulse.await;
-        // Unread output would keep the shell from ending.
         let mut stdout = self.script.stdout;
         let drain = tokio::spawn(async move {
             let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
         });
-        // Longer than the shell takes to end the most stubborn command. Without contact
-        // the machine over there ends it alone.
         self.script.ending.close(Duration::from_secs(20)).await;
         drain.abort();
     }
 }
 
-/// Keeps telling the other end that this one is alive.
 async fn pulse(mut stdin: ChildStdin, mut run: oneshot::Receiver<()>) {
     let mut waiting = true;
     loop {

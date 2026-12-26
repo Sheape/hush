@@ -1,5 +1,3 @@
-//! Facial hair. Anything here leaves the gap that `small` mouths fit in.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -9,9 +7,7 @@ use crate::{
 pub struct Beard {
     pub weight: u32,
     pub marks: &'static [Mark],
-    /// Drawn only inside the face, so it follows any jaw.
     pub on_skin: bool,
-    /// Hides the collar.
     pub long: bool,
 }
 
@@ -21,7 +17,6 @@ const MOUSTACHE: Mark = Shape(
 );
 
 pub static BEARDS: &[Beard] = &[
-    // stubble
     Beard {
         weight: 4,
         marks: &[
@@ -34,14 +29,12 @@ pub static BEARDS: &[Beard] = &[
         on_skin: true,
         long: false,
     },
-    // moustache
     Beard {
         weight: 4,
         marks: &[MOUSTACHE],
         on_skin: false,
         long: false,
     },
-    // handlebar
     Beard {
         weight: 2,
         marks: &[Shape(
@@ -51,7 +44,6 @@ pub static BEARDS: &[Beard] = &[
         on_skin: false,
         long: false,
     },
-    // goatee
     Beard {
         weight: 3,
         marks: &[
@@ -64,7 +56,6 @@ pub static BEARDS: &[Beard] = &[
         on_skin: false,
         long: false,
     },
-    // full
     Beard {
         weight: 5,
         marks: &[
@@ -86,7 +77,6 @@ pub static BEARDS: &[Beard] = &[
         on_skin: false,
         long: false,
     },
-    // long
     Beard {
         weight: 2,
         marks: &[
@@ -108,7 +98,6 @@ pub static BEARDS: &[Beard] = &[
         on_skin: false,
         long: true,
     },
-    // curly
     Beard {
         weight: 2,
         marks: &[
@@ -128,7 +117,6 @@ pub static BEARDS: &[Beard] = &[
         on_skin: false,
         long: false,
     },
-    // patch
     Beard {
         weight: 2,
         marks: &[Fill(

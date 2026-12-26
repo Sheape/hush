@@ -1,6 +1,3 @@
-//! Reading and saving. Text is never thrown away: what cannot be saved stays in the
-//! editor, and what someone else saved meanwhile is put beside it.
-
 use super::{Held, Stage, ThreadPage, merge, word_diff};
 use crate::{
     fleet::{Changed, DaemonId, FleetExt as _, Topic},
@@ -28,7 +25,6 @@ pub(super) struct SyncState {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Save {
     pub text: SharedString,
-    /// Whose words the user took over with it.
     pub agent: Option<AgentId>,
     #[serde(default)]
     automatic: bool,
@@ -113,7 +109,6 @@ fn page(answer: Result<Response, Failure>) -> Result<Page, Failure> {
 }
 
 impl ThreadPage {
-    /// Where the page is, if it can be reached.
     pub(super) fn daemon(&self, cx: &App) -> Option<DaemonId> {
         let fleet = cx.fleet();
         let thread = fleet.thread(self.thread)?;
@@ -558,7 +553,6 @@ impl ThreadPage {
         }
     }
 
-    /// Put the two versions beside each other, or the comparison away.
     pub(super) fn compare(&mut self, cx: &mut Context<Self>) {
         self.comparing = None;
         let Some(theirs) = self.theirs.as_ref().filter(|_| self.difference.is_none()) else {
@@ -582,7 +576,6 @@ impl ThreadPage {
         }));
     }
 
-    /// Of two versions, the text here goes on top. The other one stays in the history.
     pub(super) fn keep_mine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
             return;
@@ -602,7 +595,6 @@ impl ThreadPage {
         self.save(window, cx);
     }
 
-    /// Of two versions, the other one goes on top. The text here is saved below it.
     pub(super) fn take_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theirs) = self.theirs.clone() else {
             return;
@@ -611,7 +603,6 @@ impl ThreadPage {
         self.put(theirs.markdown, theirs.agent, window, cx);
     }
 
-    /// Replace the whole page. What was on it is saved first, so that it can come back.
     pub(super) fn put(
         &mut self,
         text: String,

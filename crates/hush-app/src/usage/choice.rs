@@ -1,6 +1,3 @@
-//! What the user chose to see. It lives in the preferences, so the page, its keys and
-//! the palette all change the same thing, and it is there again next time.
-
 use super::{days::Period, ledger::Filter, ledger::Group};
 use crate::prefs;
 use gpui_kit::App;
@@ -28,7 +25,6 @@ impl Tab {
     }
 }
 
-/// Stored under the preference `usage`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Choice {
@@ -44,7 +40,6 @@ impl Choice {
         prefs::get("usage", cx)
     }
 
-    /// Whoever shows it hears of it through `observe_global::<Prefs>`.
     pub fn edit(cx: &mut App, change: impl FnOnce(&mut Self)) {
         let mut choice = Self::load(cx);
         change(&mut choice);

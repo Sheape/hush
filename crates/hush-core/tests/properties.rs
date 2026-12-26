@@ -1,5 +1,3 @@
-//! Properties the rest of hush relies on.
-
 use hush_core::{
     agent::{Message, Persona},
     event::Event,
@@ -30,8 +28,6 @@ fn text_item(id: ItemId, thread: ThreadId, text: &str) -> Item {
 }
 
 proptest! {
-    /// Replaying any stretch of a stream, as happens on reconnect, changes nothing,
-    /// and losing part of it is always noticed.
     #[test]
     fn streamed_text_survives_replay_and_detects_loss(
         parts in prop::collection::vec("\\PC{1,8}", 1..20),
@@ -67,7 +63,6 @@ proptest! {
         prop_assert_eq!(noticed, lost + 1 < deltas.len());
     }
 
-    /// Items end up in creation order however they arrive, once each.
     #[test]
     fn transcripts_sort_and_deduplicate(order in Just((0..12usize).collect::<Vec<_>>()).prop_shuffle()) {
         let thread = ThreadId::new();
@@ -88,8 +83,6 @@ proptest! {
         prop_assert_eq!(back.iter().collect::<Vec<_>>(), cores.into_iter().collect::<Vec<_>>());
     }
 
-    /// Core lists reach `taskset` and `systemd-run`, so whatever is accepted must be
-    /// nothing but numbers and separators.
     #[test]
     fn core_sets_reject_anything_else(text in "\\PC{0,16}") {
         if let Ok(set) = text.parse::<CoreSet>() {
@@ -98,7 +91,6 @@ proptest! {
         }
     }
 
-    /// Using more never improves the pace, and waiting never worsens it.
     #[test]
     fn pace_is_monotonic(used in 0f32..100.0, more in 0f32..50.0, at in 0i64..18_000_000, later in 0i64..9_000_000) {
         let rank = |p| match p { Pace::Under => 0, Pace::OnPace => 1, Pace::Ahead => 2, Pace::Exhausted => 3 };
@@ -124,7 +116,6 @@ proptest! {
         }
     }
 
-    /// A link is handed to the system to open, so only web addresses may pass.
     #[test]
     fn links_are_web_addresses(text in "[a-z]{0,8}:?/{0,3}\\PC{0,24}") {
         if let Some(link) = Link::new(&text, None) {
@@ -144,7 +135,6 @@ proptest! {
     }
 }
 
-/// Its "always" was only a yes, which says nothing about how far that goes.
 #[test]
 fn a_request_stored_by_an_older_hush_still_loads() {
     let old = r#"{"kind":"approval","title":"ls","detail":null,"can_always_allow":true}"#;

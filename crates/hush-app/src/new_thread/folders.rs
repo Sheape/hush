@@ -1,6 +1,3 @@
-//! Finding a project's folder. The daemon lists them, so it works the same for the
-//! machine this app runs on and for any other.
-
 use crate::{
     bind,
     fleet::{DaemonId, FleetExt as _},
@@ -35,21 +32,17 @@ pub(super) fn init(cx: &mut App) {
     bind("secondary-up", Leave, context, cx);
 }
 
-/// A project was added.
 pub struct Added(pub ProjectId);
 
 pub struct Folders {
     daemon: DaemonId,
-    /// Where the browser starts. Too much to add by accident.
     home: String,
     path: String,
     parent: Option<String>,
     folders: Vec<Folder>,
     chosen: Option<usize>,
-    /// Filters the list, or takes a path to go to.
     field: Entity<InputState>,
     problem: Option<SharedString>,
-    /// The answer on its way. Asking for another folder drops it.
     loading: Option<Task<()>>,
     adding: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -58,7 +51,6 @@ pub struct Folders {
 
 impl EventEmitter<Added> for Folders {}
 
-/// Open the browser over the page. `on_added` gets the new project.
 pub fn browse(
     daemon: DaemonId,
     window: &mut Window,
@@ -85,7 +77,7 @@ pub fn browse(
             .child(folders.clone())
             .on_ok(move |_, window, cx| {
                 enter.update(cx, |this, cx| this.confirm(window, cx));
-                false // it closes once there is a project
+                false
             })
     });
 }
@@ -178,7 +170,6 @@ impl Folders {
         self.field.read(cx).value().trim().to_string()
     }
 
-    /// Indices of the folders that match what was typed.
     fn shown(&self, cx: &App) -> Vec<usize> {
         let typed = self.typed(cx).to_lowercase();
         let all = self.folders.iter().enumerate();
@@ -219,8 +210,6 @@ impl Folders {
         }
     }
 
-    /// Enter: go to a typed path, add a repository, open any other folder. With nothing
-    /// typed or chosen, add the folder the user has gone to.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.typed(cx);
         if is_path(&typed) {
@@ -243,7 +232,6 @@ impl Folders {
         }
     }
 
-    /// What would be added: the chosen folder, else the one that is open.
     fn candidate(&self) -> Option<(String, String)> {
         let chosen = self.chosen.and_then(|at| self.folders.get(at));
         let (path, name) = match chosen {
@@ -263,7 +251,6 @@ impl Folders {
         let Some((path, _)) = self.candidate() else {
             return;
         };
-        // Trust is a question of its own, asked on the page.
         let request = Request::AddProject {
             path,
             name: None,
@@ -286,7 +273,6 @@ impl Folders {
         cx.notify();
     }
 
-    /// Which machine's folders these are, when there is a choice.
     fn machines(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let machines: Vec<(DaemonId, String, Mascot)> = {
             let fleet = cx.fleet();
@@ -484,7 +470,6 @@ impl Render for Folders {
                             .text_color(quiet)
                             .child(self.path.clone()),
                     )
-                    // The system's own dialog knows this machine only.
                     .when(self.daemon == DaemonId::LOCAL, |this| {
                         this.child(
                             Button::new("choose-folder")

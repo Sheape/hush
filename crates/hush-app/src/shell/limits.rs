@@ -1,6 +1,3 @@
-//! The title bar's glance at plan limits: for each provider, the one window that will
-//! stop the user first.
-
 use crate::{fleet::Fleet, ui::fmt};
 use hush_core::{harness::HarnessKind, limits::LimitWindow, time::Timestamp};
 use std::time::Duration;
@@ -8,9 +5,7 @@ use std::time::Duration;
 pub struct Glance {
     pub harness: HarnessKind,
     pub left_percent: f32,
-    /// When it is used up at the current rate, if that is before it resets.
     pub runs_out: Option<Duration>,
-    /// "Weekly: 12% left, runs out in about 5h".
     pub words: String,
 }
 
@@ -40,14 +35,12 @@ impl Glance {
         }
     }
 
-    /// Smaller is more pressing.
     fn rank(&self) -> (u64, u32) {
         let soon = self.runs_out.map_or(u64::MAX, |left| left.as_secs());
         (soon, (self.left_percent * 100.) as u32)
     }
 }
 
-/// One per provider, the most pressing first.
 pub fn glance(fleet: &Fleet, now: Timestamp) -> Vec<Glance> {
     let mut all: Vec<Glance> = Vec::new();
     for account in fleet.limits() {
@@ -64,8 +57,6 @@ pub fn glance(fleet: &Fleet, now: Timestamp) -> Vec<Glance> {
     all
 }
 
-/// How long the rest lasts if spending goes on as it has on average, unless it lasts
-/// until the reset.
 fn runs_out_in(window: &LimitWindow, now: Timestamp) -> Option<Duration> {
     let left = window.left_percent(now);
     if left <= 0. {

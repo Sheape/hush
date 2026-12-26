@@ -1,6 +1,3 @@
-//! Reads this Mac's counters. There is no way to learn which core a process ran on, so
-//! `placed` stays empty.
-
 use super::{
     tracker::{Born, CoreTime, Tick, Used},
     wire,
@@ -28,7 +25,6 @@ struct Seen {
     start: u64,
     ppid: u32,
     round: u64,
-    /// `None` for processes of other users: macOS tells nothing about them.
     counted: Option<Counted>,
 }
 
@@ -40,7 +36,7 @@ struct Counted {
 }
 
 impl Default for Native {
-    #[allow(deprecated)] // libc would rather have the mach2 crate do this
+    #[allow(deprecated)]
     fn default() -> Self {
         let (hostname, arch) = super::uname();
         Self {
@@ -53,7 +49,6 @@ impl Default for Native {
                 memory_bytes: number(c"hw.memsize"),
             },
             tick: Tick {
-                // Unit of the times in rusage_info.
                 hz: number(c"hw.tbfrequency").max(1) as f64,
                 ..Tick::default()
             },
@@ -102,7 +97,6 @@ impl Native {
         // SAFETY: on success the kernel maps `words` integers at `array`, holding
         // `count` structs, and leaves it to us to unmap them.
         unsafe {
-            // Stands still during sleep, as the counters do.
             libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut time);
             let error = libc::host_processor_info(
                 self.host,
@@ -140,7 +134,6 @@ impl Native {
         Ok(())
     }
 
-    /// Used memory as Activity Monitor counts it.
     fn memory(&mut self) -> io::Result<()> {
         // SAFETY: plain numbers, and `size` says how many fit.
         let (pages, error) = unsafe {
@@ -219,7 +212,6 @@ impl Native {
         Ok(())
     }
 
-    /// Fills `list` with one `kinfo_proc` per process.
     fn list(&mut self) -> io::Result<()> {
         let mut name = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL];
         let mut ask = |out: *mut libc::c_void, size: &mut usize| {
@@ -245,13 +237,11 @@ impl Native {
                 }
             }
             ask(null_mut(), &mut size)?;
-            // Room for the processes that start in between.
             self.list.reserve(size + size / 4);
         }
     }
 }
 
-/// `None` when the process has ended or belongs to someone else.
 fn counted(pid: u32) -> Option<Counted> {
     // SAFETY: the buffer is the struct this flavor fills.
     let usage = unsafe {
@@ -266,8 +256,6 @@ fn counted(pid: u32) -> Option<Counted> {
     })
 }
 
-/// Where things are in `struct kinfo_proc`, which libc lacks. It is the same on Intel
-/// and Apple Silicon, and `ps` relies on it.
 mod kinfo {
     pub const SIZE: usize = 648;
     pub const PID: usize = 40;
@@ -278,7 +266,6 @@ mod kinfo {
         u32::from_ne_bytes(entry[at..at + 4].try_into().expect("four bytes"))
     }
 
-    /// Microseconds since 1970, from the timeval at the front.
     pub fn start(entry: &[u8]) -> u64 {
         let seconds = u64::from_ne_bytes(entry[..8].try_into().expect("eight bytes"));
         seconds
@@ -287,8 +274,6 @@ mod kinfo {
     }
 }
 
-/// The kind of each core. Only the device tree tells: `hw.perflevel` lists the kinds in
-/// another order than the cores. Empty when they are all alike.
 async fn classes() -> HashMap<u16, CoreClass> {
     let command = tokio::process::Command::new("/usr/sbin/ioreg")
         .args(["-p", "IODeviceTree", "-r", "-n", "cpus", "-l", "-w", "0"])
@@ -334,7 +319,6 @@ fn brand() -> String {
     wire::printable(&String::from_utf8_lossy(text))
 }
 
-/// How many bytes of `out` it filled; 0 when there is no such value.
 fn sysctl(name: &std::ffi::CStr, out: &mut [u8]) -> usize {
     let mut size = out.len();
     // SAFETY: writes at most `size` bytes to `out`.

@@ -1,5 +1,3 @@
-//! The matrix and the review, for any plan.
-
 use hush_app::config::{
     matrix::{Cell, Installed, Matrix, Row, SUBJECTS},
     review::{Review, Share},
@@ -31,7 +29,6 @@ fn conflict() -> impl Strategy<Value = Option<Conflict>> {
     proptest::option::of(proptest::sample::select(kinds))
 }
 
-/// The machines of one plan among several daemons, with the last left out.
 fn split(plan: &Plan) -> (Vec<Share>, Vec<MachinePlan>) {
     let mut shares: Vec<Share> = (0..2)
         .map(|at| Share {
@@ -52,8 +49,6 @@ fn split(plan: &Plan) -> (Vec<Share>, Vec<MachinePlan>) {
     (shares, left_out)
 }
 
-/// As a daemon makes it: each thing is either to be changed or settled, and a machine
-/// that could not be examined has neither.
 fn plan(id: &'static str) -> impl Strategy<Value = Plan> {
     let item = (thing(), conflict(), 0u8..2, any::<bool>());
     let part = (vec(item, 0..12), proptest::bool::weighted(0.15));
@@ -139,7 +134,6 @@ proptest! {
         prop_assert!(matrix.rows.is_sorted_by_key(order));
 
         for (column, part) in plan.machines.iter().enumerate() {
-            // Every change is in exactly one cell: the one of its row and machine.
             let mut shown = vec![0; part.changes.len()];
             for row in &matrix.rows {
                 let settled = part
@@ -161,7 +155,6 @@ proptest! {
                 }
             }
             prop_assert!(shown.iter().all(|times| *times == 1), "{shown:?}");
-            // And nothing the plan or the daemon knows of is missing.
             for s in &part.settled {
                 prop_assert!(matrix.rows.iter().any(|r| is_about(r, s.harness, s.subject, &s.name)));
             }
@@ -171,8 +164,6 @@ proptest! {
         }
     }
 
-    /// The user ticks boxes while newer plans arrive. What is sent is the plan on
-    /// screen, and of its conflicts exactly those that were ticked as they are now.
     #[test]
     fn only_what_was_seen_and_picked_is_accepted(
         first in plan("a"),
@@ -219,8 +210,6 @@ proptest! {
             }
         }
         let accepted = review.accept();
-        // Every daemon with something to do gets its own plan and its own picks, no other
-        // hears anything.
         let is_done = |machine: MachineId, change: &Change| {
             change.conflict.is_none() || wanted.contains_key(&(machine, change.id.clone()))
         };
@@ -247,7 +236,6 @@ proptest! {
         }
         prop_assert!(orders.next().is_none());
 
-        // What the user is told matches what the daemon will do with that.
         let mut left_out = 0;
         for part in &now.machines {
             let (done, kept): (Vec<_>, Vec<_>) = part.changes.iter().partition(|c| {
@@ -260,8 +248,6 @@ proptest! {
         prop_assert_eq!(accepted.kept, left_out);
     }
 
-    /// However many daemons know a machine, one of them is asked for it, or the user is
-    /// told why none is.
     #[test]
     fn every_machine_is_asked_for_once(
         daemons in vec((any::<bool>(), proptest::option::of(0u8..6), vec((0u8..6, any::<bool>()), 0..6)), 0..5),
@@ -290,7 +276,6 @@ proptest! {
             .flat_map(|d| d.own.into_iter().chain(d.others.iter().map(|(machine, _)| *machine)))
             .collect();
         prop_assert_eq!(&once.keys().copied().collect::<HashSet<_>>(), &known);
-        // An empty list would mean all machines.
         prop_assert!(shares.asked.iter().all(|(_, machines)| !machines.is_empty()));
 
         for (machine, daemon) in once {

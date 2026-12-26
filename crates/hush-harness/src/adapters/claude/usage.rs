@@ -1,12 +1,3 @@
-//! Token accounting.
-//!
-//! Claude Code reports exact totals only per model, at the end of a turn, for all
-//! agents together. While a turn runs, the main loop's requests are exact and a
-//! subagent's are exact except for output, which is a placeholder. So requests are
-//! reported as they happen, and the final totals then replace them: the main loop
-//! keeps what it measured and the subagents share the rest. The records of a turn
-//! always add up to what the harness reported.
-
 use crate::Event;
 use hush_core::usage::{ContextUse, Cost, CostBasis, Tokens};
 use serde_json::Value;
@@ -14,23 +5,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Ledger {
-    /// Starts every key of the current period, which runs from one result to the
-    /// next. It is a message id, so it is unique even across resumed processes.
     period: Option<String>,
     shares: Vec<Share>,
-    /// Requests of the period and of the one before, whose frames can straddle a
-    /// result.
     counted: HashSet<String>,
     counted_before: HashSet<String>,
-    /// The harness's running totals per model, unknown until the first result of a
-    /// resumed session.
     totals: Option<BTreeMap<String, (Tokens, f64)>>,
     windows: HashMap<String, u64>,
     latest: HashMap<Option<String>, (String, u64)>,
     pub on_plan: Option<bool>,
 }
 
-/// What one agent used of one model since the last result.
 struct Share {
     key: String,
     agent: Option<String>,
@@ -46,7 +30,6 @@ impl Ledger {
         }
     }
 
-    /// Record one model request. `usage` is the API's own usage object.
     pub fn request(
         &mut self,
         agent: Option<&str>,
@@ -95,8 +78,6 @@ impl Ledger {
         })
     }
 
-    /// Replace the period's records with the totals in a `result`. Subagents that
-    /// `at_work` accepts carry on into the next period.
     pub fn settle(&mut self, result: &Value, at_work: impl Fn(&str) -> bool) -> Vec<Event> {
         let cumulative = model_totals(&result["modelUsage"]);
         let known = self.windows.len();
@@ -107,14 +88,12 @@ impl Ledger {
         }
         let spent = match result.get("model_usage_since_last_result") {
             Some(v) if v.is_object() => Some(model_totals(v)),
-            // Older versions send only running totals.
             _ => self.totals.as_ref().map(|t| since(&cumulative, t)),
         };
         if !cumulative.is_empty() {
             self.totals = Some(cumulative);
         }
         let mut events = vec![];
-        // The window is first learnt here, after the requests it belongs to.
         if self.windows.len() > known {
             events.extend(self.context(None));
         }
@@ -151,7 +130,6 @@ impl Ledger {
             for ((share, tokens), micro_usd) in shares.into_iter().zip(tokens).zip(costs) {
                 let agent_at_work = share.agent.as_deref().is_some_and(&at_work);
                 if tokens.total() == 0 && share.tokens.total() > 0 && agent_at_work {
-                    // Its request is not in the totals yet; the next result has it.
                     kept.push(share);
                     continue;
                 }
@@ -196,8 +174,6 @@ fn record(share: &Share, tokens: Tokens, cost: Option<Cost>, on_plan: Option<boo
     }
 }
 
-/// `shares[0]` is the main loop. With no subagent it takes everything, because an
-/// interrupted request is measured short.
 fn divide(total: Tokens, shares: &[Share]) -> Vec<Tokens> {
     if shares.len() == 1 {
         return vec![total];
@@ -226,7 +202,6 @@ fn divide(total: Tokens, shares: &[Share]) -> Vec<Tokens> {
     out.into_iter().map(tokens).collect()
 }
 
-/// Divide `total` in proportion to `weights`, with nothing lost to rounding.
 fn split(total: u64, weights: &[u64]) -> Vec<u64> {
     let sum: u128 = weights.iter().map(|w| u128::from(*w)).sum();
     let mut left = total;
@@ -246,13 +221,10 @@ fn split(total: u64, weights: &[u64]) -> Vec<u64> {
     out
 }
 
-/// The ratios between Anthropic's list prices for the token kinds. They only decide how
-/// agents share a cost the harness reported as one sum.
 fn price_weight(t: &Tokens) -> u64 {
     t.input * 20 + t.cache_read * 2 + t.cache_write * 25 + t.output * 100
 }
 
-/// `claude-x[1m]` and `claude-x` are one model with two context sizes.
 fn base(model: &str) -> &str {
     model.split('[').next().unwrap_or(model)
 }
@@ -292,7 +264,6 @@ fn since(
 ) -> BTreeMap<String, (Tokens, f64)> {
     let difference = |(model, (now, usd)): (&String, &(Tokens, f64))| {
         let spent = match before.get(model) {
-            // `/clear` starts the totals again.
             Some((old, _)) if old.total() > now.total() => (*now, *usd),
             Some((old, old_usd)) => {
                 let tokens = Tokens {

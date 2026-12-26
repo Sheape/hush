@@ -1,5 +1,3 @@
-//! Calls to the class `dev.hush.Phone`, whose methods take and give text.
-
 use gpui_kit::{App, Task};
 use jni::{
     Env, JavaVM,
@@ -16,14 +14,12 @@ use std::{
 
 static PHONE: OnceLock<(JavaVM, Global<JClass<'static>>)> = OnceLock::new();
 
-/// Remember the class, which other threads could not look up by its name.
 pub fn remember(env: &mut Env, class: &JClass) -> Result<(), Error> {
     let known = (env.get_java_vm()?, env.new_global_ref(class)?);
     let _ = PHONE.set(known);
     Ok(())
 }
 
-/// The failure is the exception's message, for the user to read.
 pub fn call(method: &str, words: &[&str]) -> Result<Option<String>, String> {
     let (vm, class) = PHONE.get().ok_or("Android is not ready.")?;
     let mut signature = String::from("(");
@@ -57,7 +53,6 @@ pub fn call(method: &str, words: &[&str]) -> Result<Option<String>, String> {
     })
 }
 
-/// The same, where nobody can do anything about a failure.
 pub fn tell(method: &str, words: &[&str]) -> Option<String> {
     call(method, words).ok().flatten()
 }

@@ -1,6 +1,3 @@
-//! A thread's page, driven as a user would. Import kit types by name: `use gpui_kit::*`
-//! shadows Rust's `#[test]`.
-
 #[path = "../../hush-net/tests/common/mod.rs"]
 mod common;
 
@@ -48,7 +45,7 @@ struct Page<'a> {
 
 async fn show(cx: &mut TestAppContext, wide: f32, high: f32) -> AnyWindowHandle {
     let opened = cx.update(|cx| {
-        cx.set_reduce_motion(true); // so that dialogs are there at once
+        cx.set_reduce_motion(true);
         let bounds = Bounds::new(Point::default(), size(px(wide), px(high)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -82,7 +79,6 @@ async fn open_sized<'a>(page: &str, wide: f32, high: f32, cx: &'a mut TestAppCon
     page
 }
 
-/// The button that floats over the rows of a transcript scrolled up.
 fn to_latest() -> ElementId {
     (ElementId::from("rows"), "jump-to-latest").into()
 }
@@ -137,7 +133,6 @@ impl Page<'_> {
         let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
         self.act(|window, cx| window.scroll("transcript", delta, cx));
     }
-    /// Open the folded runs on screen, the lowest first so that the others stay.
     fn unfold(&mut self) {
         self.act(|window, cx| {
             let button = window.try_find(to_latest()).map(|button| button.bounds());
@@ -151,7 +146,6 @@ impl Page<'_> {
             }
         });
     }
-    /// An item comes in or changes, and is brought to the top, out of its run.
     fn look_at(&mut self, item: Item) {
         let (thread, id) = (item.thread, item.id);
         self.happens(Event::Item { item });
@@ -228,7 +222,7 @@ async fn links_are_pasted_edited_and_removed(cx: &mut TestAppContext) {
         cx.write_to_clipboard(ClipboardItem::new_string(format!(" {url}\n")));
     });
     page.press("secondary-alt-l");
-    page.press("enter"); // what was copied is filled in
+    page.press("enter");
     let links = page.thread().links;
     assert_eq!(links.len(), before + 1);
     assert_eq!(links[before].url, url);
@@ -251,7 +245,7 @@ async fn links_are_pasted_edited_and_removed(cx: &mut TestAppContext) {
     assert_eq!(links[before].title.as_deref(), Some("The plan"));
 
     page.click(("link-menu", before));
-    page.press("up"); // the last one is Remove
+    page.press("up");
     page.press("enter");
     assert_eq!(page.thread().links.len(), before);
 }
@@ -296,7 +290,6 @@ async fn an_agent_chosen_in_the_strip_filters_and_is_written_to(cx: &mut TestApp
 
     page.send_to(other.id, "Only for you");
 
-    // Once more shows everyone, and so do the keys.
     page.click(face(other.id));
     page.press("secondary-alt-right");
     page.press("secondary-alt-up");
@@ -320,8 +313,6 @@ async fn an_agent_gets_another_name_and_face(cx: &mut TestAppContext) {
     assert_ne!(now.avatar_seed, agent.persona.avatar_seed);
 }
 
-/// The messages of the thread, oldest first.
-/// The messages of the main conversation: replies are read beside it.
 fn messages(items: &[Item]) -> Vec<(ItemId, String)> {
     let text = |item: &Item| match &item.body {
         ItemBody::Text { text } | ItemBody::Prompt { text, .. } => Some((item.id, text.clone())),
@@ -367,7 +358,6 @@ async fn any_message_is_copied_with_the_keys(cx: &mut TestAppContext) {
         assert_eq!(page.copied().as_ref(), Some(text));
         assert!(!page.shows("pick-message"));
     }
-    // Back in the composer, and at the end.
     page.press("secondary-a");
     page.press("secondary-c");
     assert_eq!(page.copied().as_deref(), Some("half a thought"));
@@ -379,7 +369,6 @@ async fn any_message_is_copied_with_the_keys(cx: &mut TestAppContext) {
     page.press("escape");
     assert!(!page.shows("pick-message"));
     assert_eq!(page.copied().as_deref(), Some("half a thought"));
-    // A click elsewhere ends it too. Only the window in front hears of that.
     page.act(|window, _| window.activate_window());
     page.press("secondary-alt-c");
     page.click("composer");
@@ -440,7 +429,6 @@ async fn an_agent_on_the_fleet_page_opens_in_its_thread(cx: &mut TestAppContext)
         workers.find_map(|agent| {
             let label = format!("Open the thread of {}", agent.persona.name);
             let row = window.find_all_by_label(&label).into_iter().next()?;
-            // One with cores on two machines has a row in the card of each.
             let mut above = row.path().iter();
             let card = above
                 .find(|id| matches!(id, ElementId::NamedInteger(name, _) if name == "machine"))?;
@@ -526,7 +514,6 @@ async fn a_long_prompt_is_cut_until_all_of_it_is_asked_for(cx: &mut TestAppConte
     assert_eq!(page.copied(), Some(text), "copying gives all of it");
     page.click(of("more", id));
     assert!(tall(&mut page) > cut * 2.);
-    // The button is at the end of it.
     page.press("secondary-alt-down");
     page.click(of("more", id));
     assert_eq!(tall(&mut page), cut);
@@ -567,7 +554,6 @@ async fn the_board_of_a_team_follows_its_tasks(cx: &mut TestAppContext) {
     let line = |title: &str, state: &str| format!("{title}, {state}");
     assert!(shown(&mut page).contains(&line(&blocked.title, "Waits")));
 
-    // Everything it waits for gets done.
     for mut task in before.clone() {
         if blocked.blocked_by.contains(&task.id) {
             task.state = TaskState::Done;
@@ -580,7 +566,6 @@ async fn the_board_of_a_team_follows_its_tasks(cx: &mut TestAppContext) {
     let first = now.iter().position(|l| l.ends_with("Done")).unwrap();
     assert!(last < first, "what is done comes last: {now:?}");
 
-    // A long board folds what is done.
     for n in 0..12 {
         let mut task = before[0].clone();
         task.id = TaskId::new();
@@ -635,7 +620,7 @@ async fn a_thread_says_who_pays_for_it(cx: &mut TestAppContext) {
             agent: agent.clone(),
         });
         page.happens(used(&agent, total));
-        page.cx.executor().advance_clock(Duration::from_secs(6)); // it asks at most that often
+        page.cx.executor().advance_clock(Duration::from_secs(6));
         page.settle();
         let kinds = ["Paid", "Covered by plans", "Cost: ", "At API prices"];
         let mut labels = page.labels();
@@ -644,7 +629,6 @@ async fn a_thread_says_who_pays_for_it(cx: &mut TestAppContext) {
     };
     let nothing = UsageTotal::default();
     assert_eq!(spend(HarnessKind::ClaudeCode, nothing), ["Cost: None yet"]);
-    // In the demo everything but DeepSeek is on a plan, and Freehand never says.
     let cases = [
         (HarnessKind::ClaudeCode, "Covered by plans"),
         (HarnessKind::DeepSeek, "Paid"),
@@ -667,7 +651,6 @@ async fn a_thread_of_a_lost_machine_says_so_until_it_is_back(cx: &mut TestAppCon
         let away = away.expect("the Linux box has threads");
         (away.daemon, away.id)
     });
-    // It was never opened, so nothing of it is here.
     page.cx.update(|cx| {
         let mut views = demo::views();
         views[1].state.transcripts.remove(&thread);
@@ -683,7 +666,6 @@ async fn a_thread_of_a_lost_machine_says_so_until_it_is_back(cx: &mut TestAppCon
     assert!(!says(&mut page, "Was working") && page.shows("stop"));
 }
 
-/// A finished step to look into, wherever it is folded away.
 fn calls(items: &[Item]) -> impl Iterator<Item = (ItemId, &ToolCall)> {
     items.iter().filter_map(|item| match &item.body {
         ItemBody::Tool(call) => Some((item.id, call)),
@@ -696,8 +678,6 @@ async fn a_tool_row_unfolds_to_what_went_in_and_out(cx: &mut TestAppContext) {
     let mut page = open("thread", 1320., cx).await;
     let items = page.items();
     let (edit, _) = calls(&items).find(|(_, call)| call.diff.is_some()).unwrap();
-    // As from a search: it unfolds the run around it and brings it to the top, clear of
-    // what floats above the end.
     let thread = page.thread;
     page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(edit), cx));
     let tall = |page: &mut Page| {
@@ -772,7 +752,6 @@ async fn a_call_that_waits_for_the_user_says_so(cx: &mut TestAppContext) {
     };
     page.look_at(other.clone());
     page.look_at(asked.clone());
-    // A harness that does not name the call: no guess, although only one can be meant.
     let unnamed = asks(None);
     page.happens(Event::RequestOpened {
         request: unnamed.clone(),
@@ -793,7 +772,6 @@ async fn a_call_that_waits_for_the_user_says_so(cx: &mut TestAppContext) {
     assert_eq!(page.labelled("Command: push, Was waiting for you"), 1);
     page.act(|_, cx| demo::lose(DaemonId::LOCAL, None, cx));
 
-    // Answered in the card. From then on the time is its own.
     page.click("allow");
     assert_eq!(page.labelled("Command: push, Running"), 1);
     let mut items = page.items().into_iter();
@@ -810,7 +788,6 @@ async fn a_call_that_waits_for_the_user_says_so(cx: &mut TestAppContext) {
     page.look_at(item);
     assert_eq!(page.labelled("Command: push, Done, 3s"), 1);
 
-    // Denied, it never ran.
     let request = asks(Some(other.id));
     page.happens(Event::RequestOpened { request });
     page.click("deny");
@@ -821,7 +798,6 @@ async fn a_call_that_waits_for_the_user_says_so(cx: &mut TestAppContext) {
 async fn a_tool_call_is_named_once(cx: &mut TestAppContext) {
     let mut page = open("solo", 1320., cx).await;
     let lead = page.thread().lead;
-    // Name and title as the adapters give them.
     let cases = [
         (
             ToolClass::Mcp,
@@ -886,7 +862,6 @@ async fn a_finished_tool_says_how_long_it_took(cx: &mut TestAppContext) {
             "Command: broken, Failed, 1s",
         ),
         ("unseen", None, ToolStatus::Ok, "Command: unseen, Done"),
-        // It may have done nothing but wait for the user.
         (
             "stopped",
             Some(9_000),
@@ -906,7 +881,6 @@ async fn a_finished_tool_says_how_long_it_took(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn going_back_to_the_latest_leaves_the_row_below_alone(cx: &mut TestAppContext) {
     let mut page = open("thread", 1320., cx).await;
-    // Up from the end until the button covers the middle of a row that unfolds.
     let covered = (0..160).find_map(|_| {
         page.scroll(10.);
         page.act(|window, _| {
@@ -952,7 +926,7 @@ async fn a_search_hit_is_shown_even_inside_a_folded_run(cx: &mut TestAppContext)
     let hits: Vec<ItemId> = calls(&items).map(|(id, _)| id).collect();
     let hit = |id| nav::Spot::Item(id);
     for id in [hits[0], *hits.last().unwrap()] {
-        page.click(face(lead)); // which may hide it
+        page.click(face(lead));
         let thread = page.thread;
         page.act(|_, cx| nav::go_to(thread, hit(id), cx));
         assert!(page.shows(of("tool", id)));
@@ -965,12 +939,10 @@ async fn a_message_opens_above_the_composer_in_a_narrow_window(cx: &mut TestAppC
     let thread = page.thread;
     let all = messages(&page.items());
     for (id, _) in &all {
-        // Each time as if nothing had been looked at yet.
         page.act(|_, cx| nav::go(Route::Fleet, cx));
         page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(*id), cx));
         assert!(page.shows(of("message", *id)), "{id:?}");
         let (message, over) = page.act(|window, _| {
-            // The approval stands above the composer.
             let over = window.try_find("requests").or(window.try_find("composer"));
             let message = window.find(of("message", *id)).bounds();
             (message, over.expect("a composer").bounds())
@@ -1066,7 +1038,6 @@ async fn lanes_that_do_not_fit_come_into_view_when_chosen(cx: &mut TestAppContex
         .map(|a| a.id)
         .collect();
     let width = |page: &mut Page, lane: AgentId| -> Pixels {
-        // Lanes in view are named; the others are a face.
         page.act(|window, _| window.find(face(lane)).bounds().size.width)
     };
     let last = *lanes.last().unwrap();
@@ -1077,7 +1048,6 @@ async fn lanes_that_do_not_fit_come_into_view_when_chosen(cx: &mut TestAppContex
     assert!(width(&mut page, lanes[0]) < px(40.));
 }
 
-/// The top edge of a message, if it is laid out.
 fn top_of(page: &mut Page, item: ItemId) -> Option<Pixels> {
     page.act(|window, _| {
         let found = window.try_find(of("byline", item))?;
@@ -1213,7 +1183,6 @@ async fn the_reader_stays_put_while_agents_write(cx: &mut TestAppContext) {
         page.settle();
     }
     assert_eq!(top_of(&mut page, item), Some(before));
-    // Who follows the end keeps following it.
     page.press("secondary-alt-down");
     for _ in 0..30 {
         page.settle();
@@ -1240,7 +1209,6 @@ async fn nothing_repaints_while_nothing_happens(cx: &mut TestAppContext) {
     let count = |cx: &mut TestAppContext| -> Vec<usize> {
         cx.update(|cx| views.iter().map(|view| probe::renders(view, cx)).collect())
     };
-    // The demo's agents stand still, but running tools count their seconds.
     let done: Vec<Event> = {
         let (thread, state) = (page.thread, &mut *page.cx);
         state.update(|cx| {
@@ -1284,9 +1252,7 @@ async fn nothing_repaints_while_nothing_happens(cx: &mut TestAppContext) {
         .zip(&before)
         .map(|(after, before)| after - before)
         .collect();
-    // The caret of the composer blinks, which draws the window but none of these.
     assert_eq!(spent[..2], [0, 0], "header and strip");
-    // Each message counts its minutes, twice at most, in 600 steps.
     assert!(spent[2] <= 60 && spent[3] <= 3, "{spent:?}");
 }
 
@@ -1307,7 +1273,6 @@ fn said(thread: ThreadId, agent: AgentId, text: String) -> Event {
     Event::Item { item }
 }
 
-/// The page of a real thread with `count` messages. What is returned has to stay.
 async fn served<'a>(
     server: &Fixture,
     count: usize,
@@ -1318,7 +1283,7 @@ async fn served<'a>(
     let events = (0..count).map(|n| said(thread, agent, format!("Message {n}\n\nof many.")));
     server.hub.commit(events.collect());
 
-    cx.executor().allow_parking(); // the server's threads are real
+    cx.executor().allow_parking();
     let prefs = Prefs::load(dir.path().join("app.json"));
     let secrets = Secrets::File(dir.path().join("tokens.json"));
     cx.update(|cx| {
@@ -1330,7 +1295,6 @@ async fn served<'a>(
     (Page { window, thread, cx }, dir)
 }
 
-/// Let the server's threads do something, and count the items that are here.
 fn loaded(page: &mut Page) -> usize {
     page.settle();
     std::thread::sleep(Duration::from_millis(5));
@@ -1349,7 +1313,6 @@ async fn an_older_page_that_failed_is_asked_for_again(cx: &mut TestAppContext) {
     while loaded(&mut page) < 60 {
         assert!(Instant::now() < deadline, "the first pages never came");
     }
-    // With an empty store the daemon does not know the thread any more.
     let empty = Store::in_memory().unwrap();
     let full = tokio.block_on(
         server
@@ -1388,7 +1351,6 @@ async fn older_pages_come_without_a_jump(cx: &mut TestAppContext) {
     let (mut page, _dir) = served(&server, ALL, cx).await;
     let thread = page.thread;
     let deadline = Instant::now() + Duration::from_secs(60);
-    // Enough for the window comes by itself.
     while loaded(&mut page) < 60 {
         assert!(Instant::now() < deadline, "the first pages never came");
     }
@@ -1396,12 +1358,9 @@ async fn older_pages_come_without_a_jump(cx: &mut TestAppContext) {
     let mut moved = 0;
     while loaded(&mut page) < ALL {
         assert!(Instant::now() < deadline, "older pages stopped coming");
-        // Until the gate is dropped the server sends nothing, so the page that this asks
-        // for cannot be there before the reader's place is known.
         let (gate, shut) = std::sync::mpsc::channel::<()>();
         server.hub.post(move |_| _ = shut.recv());
         page.scroll(600.);
-        // Whatever comes in above, what the reader sees stays where it is.
         let (count, seen) = page.act(|window, cx| {
             let count = cx.fleet().transcript(thread).unwrap().items.len();
             let area = window.find("transcript").bounds();
@@ -1448,7 +1407,6 @@ async fn a_message_that_has_room_is_not_covered_by_an_approval(cx: &mut TestAppC
         for (id, _) in &all {
             page.act(|_, cx| nav::go(Route::Fleet, cx));
             if new_window {
-                // Nothing has said yet how much of the thread is covered.
                 let old = page.window;
                 let closed = page
                     .cx
@@ -1519,7 +1477,6 @@ async fn a_found_message_stays_in_view_until_the_reader_moves_on(cx: &mut TestAp
     assert!(before.bottom() > over.top(), "it would be covered");
     assert!(after.bottom() <= over.top(), "{after:?} under {over:?}");
 
-    // All of this while it is still marked.
     page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(id), cx));
     page.scroll(4000.);
     let top = page.items()[0].id;

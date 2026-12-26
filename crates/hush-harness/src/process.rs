@@ -1,5 +1,3 @@
-//! Child processes: finding, starting, talking to and reliably ending them.
-
 use crate::{HarnessError, Launch};
 use serde_json::Value;
 use std::{
@@ -14,8 +12,6 @@ use tokio::{
     sync::oneshot,
 };
 
-/// Variables a surrounding agent session leaks into children. Inherited, they make
-/// a harness believe it is nested, or bill the wrong account.
 const STRIPPED_PREFIXES: [&str; 6] = [
     "CLAUDECODE",
     "CLAUDE_CODE_",
@@ -25,7 +21,6 @@ const STRIPPED_PREFIXES: [&str; 6] = [
     "HUSH_",
 ];
 
-/// Settings the user may have exported on purpose. Kept although a prefix matches.
 const KEPT: [&str; 8] = [
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
@@ -42,7 +37,6 @@ fn strip(name: &OsStr) -> bool {
     STRIPPED_PREFIXES.iter().any(|p| name.starts_with(p)) && !KEPT.contains(&name.as_ref())
 }
 
-/// Find an executable by name on `path` (a PATH-style list).
 pub fn find(binary: &str, path: &OsStr) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(path)
@@ -53,14 +47,11 @@ pub fn find(binary: &str, path: &OsStr) -> Option<PathBuf> {
         })
 }
 
-/// The PATH the user's login shell has. A daemon started by launchd or systemd gets
-/// a bare one that lacks Homebrew, `~/.local/bin` and version managers.
 pub async fn login_path() -> std::ffi::OsString {
     const MARK: &str = "__HUSH_PATH__";
     let inherited = std::env::var_os("PATH").unwrap_or_default();
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
     let mut cmd = Command::new(shell);
-    // Markers because startup files may print whatever they like.
     cmd.args(["-lic", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -79,7 +70,6 @@ pub async fn login_path() -> std::ffi::OsString {
     found.unwrap_or(inherited)
 }
 
-/// Run a short command such as `claude --version` and return its trimmed output.
 pub async fn capture(
     program: &Path,
     args: &[&str],
@@ -120,7 +110,6 @@ fn clean_env(cmd: &mut Command) {
     }
 }
 
-/// A harness process speaking newline-delimited JSON over its standard streams.
 pub struct JsonProcess {
     pub pid: u32,
     child: Child,
@@ -130,7 +119,6 @@ pub struct JsonProcess {
     stderr: Option<oneshot::Receiver<String>>,
 }
 
-/// Longest line accepted. Tool results can embed whole files and images.
 const MAX_LINE: usize = 64 * 1024 * 1024;
 
 impl JsonProcess {
@@ -145,13 +133,10 @@ impl JsonProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            // Its own group, so signals reach the tools it starts too.
             .process_group(0)
             .kill_on_drop(true);
         clean_env(&mut cmd);
         cmd.envs(launch.env.iter().map(|(k, v)| (k, v)));
-        // A daemon started in the background may ignore SIGINT. Children would inherit
-        // that, and Freehand could then not be interrupted.
         // SAFETY: `signal` is async-signal-safe and touches no memory of ours.
         unsafe {
             cmd.pre_exec(|| {
@@ -188,15 +173,10 @@ impl JsonProcess {
         stdin.flush().await
     }
 
-    /// Signal end of input, which most harnesses take as "finish and exit".
     pub fn close_stdin(&mut self) {
         self.stdin = None;
     }
 
-    /// The next JSON message, or `None` at end of output. Lines that are not JSON are
-    /// skipped: some CLIs print warnings on stdout.
-    ///
-    /// Cancel safe, so it can sit in a `select!` beside the command channel.
     pub async fn next(&mut self) -> std::io::Result<Option<Value>> {
         while let Some(line) = self.next_line().await? {
             if let Some(value) = parse(&line) {
@@ -206,7 +186,6 @@ impl JsonProcess {
         Ok(None)
     }
 
-    /// The next line of any kind, or `None` at end of output. Cancel safe.
     pub async fn next_line(&mut self) -> std::io::Result<Option<Vec<u8>>> {
         loop {
             let chunk = self.stdout.fill_buf().await?;
@@ -231,7 +210,6 @@ impl JsonProcess {
         }
     }
 
-    /// Send a signal to the harness process alone.
     pub fn signal(&self, signal: libc::c_int) {
         // SAFETY: kill has no memory effects. The child has not been reaped while
         // `self.child` still reports an id, so the pid cannot have been reused.
@@ -240,10 +218,8 @@ impl JsonProcess {
         }
     }
 
-    /// Wait for exit. Returns the exit code and the end of stderr.
     pub async fn wait(&mut self) -> (Option<i32>, String) {
         let code = self.child.wait().await.ok().and_then(|s| s.code());
-        // A grandchild can keep stderr open after the harness has gone.
         let tail = match self.stderr.take() {
             Some(rx) => tokio::time::timeout(Duration::from_millis(500), rx).await,
             None => return (code, String::new()),
@@ -251,8 +227,6 @@ impl JsonProcess {
         (code, tail.ok().and_then(Result::ok).unwrap_or_default())
     }
 
-    /// End the whole tree: close stdin, then TERM, then KILL. Descendants are listed
-    /// first because some harnesses give each command its own process group.
     pub async fn shutdown(&mut self, grace: Duration) {
         self.close_stdin();
         if tokio::time::timeout(grace, self.child.wait()).await.is_ok() {
@@ -270,7 +244,6 @@ impl JsonProcess {
             let _ = self.child.wait().await;
         }
         for p in &tree {
-            // A command's group outlives it when it left something in the background.
             kill_group(*p, libc::SIGKILL);
             kill_one(*p, libc::SIGKILL);
         }
@@ -279,15 +252,12 @@ impl JsonProcess {
 
 impl Drop for JsonProcess {
     fn drop(&mut self) {
-        // `kill_on_drop` reaches only the harness itself.
         if self.child.id().is_some() {
             kill_group(self.pid, libc::SIGKILL);
         }
     }
 }
 
-/// When a process started, in the system's own unit. Together with the pid it names
-/// one process for good, since pids are reused. `None` if it is gone.
 #[cfg(target_os = "macos")]
 pub fn started(pid: u32) -> Option<u64> {
     let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -304,14 +274,10 @@ pub fn started(pid: u32) -> Option<u64> {
 #[cfg(target_os = "linux")]
 pub fn started(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The name before the last `)` may itself hold spaces and brackets. Field 22
-    // counts from the pid, and the first one after the name is field 3.
     let (_, rest) = stat.rsplit_once(')')?;
     rest.split_whitespace().nth(22 - 3)?.parse().ok()
 }
 
-/// End a harness that outlived the daemon which started it, with its descendants.
-/// Does nothing if the pid now belongs to another process.
 pub async fn end_orphan(pid: u32, start: u64) {
     if started(pid) != Some(start) {
         return;
@@ -352,7 +318,6 @@ fn kill_one(pid: u32, signal: libc::c_int) {
     unsafe { libc::kill(pid as libc::pid_t, signal) };
 }
 
-/// Every process below `root`, found with `ps` because it works alike on both OSes.
 async fn descendants(root: u32) -> Vec<u32> {
     let Ok(out) = Command::new("ps")
         .args(["-A", "-o", "pid=,ppid="])
@@ -383,7 +348,6 @@ async fn descendants(root: u32) -> Vec<u32> {
     found.split_off(1)
 }
 
-/// Keep the last few kilobytes of stderr, for error messages.
 async fn collect_tail(mut stderr: tokio::process::ChildStderr, done: oneshot::Sender<String>) {
     const KEEP: usize = 8 * 1024;
     let mut tail: Vec<u8> = Vec::new();
@@ -452,7 +416,6 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_reaches_commands_in_their_own_session() {
-        // `set -m` puts the sleep in another process group, as Freehand and Codex do.
         let mut p = sh("trap '' TERM; set -m; sleep 60 & echo \"{\\\"pid\\\":$!}\"; wait; wait");
         let pid = p.next().await.unwrap().unwrap()["pid"].as_u64().unwrap() as u32;
         assert!(alive(pid));

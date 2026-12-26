@@ -326,7 +326,6 @@ async fn a_completed_upload_never_saved_to_a_page_expires_while_offline() {
     world.call(upload(thread, id, 0, b"a")).await.unwrap();
     let path = path(&world, id);
     let dir = world.stop().await;
-    // Simulate the end of the upload with a deadline in the past.
     fake_ssh::assert_fixture(&path);
     std::fs::OpenOptions::new()
         .append(true)

@@ -1,6 +1,3 @@
-//! Agents and a user doing random things at random moments, in every mode. Whatever
-//! happens, threads must come to rest and nothing may be lost or left behind.
-
 mod support;
 
 use hush_core::{
@@ -14,7 +11,6 @@ use proptest::prelude::*;
 use std::time::Duration;
 use support::*;
 
-/// A small repeatable source of choices.
 struct Dice(u64);
 
 impl Dice {
@@ -37,13 +33,11 @@ fn claim(count: u16) -> AgentTool {
     }
 }
 
-/// A turn that does a few arbitrary things, some of them not allowed.
 async fn misbehave(turn: Turn, seed: u64) -> TurnOutcome {
     let mut dice = Dice(seed ^ turn.number.wrapping_mul(7919));
     for step in 0..dice.roll(5) {
         match dice.roll(14) {
             0 => turn.say("some words to stream {name}").await,
-            // Slow enough to be cut off in the middle.
             1 if dice.roll(2) == 0 => {
                 let pause = Duration::from_millis(dice.roll(4));
                 turn.say_slowly("some words to stream {name}", pause).await;
@@ -65,12 +59,11 @@ async fn misbehave(turn: Turn, seed: u64) -> TurnOutcome {
                     .await,
                 );
             }
-            // Rare enough that a conversation dies out.
             5 if dice.roll(3) == 0 => {
                 let list = turn.tool(AgentTool::ListAgents).await.unwrap_or_default();
                 let names: Vec<_> = list.lines().filter_map(|l| l.split(',').next()).collect();
                 if names.is_empty() {
-                    continue; // Its mode does not offer the list.
+                    continue;
                 }
                 let agent = names[dice.roll(names.len() as u64) as usize].to_string();
                 drop(
@@ -199,7 +192,6 @@ fn nudges() -> impl Strategy<Value = Vec<Nudge>> {
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 60,
-        // Shrinking a hang would wait out the timeout each time.
         max_shrink_iters: 0,
         failure_persistence: None,
         ..ProptestConfig::default()
@@ -227,7 +219,6 @@ async fn play(mode: Orchestration, seed: u64, steer: bool, nudges: Vec<Nudge>) {
     let world = World::with(dir, abilities, script(move |turn| misbehave(turn, seed))).await;
     let thread = world.thread(mode.clone(), "the request").await;
 
-    // Answers whatever is asked, some of it too late.
     let (inbox, seen) = (world.inbox.clone(), world.seen.clone());
     let user = tokio::spawn(async move {
         loop {
@@ -329,7 +320,6 @@ async fn play(mode: Orchestration, seed: u64, steer: bool, nudges: Vec<Nudge>) {
             .values()
             .filter(|a| a.origin == AgentOrigin::Delegated);
         assert!(delegated.count() <= limits.max_total as usize);
-        // The user may start more.
         let most = world
             .seen
             .lock()

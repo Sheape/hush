@@ -1,5 +1,3 @@
-//! Things tried in a folder of their own, to keep as a project or to put away.
-
 mod bench;
 
 use super::assistant::{
@@ -24,9 +22,7 @@ use hush_core::{ids::ProjectId, project::WorkspaceKind};
 pub(crate) struct Experiments {
     start: Entity<Start>,
     rail: Entity<Rail>,
-    /// What lies on the workbench. Without it there is a place to start one.
     open: Option<(ProjectId, Entity<Bench>, Subscription)>,
-    /// The user wants to start one, so nothing is laid there by itself.
     starts: bool,
     over: bool,
     _subscriptions: [Subscription; 4],
@@ -54,7 +50,6 @@ impl Experiments {
                         this.catch_up(window, cx);
                     }
                 }),
-                // One comes back to what was started, unless there is more being written.
                 cx.observe_in(&nav::navigator(cx), window, |this, _, window, cx| {
                     let here = nav::current(cx) == Route::Experiments;
                     if here && this.open.is_none() && this.start.read(cx).is_empty(cx) {
@@ -73,14 +68,12 @@ impl Experiments {
         this
     }
 
-    /// What was on the workbench may be a project by now, or gone.
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let there = self.open.as_ref().is_some_and(|(project, ..)| {
             let fleet = cx.fleet();
             let project = fleet.project(*project);
             project.is_some_and(|p| p.workspace == Some(WorkspaceKind::Experiment))
         });
-        // A new folder shows up before its thread does, or without one if that is refused.
         let writes = self.open.is_none() && !self.start.read(cx).is_empty(cx);
         if there || self.starts || writes {
             return;

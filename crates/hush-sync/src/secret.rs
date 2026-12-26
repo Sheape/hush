@@ -1,5 +1,3 @@
-//! Telling keys from ordinary text, and hiding them.
-
 const HIDDEN: &str = "(hidden)";
 
 const PREFIXES: [&str; 17] = [
@@ -22,7 +20,6 @@ const PREFIXES: [&str; 17] = [
     "-----BEGIN",
 ];
 
-/// Names of variables, headers and options that usually carry a secret.
 pub fn is_sensitive_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     [
@@ -70,14 +67,12 @@ fn is_key(word: &str) -> bool {
     if uuid && word.split('-').all(hex) {
         return true;
     }
-    // Slugs and package names are long too, but made of short words.
     word.split(['-', '_', '.']).any(|run| {
         let digits = run.bytes().filter(u8::is_ascii_digit).count();
         run.len() >= 20 && digits >= 2 && digits < run.len() && entropy(run) > 3.0
     })
 }
 
-/// Bits per character.
 fn entropy(text: &str) -> f64 {
     let mut counts = [0u32; 256];
     text.bytes().for_each(|b| counts[b as usize] += 1);
@@ -86,7 +81,6 @@ fn entropy(text: &str) -> f64 {
     share.map(|p| -p * p.log2()).sum()
 }
 
-/// The text with everything that looks like a key replaced.
 pub fn mask(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut hide_next = false;
@@ -106,8 +100,6 @@ pub fn mask(text: &str) -> String {
     out
 }
 
-/// The variable named by `${NAME}`, `{env:NAME}` or `${credential:NAME}`, and whether
-/// `Bearer` stood before it.
 pub fn reference(value: &str) -> Option<(&str, bool)> {
     let (rest, bearer) = match value.strip_prefix("Bearer ") {
         Some(rest) => (rest, true),
@@ -120,8 +112,6 @@ pub fn reference(value: &str) -> Option<(&str, bool)> {
     is_variable(name).then_some((name, bearer))
 }
 
-/// One value from someone's `env` or `headers`. Only references and values the manifest
-/// has too are shown.
 pub fn mask_value(value: &str, known: Option<&str>) -> String {
     match reference(value).is_some() || known == Some(value) {
         true => value.into(),
@@ -129,7 +119,6 @@ pub fn mask_value(value: &str, known: Option<&str>) -> String {
     }
 }
 
-/// `--token abc` and `--token=abc`, whatever `abc` looks like.
 pub fn mask_args(args: &[&str]) -> Vec<String> {
     let mut hide = false;
     args.iter()
@@ -149,7 +138,6 @@ pub fn mask_args(args: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// A URL without its user, query values and anything else that looks like a key.
 pub fn mask_url(url: &str) -> String {
     let (base, query) = url
         .split_once('?')

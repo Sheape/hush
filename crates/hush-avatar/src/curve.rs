@@ -1,8 +1,3 @@
-//! Smooth curves through hand-placed points.
-//!
-//! Only `+ - * / sqrt` are used here and in the pen. IEEE 754 defines those
-//! exactly, so every platform draws the same bytes; `sin` and friends vary.
-
 use std::ops::{Add, Mul, Sub};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,7 +19,6 @@ impl Vec2 {
         self * (1.0 / self.len().max(1e-3))
     }
 
-    /// A quarter turn: the side a stroke's left edge falls on.
     pub fn normal(self) -> Vec2 {
         v(-self.y, self.x)
     }
@@ -49,14 +43,12 @@ impl Mul<f32> for Vec2 {
     }
 }
 
-/// A point the curve passes through, smoothly unless it is a corner.
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
     pub at: Vec2,
     pub corner: bool,
 }
 
-/// `through![0 0, 10 5, 20 0 K]`: points a curve passes through; `K` makes a corner.
 macro_rules! through {
     (@corner) => { false };
     (@corner K) => { true };
@@ -85,8 +77,6 @@ impl Cubic {
     }
 }
 
-/// The curve through `nodes`, split into one run per stretch between corners.
-/// A closed curve without corners is a single run that ends where it starts.
 pub fn spline(nodes: &[Node], closed: bool) -> Vec<Vec<Cubic>> {
     let n = nodes.len();
     if !closed {
@@ -126,7 +116,6 @@ fn open_run(nodes: &[Node]) -> Vec<Cubic> {
     if last == 1 {
         return vec![segment(p[0] * 2.0 - p[1], p[0], p[1], p[1] * 2.0 - p[0])];
     }
-    // Continue the bend past each end, so ends curve instead of going flat.
     let beyond = |a: Vec2, b: Vec2, c: Vec2| a * 2.5 - b * 2.0 + c * 0.5;
     let before = beyond(p[0], p[1], p[2]);
     let after = beyond(p[last], p[last - 1], p[last - 2]);
@@ -139,8 +128,6 @@ fn open_run(nodes: &[Node]) -> Vec<Cubic> {
         .collect()
 }
 
-/// Centripetal Catmull-Rom from `b` to `c`, which never loops or overshoots
-/// however unevenly the points are spaced.
 fn segment(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Cubic {
     let step = |p: Vec2, q: Vec2| (q - p).len().sqrt().max(1e-3);
     let (d1, d2, d3) = (step(a, b), step(b, c), step(c, d));

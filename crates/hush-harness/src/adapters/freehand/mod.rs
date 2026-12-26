@@ -1,10 +1,3 @@
-//! Freehand, driven through `freehand -p - --json`: one process per turn, joined into
-//! a session by `--resume`. See `docs/research/freehand.md`.
-//!
-//! Every turn is given its model and effort, so none goes on with an old choice.
-//! Freehand checks the effort only for a new conversation. In a resumed one it does not
-//! say that the model lacks it, so hush cannot either.
-
 mod decode;
 #[cfg(test)]
 mod tests;
@@ -35,7 +28,6 @@ const CANNOT_ASK: &str = "Freehand cannot ask before it acts. It has no approval
                           so it edits files and runs commands with your full permissions.";
 
 pub struct Freehand {
-    /// How long a process may take to exit once it was told to stop or has finished.
     stop_grace: Duration,
 }
 
@@ -65,8 +57,6 @@ impl Harness for Freehand {
 
     async fn probe(&self, program: &Path) -> HarnessStatus {
         const QUICK: Duration = Duration::from_secs(20);
-        // Listing models may renew the sign-in. Freehand's source warns that cutting
-        // that short leaves a retired token behind and signs the user out.
         const RENEWAL: Duration = Duration::from_secs(120);
         let (version, status, models) = tokio::join!(
             capture(program, &["--version"], QUICK),
@@ -134,8 +124,6 @@ impl Harness for Freehand {
     }
 }
 
-/// Read `freehand status`. Its first line holds the user's email address, so nothing
-/// of the text itself may leave this function.
 fn read_status(text: &str) -> (AuthState, Option<String>) {
     let has = |start: &str| text.lines().any(|l| l.starts_with(start));
     let signed_in = |method: &str| AuthState::SignedIn {
@@ -159,7 +147,6 @@ fn read_status(text: &str) -> (AuthState, Option<String>) {
     }
 }
 
-/// Whether new sessions draw on the ChatGPT plan, as far as `freehand status` tells.
 async fn on_plan(program: &Path) -> Option<bool> {
     let status = capture(program, &["status"], Duration::from_secs(10)).await;
     let text = status.ok()?.stdout;
@@ -168,7 +155,6 @@ async fn on_plan(program: &Path) -> Option<bool> {
     (plan && text.lines().any(|l| l == openai)).then_some(true)
 }
 
-/// Lines such as `gpt-6-luna  (GPT-6-Luna)`.
 fn read_models(text: &str) -> Vec<ModelInfo> {
     text.lines()
         .filter_map(|line| {
@@ -177,8 +163,6 @@ fn read_models(text: &str) -> Vec<ModelInfo> {
             (!id.is_empty() && !id.contains(' ')).then(|| ModelInfo {
                 id: id.into(),
                 label: label.trim().trim_matches(['(', ')']).into(),
-                // What Freehand offers for every model. Some take `none` too, but no
-                // command says which.
                 efforts: vec![
                     Effort::Low,
                     Effort::Medium,
@@ -219,15 +203,10 @@ fn arguments(spec: &AgentSpec, resume: Option<&str>) -> Vec<String> {
 
 #[derive(Debug, Default)]
 struct Mcp {
-    /// Values for the servers' variables, kept out of files and argument lists.
     env: Vec<(String, String)>,
-    /// What the model needs to know to reach the servers.
     instructions: Option<String>,
 }
 
-/// Write the session's servers to a Freehand home of their own. Only `freehand mcp`
-/// uses it: a turn run there would be signed out, and linking the sign-in into it
-/// would break the user's own when the token rotates.
 async fn attach_mcp(launch: &Launch) -> Result<Mcp, HarnessError> {
     let home = launch.scratch.join("freehand-mcp");
     if let Err(e) = std::fs::remove_dir_all(&home)
@@ -245,7 +224,6 @@ async fn attach_mcp(launch: &Launch) -> Result<Mcp, HarnessError> {
     for (s, server) in launch.mcp.iter().enumerate() {
         let mut args: Vec<String> = [&home, &program, "mcp", "add"].map(Into::into).into();
         for (v, (name, value)) in server.env.iter().enumerate() {
-            // Freehand resolves this at each call.
             let holder = format!("HUSH_MCP_{s}_{v}");
             args.extend(["--env".into(), format!("{name}=${{{holder}}}")]);
             mcp.env.push((holder, value.clone()));
@@ -263,7 +241,6 @@ async fn attach_mcp(launch: &Launch) -> Result<Mcp, HarnessError> {
         }
     }
     let names: Vec<&str> = launch.mcp.iter().map(|s| s.name.as_str()).collect();
-    // The full path, because the model's login shell may have another PATH.
     let run = format!("{} {} mcp", quote(&home), quote(&program));
     mcp.instructions = Some(format!(
         "MCP servers for this session: {}. List a server's tools with\n  {run} tools SERVER\n\
@@ -276,7 +253,6 @@ async fn attach_mcp(launch: &Launch) -> Result<Mcp, HarnessError> {
     Ok(mcp)
 }
 
-/// Quote for a POSIX shell where needed. In `NAME=value` only the value may be quoted.
 fn quote(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@%".contains(c);
     let (name, value) = match word.split_once('=') {
@@ -289,15 +265,12 @@ fn quote(word: &str) -> String {
     }
 }
 
-/// What a later process must know to continue the session, kept in `launch.scratch`.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
     session: Option<String>,
-    /// Turns run so far, for unique item keys.
     turns: u64,
     totals: Option<Totals>,
-    /// The instructions already in the conversation.
     preamble: String,
 }
 
@@ -335,22 +308,18 @@ enum Stop {
     Close,
 }
 
-/// Runs a session: waits for prompts and gives each one a process.
 struct Driver {
     launch: Launch,
-    /// Goes in front of the first prompt, as Freehand takes no extra instructions.
     preamble: String,
     on_plan: Option<bool>,
     stop_grace: Duration,
     io: SessionIo,
     state: State,
-    /// The user has been told that Freehand does not ask.
     warned: bool,
 }
 
 impl Driver {
     async fn run(mut self) {
-        // No process runs between turns, so the session is ready at once.
         self.emit(Event::Ready {
             session: self.launch.resume.clone(),
             model: self.launch.spec.model.clone(),
@@ -376,7 +345,6 @@ impl Driver {
     }
 
     async fn emit(&self, event: Event) {
-        // The daemon going away also closes `commands`, which ends the session.
         let _ = self.io.events.send(event).await;
     }
 
@@ -385,7 +353,6 @@ impl Driver {
         self.launch.spec.effort = effort;
     }
 
-    /// Wait until the running turn has to stop. Cancel safe.
     async fn stop_requested(&mut self) -> Stop {
         loop {
             match self.io.commands.recv().await {
@@ -397,7 +364,6 @@ impl Driver {
         }
     }
 
-    /// Run one turn. Breaks when the session must close.
     async fn turn(&mut self, text: &str, images: &[PathBuf]) -> ControlFlow<Option<String>> {
         self.emit(Event::TurnStarted).await;
         match self.launch.spec.permission {
@@ -426,7 +392,6 @@ impl Driver {
         );
 
         let mut stop = None;
-        // A failed write means it has exited, and the exit says why.
         let prompt = self.prompt(text, images);
         tokio::select! {
             _ = process.send_bytes(prompt.as_bytes()) => {}
@@ -445,8 +410,6 @@ impl Driver {
                 line = process.next() => line,
                 s = self.stop_requested(), if stop.is_none() => {
                     stop = Some(s);
-                    // Only SIGINT makes Freehand end the model's command, which runs in a
-                    // session of its own, and note the interruption in the transcript.
                     process.signal(libc::SIGINT);
                     deadline = Some(Instant::now() + self.stop_grace);
                     continue;
@@ -482,7 +445,6 @@ impl Driver {
         let (code, stderr) = match exited {
             Some(exit) => exit,
             None => {
-                // Lists the processes below Freehand first, so its command goes too.
                 process.shutdown(Duration::ZERO).await;
                 process.wait().await
             }
@@ -504,7 +466,6 @@ impl Driver {
         }
     }
 
-    /// End a turn that has no process.
     async fn refuse(&self, message: String) -> ControlFlow<Option<String>> {
         let outcome = TurnOutcome::Failed { message };
         self.emit(Event::TurnEnded(outcome)).await;
@@ -513,7 +474,6 @@ impl Driver {
 
     fn prompt(&self, text: &str, images: &[PathBuf]) -> String {
         let mut text = text.to_string();
-        // Freehand takes no attachments here, but its model can open files.
         for image in images {
             text.push_str(&format!("\n\nImage: {}", image.display()));
         }
@@ -521,8 +481,6 @@ impl Driver {
         with_instructions(news, &text)
     }
 
-    /// Keep what the next turn needs, as soon as it is known: this process or hush
-    /// itself may end at any moment.
     fn remember(&mut self, decoder: &Decoder) {
         if decoder.session.is_some() {
             self.state.session = decoder.session.clone();

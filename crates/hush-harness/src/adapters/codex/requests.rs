@@ -1,5 +1,3 @@
-//! What Codex asks its host, and how the user's answer goes back.
-
 use super::tools::{list, relative, unwrap_shell};
 use crate::approval;
 use hush_core::{
@@ -9,19 +7,12 @@ use hush_core::{
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-/// The shape of the reply a request expects.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
-    /// A command or a patch.
     Decision,
-    /// The permissions asked for, to grant exactly those.
     Permissions(Value),
-    /// An MCP tool call, which arrives as an empty form.
-    McpTool {
-        remember: bool,
-    },
+    McpTool { remember: bool },
     Form(Vec<Field>),
-    /// Questions from the model itself.
     Input,
 }
 
@@ -29,7 +20,6 @@ pub enum Reply {
 pub struct Field {
     key: String,
     kind: Kind,
-    /// Labels shown and the values they stand for.
     choices: Vec<(String, Value)>,
 }
 
@@ -40,8 +30,6 @@ enum Kind {
     List,
 }
 
-/// `item` is the call a patch approval refers to. `None` for requests hush
-/// does not know.
 pub fn read(
     method: &str,
     params: &Value,
@@ -268,13 +256,10 @@ impl Field {
 }
 
 impl Reply {
-    /// The `result` to send. An answer that does not fit the question refuses.
     pub fn result(&self, answer: &Answer) -> Value {
         let allowed = matches!(answer, Answer::Allow { .. });
         let always = matches!(answer, Answer::Allow { always: true });
         match self {
-            // "Always" lasts for the session. Codex could also write a permanent rule
-            // to the user's settings, which hush does not do on their behalf.
             Self::Decision => json!({"decision": match (allowed, always) {
                 (true, true) => "acceptForSession",
                 (true, false) => "accept",

@@ -1,8 +1,3 @@
-//! Bringing build results back.
-//!
-//! The other machine is not trusted with this one's files. Only what was asked for is
-//! written, only below the job's folder, and never through a link that leaves it.
-
 use super::Notes;
 use crate::ssh::{Host, Script, quote};
 use std::{
@@ -16,8 +11,6 @@ use std::{
     time::Duration,
 };
 
-/// Copy `paths`, relative to `cwd` here and to `folder` of the copy at `tree` there.
-/// Problems become notes: the command has run, and its exit code still counts.
 pub(super) async fn fetch(
     host: &Host,
     (tree, folder): (&str, &str),
@@ -36,7 +29,6 @@ pub(super) async fn fetch(
     }
 }
 
-/// Paths an agent may ask for: plain ones below the job's folder.
 pub(super) fn check(path: &str) -> Result<PathBuf, String> {
     let refuse = |why| Err(format!("cannot fetch `{path}`: {why}"));
     let mut clean = PathBuf::new();
@@ -59,8 +51,6 @@ pub(super) fn check(path: &str) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
-/// `$1` is the workspace's tree, `$2` the folder in it, and the rest what to send. Says
-/// which paths it leaves out by number, then sends an archive.
 const SEND: &str = r#"
 unset CDPATH
 cd -P "$1" && tree=$(pwd -P) && cd "./$2" || exit
@@ -117,7 +107,6 @@ async fn copy(
                 problems.extend(about(n).map(text));
             }
             _ if line == "archive" => break,
-            // The script gave up before it got there.
             _ => return Err(script.ending.failure(true).await.to_string()),
         }
     }
@@ -152,8 +141,6 @@ async fn copy(
     Ok((landing.placed.len(), problems))
 }
 
-/// The path below `root` that `path` leads to now, through links. What is not there yet
-/// stays as it is.
 fn real(root: &Path, path: &Path) -> PathBuf {
     for there in path.ancestors() {
         if let (Ok(real), Ok(rest)) = (root.join(there).canonicalize(), path.strip_prefix(there))
@@ -165,15 +152,10 @@ fn real(root: &Path, path: &Path) -> PathBuf {
     path.into()
 }
 
-/// Where an archive from another machine is unpacked.
 struct Landing {
-    /// Free of links.
     root: PathBuf,
     asked: Vec<PathBuf>,
-    /// Where those were before anything was unpacked, below the root. A link in the
-    /// archive can make one of its names lead somewhere else.
     real: Vec<PathBuf>,
-    /// Files by their name in the archive, which later entries can be hard links to.
     placed: HashMap<PathBuf, PathBuf>,
     problems: Vec<String>,
 }
@@ -211,8 +193,6 @@ impl Landing {
             return Err("a link leads to a place that was not asked for".into());
         }
 
-        // Put it beside its place and move it there, so nobody sees half a file. Another
-        // fetch can be at work in the same folder.
         static FRESH: AtomicU64 = AtomicU64::new(0);
         let number = FRESH.fetch_add(1, Ordering::Relaxed);
         let fresh = parent.join(format!(".hush-fetch-{}-{number}", std::process::id()));
@@ -255,7 +235,6 @@ impl Landing {
         Ok(())
     }
 
-    /// Make a folder below the root and return its real path.
     fn folder(&self, path: &Path) -> Result<PathBuf, String> {
         let mut real = self.root.clone();
         for part in path {
@@ -283,7 +262,6 @@ impl Landing {
         real.strip_prefix(&self.root).unwrap_or(Path::new(""))
     }
 
-    /// Whether a real path is in something that was asked for, or above it.
     fn is_on_the_way(&self, real: &Path) -> bool {
         let below = self.below(real);
         let git = |name: &OsStr| name.eq_ignore_ascii_case(".git");
@@ -294,8 +272,6 @@ impl Landing {
                 .any(|a| below.starts_with(a) || a.starts_with(below))
     }
 
-    /// `..` is fine at the start, where it climbs from a real folder. Further on it could
-    /// follow another link and climb from somewhere else.
     fn stays_inside(&self, parent: &Path, to: &Path) -> bool {
         let below = self.below(parent);
         let mut parts = to.components().peekable();

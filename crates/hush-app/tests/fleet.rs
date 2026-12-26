@@ -1,6 +1,3 @@
-//! The fleet page on made-up machines: `basalt` runs its own daemon, `cirrus` is only
-//! reached over ssh, `juniper` is the Mac the app runs on.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, Point, TestAppContext,
     Window, WindowBounds, WindowOptions, component::WindowExt as _, px, size,
@@ -116,7 +113,6 @@ impl Page<'_> {
         })
     }
 
-    /// The cores an agent holds, and whether the user gave it them.
     fn held(&mut self, agent: &str, machine: &str) -> Option<(String, bool)> {
         let (agent, machine) = (self.agent(agent), self.machine(machine).id);
         self.cx.update(|cx| {
@@ -136,7 +132,6 @@ impl Page<'_> {
         })
     }
 
-    /// The middle of a core's cell in the window.
     fn cell(&mut self, machine: &str, core: u16) -> Point<Pixels> {
         let machine = self.machine(machine);
         let cores = machine.info.expect("measured").cores;
@@ -167,7 +162,6 @@ impl Page<'_> {
 #[gpui_kit::test]
 async fn dragging_over_cores_claims_the_free_ones(cx: &mut TestAppContext) {
     let mut page = open(demo::views(), cx).await;
-    // From a core Yara holds to a free one.
     page.drag("basalt", 11, 13);
     page.input("alma");
     page.press("enter");
@@ -194,7 +188,6 @@ async fn cores_are_claimed_and_released_by_keyboard(cx: &mut TestAppContext) {
     page.press("secondary-k");
     page.input("cirrus");
     page.press("enter");
-    // On cirrus, whose first four cores Sage holds.
     page.press("right right right right right shift-right enter");
     page.input("sage");
     page.press("enter");
@@ -224,7 +217,6 @@ async fn a_core_is_released_from_its_cell(cx: &mut TestAppContext) {
 async fn a_refused_claim_says_why_and_stays_open(cx: &mut TestAppContext) {
     let mut page = open(demo::views(), cx).await;
     page.drag("basalt", 12, 13);
-    // Meanwhile Yara takes one of them.
     let (agent, machine) = (page.agent("Yara"), page.machine("basalt"));
     page.act(|_, cx| {
         let daemon = cx.fleet().machine(machine.id).unwrap().daemon;
@@ -243,7 +235,6 @@ async fn a_refused_claim_says_why_and_stays_open(cx: &mut TestAppContext) {
     assert!(page.shows("claim-problem"));
     assert_eq!(page.held("Alma", "basalt"), Some(("0-7".into(), false)));
     page.press("escape");
-    // What is left of the same cores is free.
     page.drag("basalt", 12, 13);
     page.input("alma");
     page.press("enter");
@@ -284,19 +275,17 @@ async fn removing_a_machine_asks_first(cx: &mut TestAppContext) {
     let count = |page: &mut Page| page.act(|_, cx| cx.fleet().machines().len());
     let cirrus = page.machine("cirrus").id;
     page.menu(cirrus, "up enter");
-    page.press("enter"); // on Cancel, which has the focus
+    page.press("enter");
     assert_eq!(count(&mut page), 3);
     page.menu(cirrus, "up enter");
     page.click("ok");
     assert_eq!(count(&mut page), 2);
-    // One with its own daemon is disconnected.
     let basalt = page.machine("basalt").id;
     page.menu(basalt, "up enter");
     page.click("ok");
     assert_eq!(count(&mut page), 1);
 }
 
-/// Both daemons have a different running job on basalt.
 fn paired_worker() -> (Vec<View>, MachineId, JobId) {
     let mut views = demo::views();
     let machine = views[1].daemon.as_ref().unwrap().machine;
@@ -488,7 +477,7 @@ async fn a_worker_is_added_over_ssh_once_the_login_works(cx: &mut TestAppContext
 async fn enter_in_an_unfinished_form_does_nothing(cx: &mut TestAppContext) {
     let mut page = open(demo::views(), cx).await;
     page.click("add-machine");
-    page.click(("peer", 0_usize)); // it runs hush, so it wants a code
+    page.click(("peer", 0_usize));
     page.press("enter");
     assert!(page.dialog());
     assert!(!page.shows("add-problem"));
@@ -528,7 +517,6 @@ async fn every_machine_of_a_large_fleet_is_reached(cx: &mut TestAppContext) {
         let id = key(machine.as_uuid());
         page.click(("overview", id));
         assert!(page.shows(("machine", id)));
-        // Keys on machines without cores or readings are harmless.
         page.press("right enter escape");
         assert_eq!(
             known,

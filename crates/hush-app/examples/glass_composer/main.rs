@@ -1,5 +1,3 @@
-//! Standalone macOS material study. No daemon, account, persistence or real sends.
-//! mise exec -- cargo run -p hush-app --example glass_composer
 #[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
@@ -24,7 +22,6 @@ fn main() {
                 }
             })
             .detach();
-            // A fixed narrow window is useful under tiling window managers.
             let compact = std::env::args().any(|s| s == "--compact");
             let initial = if compact {
                 size(px(530.), px(680.))

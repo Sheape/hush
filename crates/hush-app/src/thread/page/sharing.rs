@@ -1,6 +1,3 @@
-//! Whether agents may read and change the page by themselves. They may not until the user
-//! says so, for each thread.
-
 use super::ThreadPage;
 use crate::{
     fleet::FleetExt as _,

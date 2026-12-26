@@ -1,5 +1,3 @@
-//! Phones and computers that may connect to a machine.
-
 use super::{heading, heading_button, pairing::Pairing};
 use crate::{
     fleet::{self, DaemonId, FleetExt as _, Topic},
@@ -21,7 +19,6 @@ use hush_core::time::Timestamp;
 use hush_protocol::{Device, Request, Response};
 use std::{collections::BTreeMap, time::Duration};
 
-/// How often to look whether the new device has arrived, while its code is shown.
 const LOOK: Duration = Duration::from_secs(2);
 
 enum Known {
@@ -46,7 +43,6 @@ impl Devices {
             pairing: None,
             _waiting: Task::ready(()),
             _subscription: fleet::on_change([Topic::Status, Topic::Machines], cx, |this, _, cx| {
-                // One that connected just now has not been asked yet.
                 let asked = online(cx).iter().all(|id| this.of.contains_key(id));
                 if !asked {
                     this.load(cx);

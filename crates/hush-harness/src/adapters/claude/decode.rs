@@ -1,5 +1,3 @@
-//! Claude Code's stream-json protocol, turned into [`Event`]s. No I/O.
-
 use super::{limits, tools, usage::Ledger};
 use crate::{Event, Launch, ModelChoice, PlanLimits, TurnOutcome, approval, prompt::one_line};
 use hush_core::{
@@ -13,7 +11,6 @@ use std::{
     path::PathBuf,
 };
 
-/// Prefixes of our own request ids, which say what a reply answers.
 pub const INITIALIZE: &str = "initialize";
 pub const INTERRUPT: &str = "interrupt";
 pub const SETTING: &str = "setting";
@@ -21,39 +18,26 @@ pub const SETTING: &str = "setting";
 pub struct Decoder {
     pub read: Option<approval::Read>,
     cwd: PathBuf,
-    /// Servers attached by hush, and whether their tools may run without asking.
     attached: Vec<(String, bool)>,
     session: Option<String>,
     model: Option<String>,
 
-    /// A turn is open towards the daemon.
     turn: bool,
-    /// The harness is running a turn. Differs from `turn` just after a prompt was
-    /// sent, and between two harness turns that hush joins into one.
     busy: bool,
-    /// Messages sent whose processing no result has confirmed.
     waiting: Vec<String>,
-    /// The request to interrupt this turn. An answer to an earlier one can come late.
     interrupting: Option<Value>,
-    /// The harness said something in this turn.
     spoke: bool,
     limit_reached: bool,
-    /// Kind and text of an API error the harness reported as a message.
     failure: Option<(String, String)>,
-    /// Why the process is about to exit.
     fatal: Option<String>,
 
-    /// The message each agent is writing; `None` is the main loop.
     writing: HashMap<Option<String>, Message>,
-    /// Items still streaming or running, in order.
     open: Vec<Open>,
     requests: Vec<Pending>,
     agents: Vec<Subagent>,
-    /// `Agent` calls and the agent that made them, to find a subagent's parent.
     spawns: HashMap<String, Option<String>>,
 
     replies: Vec<Value>,
-    /// What the session was started with, or Claude has accepted since.
     using: ModelChoice,
     changes: VecDeque<Change>,
     ledger: Ledger,
@@ -62,10 +46,8 @@ pub struct Decoder {
     last_limits: Option<PlanLimits>,
 }
 
-/// A choice of model and effort that Claude has not answered in full.
 struct Change {
     asked: ModelChoice,
-    /// The requests still open.
     model: Option<String>,
     effort: Option<String>,
     refused: bool,
@@ -81,9 +63,7 @@ struct Message {
 struct Block {
     key: String,
     reasoning: bool,
-    /// Position in the message, for streamed blocks.
     index: Option<u64>,
-    /// The complete block has arrived.
     complete: bool,
 }
 
@@ -99,20 +79,17 @@ struct Pending {
     call: Value,
     input: Value,
     question: bool,
-    /// What the harness needs to hear to stop asking.
     always: Vec<Value>,
 }
 
 struct Subagent {
     key: String,
-    /// The call that started it.
     call: Option<String>,
     parent: Option<String>,
     name: Option<String>,
     task: Option<String>,
     model: Option<String>,
     status: AgentStatus,
-    /// Outlives the turn that started it.
     background: bool,
 }
 
@@ -155,24 +132,19 @@ impl Decoder {
         self.turn
     }
 
-    /// Messages for the harness that decoding or answering gave rise to.
     pub fn take_replies(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.replies)
     }
 
-    /// A user message with this uuid goes to the harness now.
     pub fn sent(&mut self, uuid: &str) -> Vec<Event> {
         self.waiting.push(uuid.to_string());
         self.start_turn()
     }
 
-    /// The turn is being interrupted, so however it ends, that is the outcome.
     pub fn interrupt(&mut self, request: &Value) {
         self.interrupting = self.turn.then(|| request["request_id"].clone());
     }
 
-    /// The requests with these ids, one for the model and one for the effort, go to the
-    /// harness now.
     pub fn choosing(&mut self, asked: ModelChoice, [model, effort]: [String; 2]) {
         self.changes.push_back(Change {
             asked,
@@ -203,8 +175,6 @@ impl Decoder {
         }
     }
 
-    // --- Turns -----------------------------------------------------------------
-
     fn start_turn(&mut self) -> Vec<Event> {
         if self.turn {
             return vec![];
@@ -216,7 +186,6 @@ impl Decoder {
         vec![Event::TurnStarted]
     }
 
-    /// The one place where a turn ends, whatever the reason.
     fn end_turn(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         let done = match outcome {
             TurnOutcome::Completed => AgentStatus::Done,
@@ -236,7 +205,6 @@ impl Decoder {
         events
     }
 
-    /// The process is gone. `error` says why, unless hush ended it.
     pub fn finish(mut self, error: Option<String>) -> Vec<Event> {
         let error = self.fatal.take().or(error);
         let mut events = self.end_agents(|_| true, AgentStatus::Stopped);
@@ -273,7 +241,6 @@ impl Decoder {
         closed.into_iter().map(close).collect()
     }
 
-    /// Progress of one user message. Undocumented, so nothing depends on it alone.
     fn lifecycle(&mut self, line: &Value) -> Vec<Event> {
         let ours = |uuid: &String| line["command_uuid"] == uuid.as_str();
         match line["state"].as_str() {
@@ -313,9 +280,6 @@ impl Decoder {
                 .retain(|w| !uuids.iter().any(|u| u == w.as_str()));
         }
         let outcome = self.outcome(line);
-        // A message can reach the harness too late for the turn it was meant for, or
-        // while the harness runs a turn of its own. It is answered next, and the
-        // daemon was promised that its turn covers the message.
         let own = line["origin"].is_object();
         let goes_on = match &outcome {
             TurnOutcome::Completed => own || answered.is_some(),
@@ -329,7 +293,6 @@ impl Decoder {
             return events;
         }
         if outcome == TurnOutcome::Completed {
-            // Local commands such as `/compact` answer only here.
             if !self.spoke && !text.is_empty() {
                 let body = ItemBody::Text { text: text.into() };
                 events.push(item(frame_key(line, "result"), None, body, false));
@@ -369,8 +332,6 @@ impl Decoder {
         }
     }
 
-    // --- System messages ---------------------------------------------------------
-
     fn system(&mut self, subtype: &str, line: &Value) -> Vec<Event> {
         match subtype {
             "init" => self.init(line),
@@ -400,7 +361,6 @@ impl Decoder {
         }
     }
 
-    /// Sent at the start of every turn, not only of the session.
     fn init(&mut self, line: &Value) -> Vec<Event> {
         let mut events = vec![];
         self.busy = true;
@@ -416,14 +376,12 @@ impl Decoder {
             self.model = model.clone();
             events.push(Event::Ready { session, model });
         }
-        // Without a prompt from hush, a background subagent's end started it.
         events.extend(self.start_turn());
 
         let servers = line["mcp_servers"].as_array().into_iter().flatten();
         for server in servers.filter(|s| s["status"] == "failed") {
             let name = server["name"].as_str().unwrap_or_default();
             let before = self.attached.len();
-            // Forgetting it keeps this from repeating every turn.
             self.attached
                 .retain(|(attached, _)| *attached != tool_name(name));
             if self.attached.len() < before {
@@ -452,16 +410,12 @@ impl Decoder {
         vec![Event::Limits(limits)]
     }
 
-    // --- Messages ----------------------------------------------------------------
-
-    /// Raw API events. Only the main loop has them.
     fn stream(&mut self, event: &Value) -> Vec<Event> {
         let index = event["index"].as_u64();
         match event["type"].as_str() {
             Some("message_start") => {
                 self.busy = true;
                 let mut events = self.start_turn();
-                // A retried request abandons what it had written.
                 let text = |o: &Open| o.agent.is_none() && !matches!(o.body, ItemBody::Tool(_));
                 events.extend(self.close_items(text));
                 let message = Message {
@@ -511,7 +465,6 @@ impl Decoder {
         Some(block.key.clone())
     }
 
-    /// Items appear with their first text: thinking blocks usually have none.
     fn append(&mut self, index: Option<u64>, text: &str) -> Vec<Event> {
         let (Some(key), false) = (self.block_key(index), text.is_empty()) else {
             return vec![];
@@ -538,14 +491,12 @@ impl Decoder {
         vec![item(key, None, body, true)]
     }
 
-    /// One finished block, sometimes before its `content_block_stop`.
     fn assistant(&mut self, line: &Value) -> Vec<Event> {
         let message = &line["message"];
         let blocks = message["content"].as_array().into_iter().flatten();
         let model = message["model"].as_str().unwrap_or_default();
         let main = line["parent_tool_use_id"].is_null();
         if let Some(kind) = line["error"].as_str().filter(|_| main) {
-            // The result may repeat it; it is shown once, as the turn's outcome.
             let text = tools::plain(&message["content"]);
             self.failure = Some((kind.to_string(), text));
             return vec![];
@@ -616,7 +567,6 @@ impl Decoder {
         vec![item(id.into(), agent, body, false)]
     }
 
-    /// Tool results, and the prompts subagents are given.
     fn user(&mut self, line: &Value) -> Vec<Event> {
         let (agent, mut events) = self.agent_of(line);
         let blocks = line["message"]["content"].as_array().into_iter().flatten();
@@ -670,8 +620,6 @@ impl Decoder {
         events
     }
 
-    // --- Subagents -----------------------------------------------------------------
-
     fn agents_at_work(&self) -> impl Iterator<Item = &str> {
         let at_work = self.agents.iter().filter(|a| a.status.is_active());
         at_work.map(|a| a.key.as_str())
@@ -681,8 +629,6 @@ impl Decoder {
         self.agents.iter_mut().find(|a| *key == a.key.as_str())
     }
 
-    /// Whose frame this is. Announces a subagent whose start was not reported, such
-    /// as a skill that runs in its own context.
     fn agent_of(&mut self, line: &Value) -> (Option<String>, Vec<Event>) {
         let Some(call) = line["parent_tool_use_id"].as_str() else {
             return (None, vec![]);
@@ -723,7 +669,6 @@ impl Decoder {
     }
 
     fn task_started(&mut self, line: &Value) -> Vec<Event> {
-        // Long shell commands are tasks too.
         let is_agent = line["task_type"] == "local_agent" || line["subagent_type"].is_string();
         let Some(key) = line["task_id"].as_str().filter(|_| is_agent) else {
             return vec![];
@@ -734,7 +679,6 @@ impl Decoder {
             if agent.status.is_active() {
                 return vec![];
             }
-            // A finished subagent was sent another message.
             agent.status = AgentStatus::Working;
             return vec![agent.event()];
         }
@@ -792,27 +736,22 @@ impl Decoder {
         closed
     }
 
-    // --- Control protocol ------------------------------------------------------------
-
     fn control_response(&mut self, response: &Value) -> Vec<Event> {
         let id = response["request_id"].as_str().unwrap_or_default();
         let body = &response["response"];
         if id.starts_with(INITIALIZE) {
-            // Holds an email address: never log it.
             let account = &body["account"];
             self.account = limits::account_key(account);
             self.plan = limits::plan_name(&account["subscriptionType"]);
             if self.plan.is_some() {
                 self.ledger.on_plan = Some(true);
             }
-            // The id is known with the first prompt; there is nothing to resume before.
             return vec![Event::Ready {
                 session: self.session.clone(),
                 model: None,
             }];
         }
         if self.interrupting.as_ref() == Some(&response["request_id"]) && !self.busy {
-            // It was idle or had not begun on the prompt, so no result will follow.
             return self.end_turn(TurnOutcome::Interrupted);
         }
         if !id.starts_with(SETTING) {
@@ -829,7 +768,6 @@ impl Decoder {
         events
     }
 
-    /// Returns the news for the daemon if this was the last answer to a refused choice.
     fn chosen(&mut self, id: &str, refused: bool) -> Option<Event> {
         let is_open = |part: &Option<String>| part.as_deref() == Some(id);
         let mut changes = self.changes.iter_mut();
@@ -885,8 +823,6 @@ impl Decoder {
             question: tool == "AskUserQuestion",
             always: vec![],
         };
-        // The allow rule covers this already, except where a mode or a rule of the
-        // user asks regardless. Orchestration must not hang on that.
         if self.is_trusted(tool) {
             self.reply(
                 &pending,
@@ -957,8 +893,6 @@ impl Decoder {
         server.is_some_and(|(server, _)| trusted(server))
     }
 
-    /// Answer an open request. One that has closed meanwhile is ignored.
-    /// The key of the running tool call with this id.
     fn open_call(&self, id: &Value) -> Option<String> {
         let mut open = self.open.iter();
         let call = open.find(|o| *id == o.key.as_str() && matches!(o.body, ItemBody::Tool(_)))?;
@@ -1015,8 +949,6 @@ impl Message {
         self.blocks.last_mut().expect("just pushed")
     }
 
-    /// The key of the next block of this kind to arrive complete. Such frames carry
-    /// no index, but keep the order of the stream.
     fn complete(&mut self, reasoning: bool) -> String {
         let next = |b: &Block| b.reasoning == reasoning && !b.complete;
         let block = match self.blocks.iter().position(next) {
@@ -1091,7 +1023,6 @@ fn question(q: &Value) -> Question {
     let text = q["question"].as_str().unwrap_or_default();
     let options = q["options"].as_array().into_iter().flatten();
     Question {
-        // Claude Code looks answers up by the full question.
         key: text.into(),
         header: string(&q["header"]),
         text: text.into(),
@@ -1107,12 +1038,9 @@ fn question(q: &Value) -> Question {
     }
 }
 
-/// The narrowest of the suggested updates, for this session only: the harness would
-/// otherwise write rules into the user's repository.
 fn always_allow(suggestions: &Value) -> Vec<Value> {
     let suggestions = suggestions.as_array().map(Vec::as_slice).unwrap_or(&[]);
     let kinds = ["addRules", "addDirectories", "setMode"];
-    // Rules can also deny or ask.
     let allows = |s: &&Value| s["type"] != "addRules" || s["behavior"] == "allow";
     let of_kind = |kind| {
         let suggestions = suggestions.iter().filter(allows);
@@ -1127,7 +1055,6 @@ fn always_allow(suggestions: &Value) -> Vec<Value> {
     chosen.map_or(vec![], |kind| of_kind(*kind).map(for_session).collect())
 }
 
-/// The updates `always_allow` chose, in words.
 fn covered(updates: &[Value], input: &Value) -> Option<String> {
     let mut covers = vec![];
     let unknown = |what: &Value| {
@@ -1161,27 +1088,23 @@ fn covered(updates: &[Value], input: &Value) -> Option<String> {
     approval::always(&covers, "in this session")
 }
 
-/// <https://code.claude.com/docs/en/permissions>
 fn rule(rule: &Value, input: &Value) -> Option<String> {
     let tool = rule["toolName"].as_str()?;
     let Some(content) = rule["ruleContent"].as_str() else {
         let whole = rule["ruleContent"].is_null();
         return whole.then(|| format!("every use of {}", approval::code(tool)));
     };
-    // An absolute path has two slashes, a single one starts at the project.
     let path = content
         .strip_prefix('/')
         .filter(|path| path.starts_with('/'));
     let files = approval::like(path.unwrap_or(content));
     let host = content.strip_prefix("domain:");
-    // `Edit(*)` is not all files, only those of the project.
     let is_path = matches!(tool, "Read" | "Edit" | "Write") && !content.is_empty();
     if tool != "Bash" && !is_path && approval::is_everything(host.unwrap_or(content)) {
         return Some(format!("every use of {}", approval::code(tool)));
     }
     Some(match (tool, host) {
         ("Bash", _) => {
-            // Two ways to write the same.
             let start = content.strip_suffix(":*");
             let pattern = start.map_or(content.into(), |start| format!("{start} *"));
             approval::commands(&pattern, &['*'], input["command"].as_str())
@@ -1198,7 +1121,6 @@ fn without_ansi(text: &str) -> String {
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            // A colour sequence is `ESC [ ... letter`.
             chars.by_ref().find(char::is_ascii_alphabetic);
         } else {
             out.push(c);
@@ -1207,7 +1129,6 @@ fn without_ansi(text: &str) -> String {
     out
 }
 
-/// How a server's name appears inside `mcp__<server>__<tool>`.
 pub fn tool_name(server: &str) -> String {
     let keep = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     let clean = server.chars().map(|c| if keep(c) { c } else { '_' });

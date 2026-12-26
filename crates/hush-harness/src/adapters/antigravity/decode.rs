@@ -1,5 +1,3 @@
-//! Turns the output of `agy --output-format stream-json` into events.
-
 use super::{
     gate::Ask,
     tools::{Names, is_edit},
@@ -16,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
-/// Counters since the conversation began, over all processes that continued it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Totals {
@@ -39,8 +36,6 @@ impl Totals {
         }
     }
 
-    /// The one turn between `earlier` and now. `None` if there was not exactly one,
-    /// as when the user continued the conversation in a terminal.
     fn turn_since(self, earlier: Self) -> Option<Tokens> {
         (self.turns == earlier.turns + 1).then_some(())?;
         Some(Tokens {
@@ -53,7 +48,6 @@ impl Totals {
     }
 }
 
-/// `input_tokens` leaves cached tokens out, and `output_tokens` includes thinking.
 fn tokens(usage: &Value) -> Tokens {
     let count = |name: &str| usage[name].as_u64().unwrap_or(0);
     Tokens {
@@ -65,7 +59,6 @@ fn tokens(usage: &Value) -> Tokens {
     }
 }
 
-/// Split a slug such as `gemini-4-hydrogen-low` into model and effort.
 pub fn split_model(slug: &str) -> (&str, Option<Effort>) {
     const EFFORTS: [(&str, Effort); 6] = [
         ("-none", Effort::None),
@@ -83,14 +76,10 @@ pub fn split_model(slug: &str) -> (&str, Option<Effort>) {
 
 #[derive(Default)]
 struct Turn {
-    /// `<conversation>/<first step>`. Step numbers never repeat in a conversation, so
-    /// this stays unique when another process continues it.
     key: Option<String>,
     text: Option<(String, String)>,
-    /// Running calls, and the last one to finish.
     tools: Vec<(String, ToolCall)>,
     used: Tokens,
-    /// Subagents asked for that have not started: role and task.
     launching: Vec<(Option<String>, Option<String>)>,
     interrupted: bool,
 }
@@ -99,19 +88,15 @@ pub struct Decoder {
     names: Names,
     model: Option<String>,
     pub conversation: Option<String>,
-    /// As of the last finished turn. `None` for a conversation that began elsewhere.
     pub totals: Option<Totals>,
     turn: Option<Turn>,
     subagents: BTreeMap<String, AgentStatus>,
     requests: BTreeMap<String, Option<String>>,
-    /// By step, from the hook, which sees more of an edit than the stream does.
     diffs: HashMap<u64, String>,
-    /// Why the process is about to exit, said outside a turn.
     pub complaint: Option<String>,
 }
 
 impl Decoder {
-    /// `earlier` is what `resume` had used so far, if known.
     pub fn new(
         names: Names,
         model: Option<String>,
@@ -143,7 +128,6 @@ impl Decoder {
         self.model = model.map(|m| split_model(m).0.to_string());
     }
 
-    /// A prompt is on its way, or the harness began to work by itself.
     pub fn begin(&mut self) -> Vec<Event> {
         if self.turn.is_some() {
             return vec![];
@@ -152,7 +136,6 @@ impl Decoder {
         vec![Event::TurnStarted]
     }
 
-    /// Whatever ends the running turn now, it was hush that stopped it.
     pub fn interrupt(&mut self) {
         if let Some(turn) = &mut self.turn {
             turn.interrupted = true;
@@ -221,7 +204,6 @@ impl Decoder {
         out
     }
 
-    /// Add up the steps, so that a long turn shows what it uses while it runs.
     fn count(&mut self, usage: &Value, is_answer: bool, out: &mut Vec<Event>) {
         let step = tokens(usage);
         let Some(turn) = &mut self.turn else { return };
@@ -295,7 +277,6 @@ impl Decoder {
         out.push(tool_item(key, call));
     }
 
-    /// `DONE` means the subagents are at work, not that they are finished.
     fn launch(&mut self, key: &str, state: &str, step: &Value, out: &mut Vec<Event>) {
         let Some(turn) = &mut self.turn else { return };
         let list = step["subagent_info"]["subagents"].as_array();
@@ -344,8 +325,6 @@ impl Decoder {
         }
     }
 
-    /// The hook reports a call that is about to run. It is the only sign of life from
-    /// a subagent, whose steps never reach the stream.
     pub fn hook(&mut self, ask: &Ask, diff: Option<String>) -> Vec<Event> {
         let mut out = self.begin();
         let Some(id) = ask.subagent() else {
@@ -364,7 +343,6 @@ impl Decoder {
         let launching = self.turn.as_mut().map(|t| &mut t.launching);
         let (name, task) = match (self.subagents.get(id), launching) {
             (Some(known), _) if *known == status => return out,
-            // The hook overtook the step that ties this id to a role.
             (None, Some(launching)) if launching.len() == 1 => launching.remove(0),
             _ => (None, None),
         };
@@ -375,7 +353,6 @@ impl Decoder {
 
     pub fn request(&mut self, ask: &Ask, body: RequestBody) -> Event {
         let agent = ask.subagent().map(String::from);
-        // The hook can overtake the step.
         let step = format!("{}/{}", ask.conversation_id, ask.step_idx);
         let mut tools = self.turn.iter().flat_map(|turn| &turn.tools);
         let is_approval = matches!(body, RequestBody::Approval { .. });
@@ -405,7 +382,6 @@ impl Decoder {
             return vec![];
         };
         let mut out = vec![];
-        // A turn that never began is not counted and reports zeros.
         if now.turns > 0 {
             let exact = self.totals.and_then(|earlier| now.turn_since(earlier));
             let used = exact.unwrap_or(turn.used);
@@ -427,14 +403,12 @@ impl Decoder {
         out
     }
 
-    /// `agy` ends a turn at the first call it denies itself, and calls that a success.
     fn denied(&mut self, actions: &Value) -> Vec<Event> {
         let actions = actions.as_array().map(Vec::as_slice).unwrap_or_default();
         let Some(turn) = self.turn.as_mut().filter(|_| !actions.is_empty()) else {
             return vec![];
         };
         let mut out = vec![];
-        // The step may even be reported as done, though without output.
         if let Some((key, call)) = turn.tools.last_mut()
             && call.status == ToolStatus::Ok
             && call.output.is_empty()
@@ -457,8 +431,6 @@ impl Decoder {
         out
     }
 
-    /// End the running turn, if any, and everything it left open. A turn's result
-    /// waits for its subagents, so they end with it.
     pub fn end(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         let Some(turn) = self.turn.take() else {
             return vec![];
@@ -497,7 +469,6 @@ impl Decoder {
 fn text(turn: &mut Turn, key: &str, state: &str, step: &Value, out: &mut Vec<Event>) {
     let delta = step["text_delta"].as_str().unwrap_or_default();
     let done = state != "ACTIVE";
-    // Two answers never overlap, but should one be left open, close it.
     if let Some((old, text)) = turn.text.take_if(|(open, _)| open != key) {
         out.push(text_item(&old, text, false));
     }
@@ -516,7 +487,6 @@ fn text(turn: &mut Turn, key: &str, state: &str, step: &Value, out: &mut Vec<Eve
                 });
             }
         }
-        // A model call that only asked for tools.
         (None, _) if delta.trim().is_empty() => {}
         (None, true) => out.push(text_item(key, delta.trim_end().into(), false)),
         (None, false) => {
@@ -526,8 +496,6 @@ fn text(turn: &mut Turn, key: &str, state: &str, step: &Value, out: &mut Vec<Eve
     }
 }
 
-/// `Command exited with code 1.\n\nCommand output:\n…`. A failed command is still a
-/// step that is `DONE`.
 fn command_output(call: &mut ToolCall) {
     if let Some(rest) = call.output.strip_prefix("Command exited with code ")
         && let Some((code, rest)) = rest.split_once('.')
@@ -555,7 +523,6 @@ fn is_limit(error: &str) -> bool {
         .any(|sign| error.contains(sign))
 }
 
-/// The error in words the user can act on.
 pub fn explain(error: &str) -> String {
     let first = error.lines().next().unwrap_or_default().trim();
     if first.contains("authentication failed") || first.contains("authentication required") {
@@ -587,7 +554,6 @@ fn text_item(key: &str, text: String, streaming: bool) -> Event {
 
 fn tool_item(key: &str, mut call: ToolCall) -> Event {
     if is_edit(&call.name) && call.status == ToolStatus::Failed {
-        // It did not happen.
         call.diff = None;
     }
     Event::Item {

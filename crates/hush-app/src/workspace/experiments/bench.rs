@@ -1,5 +1,3 @@
-//! The workbench: one experiment, who works on it, what came out, and what to do with it.
-
 use crate::{
     fleet::{self, FleetExt as _, Topic, Watching},
     nav::{self, Route, Spot},
@@ -33,10 +31,8 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// Helpers shown by name.
 const CREW: usize = 8;
 
-/// The user wants to start something in a folder that has nothing in it.
 pub(super) struct Begin;
 
 pub(super) const WIDTH: Pixels = px(812.);
@@ -44,7 +40,6 @@ pub(super) const WIDTH: Pixels = px(812.);
 pub(super) struct Bench {
     project: ProjectId,
     thread: Option<ThreadId>,
-    /// What its lead said last.
     report: Option<(ItemId, SharedString)>,
     changing: Option<Change>,
     watching: Option<Watching>,
@@ -97,8 +92,6 @@ impl Bench {
         cx.notify();
     }
 
-    /// Agents write many times a second, but only their last words are shown here, and
-    /// only once they are done.
     fn read_report(&mut self, cx: &mut Context<Self>) {
         let report = {
             let fleet = cx.fleet();
@@ -132,7 +125,6 @@ impl Bench {
         }
         let asked = change(self.project, what, cx);
         let thread = self.thread.filter(|_| what == Change::Keep);
-        // Once it is a project this workbench is gone, often before the answer is here.
         cx.spawn(async move |this, cx| {
             let done = asked.await;
             cx.update(|cx| {
@@ -343,7 +335,6 @@ impl Bench {
     }
 }
 
-/// The experiment as far as this page needs it.
 struct State {
     daemon: fleet::DaemonId,
     online: bool,
@@ -353,7 +344,6 @@ struct State {
     path: String,
     machine: String,
     lead: Option<AgentId>,
-    /// Who waits for an answer.
     asks: Option<(AgentId, String)>,
     problem: Option<String>,
     spent: Option<String>,

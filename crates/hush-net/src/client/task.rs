@@ -1,14 +1,3 @@
-//! The task behind a [`Connection`](super::Connection).
-//!
-//! # Transcripts
-//!
-//! A reconnect brings the state up to date but opens no threads, so the task opens
-//! each watched thread again and gets its newest page. Older items it already had
-//! stay on screen, but may have changed meanwhile: it fetches those pages again too.
-//! [`Watched::loaded_from`] marks how far back the transcript is known to be
-//! current. Events about older items are ignored, because the page that covers them
-//! will be newer.
-
 use super::{
     DaemonInfo, Interest, Options, Status,
     greet::{self, Greeted},
@@ -47,13 +36,9 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::{self, Message};
 
-/// Frames folded in under one lock.
 const MAX_BATCH: usize = 256;
-/// A connection that lasted this long was a good one, so the next pause is short.
 const STABLE: Duration = Duration::from_secs(10);
-/// For the daemon to show it is there after [`Command::Wake`].
 const PROBE: Duration = Duration::from_secs(3);
-/// For the daemon to answer a request the task made on its own.
 const OWN_CALL: Duration = Duration::from_secs(30);
 
 type Answer<T> = oneshot::Sender<Result<T, Failure>>;
@@ -76,14 +61,12 @@ pub enum Command {
     Wake,
 }
 
-/// A request that waits for the first connection.
 struct Queued {
     request: Request,
     deadline: Instant,
     answer: Answer<Response>,
 }
 
-/// A request that was sent.
 struct Pending {
     deadline: Instant,
     purpose: Purpose,
@@ -91,28 +74,18 @@ struct Pending {
 
 enum Purpose {
     Caller(Answer<Response>),
-    /// Starts an [`Interest`].
     Start(Interest),
-    /// The page of a thread before this item.
     Older(ThreadId, ItemId),
     Nothing,
 }
 
-/// The state of an [`Interest`].
 #[derive(Default)]
 struct Watched {
-    /// How many [`Watch`](super::Watch)es want it.
     count: usize,
-    /// The daemon has answered [`Purpose::Start`] on this connection, so its pushes
-    /// continue what the view holds.
     live: bool,
-    /// The latest request with [`Purpose::Start`].
     started_by: Option<u64>,
     ready: Vec<Answer<()>>,
 
-    // For threads.
-    /// The transcript is current from this item on. `None` when it is current
-    /// altogether.
     loaded_from: Option<ItemId>,
     older_by: Option<u64>,
     older_ready: Vec<Answer<bool>>,
@@ -122,21 +95,17 @@ pub struct Task {
     options: Options,
     shared: Arc<Shared>,
     commands: UnboundedReceiver<Command>,
-    /// Where the state is up to.
     resume: Option<(DaemonRun, u64)>,
     interests: BTreeMap<Interest, Watched>,
     queued: VecDeque<Queued>,
-    /// Empty while not connected, like `out`.
     pending: HashMap<u64, Pending>,
     out: Option<UnboundedSender<Message>>,
     next_id: u64,
 }
 
-/// How a wait ended.
 enum Waited<T> {
     Done(T),
     Woken,
-    /// Every handle was dropped.
     Closed,
 }
 
@@ -145,10 +114,8 @@ enum End {
     Closed,
 }
 
-/// Whoever waits, and what to tell them.
 type Told<Waiting, T> = Vec<(Waiting, Result<T, Failure>)>;
 
-/// Consequences of a batch, carried out after the view's lock is released.
 #[derive(Default)]
 struct Effects {
     topics: BTreeSet<Topic>,
@@ -157,11 +124,10 @@ struct Effects {
     older: Told<Vec<Answer<bool>>, bool>,
     start: BTreeSet<Interest>,
     fetch_older: BTreeSet<ThreadId>,
-    /// Freeing a large state takes a while.
     _garbage: Vec<Garbage>,
 }
 
-#[allow(dead_code)] // Only here to be dropped.
+#[allow(dead_code)]
 enum Garbage {
     State(State),
     Transcript(Transcript),
@@ -221,8 +187,6 @@ impl Task {
                     Failure::new(ErrorCode::Offline, reason)
                 }
                 Waited::Done(Err(failure)) => {
-                    // Losing a connection is worth one quick attempt before anyone is
-                    // told. Failing to make one is not.
                     attempt = attempt.max(1);
                     failure
                 }
@@ -265,13 +229,9 @@ impl Task {
     fn pause(&self, attempt: u32) -> Duration {
         let (first, longest) = self.options.retry;
         let pause = first.saturating_mul(1 << attempt.min(16)).min(longest);
-        // Without randomness every client would return in step after a restart. If
-        // the system has none, that is a small loss.
         let random = getrandom::u32().unwrap_or(u32::MAX);
         pause.mul_f64(0.5 + 0.5 * f64::from(random) / f64::from(u32::MAX))
     }
-
-    // While not connected --------------------------------------------------------
 
     fn is_offline(&self) -> bool {
         matches!(
@@ -280,7 +240,6 @@ impl Task {
         )
     }
 
-    /// Why requests cannot be sent now, if they should not wait either.
     fn refusal(&self) -> Option<Failure> {
         match &*self.shared.status.borrow() {
             Status::Connecting | Status::Online { .. } => None,
@@ -291,7 +250,6 @@ impl Task {
         }
     }
 
-    /// Wait for `work`, handling commands meanwhile.
     async fn wait_for<T>(&mut self, work: impl Future<Output = T>) -> Waited<T> {
         let mut work = pin!(work);
         loop {
@@ -306,7 +264,6 @@ impl Task {
                 () = until(expiry) => {
                     let now = Instant::now();
                     self.queued.retain_mut(|q| q.deadline > now || {
-                        // The answer goes unread if the caller gave up.
                         let (unused, _) = oneshot::channel();
                         let answer = std::mem::replace(&mut q.answer, unused);
                         let why = "There was no connection to the daemon in time.";
@@ -329,7 +286,6 @@ impl Task {
         }
     }
 
-    /// Forget what only made sense on the lost connection.
     fn disconnected(&mut self) {
         self.out = None;
         for (_, pending) in self.pending.drain() {
@@ -348,8 +304,6 @@ impl Task {
             }
         }
     }
-
-    // While connected ------------------------------------------------------------
 
     async fn online(&mut self, greeted: Greeted) -> End {
         let Greeted {
@@ -383,7 +337,6 @@ impl Task {
         end
     }
 
-    /// Take over the state from the daemon's greeting.
     async fn adopt(&mut self, welcome: Welcome) {
         let Welcome {
             run,
@@ -424,13 +377,11 @@ impl Task {
     async fn read(&mut self, mut incoming: SplitStream<Socket>, seen: &Seen) -> End {
         let heartbeat = self.options.heartbeat;
         let mut check = heartbeat.check();
-        // When a ping after waking was sent.
         let mut probed: Option<Instant> = None;
         loop {
             let expiry = self.pending.values().map(|p| p.deadline).min();
             tokio::select! {
                 message = incoming.next() => {
-                    // Take what else is there, to fold it in together.
                     let mut frames = vec![];
                     let mut end = None;
                     let mut next = Some(message);
@@ -510,8 +461,6 @@ impl Task {
             }
         }
     }
-
-    // Requests ---------------------------------------------------------------------
 
     async fn command(&mut self, command: Command) {
         match command {
@@ -607,7 +556,6 @@ impl Task {
             .await;
     }
 
-    /// Ask the daemon to begin, or begin again, with an interest.
     fn start(&mut self, interest: Interest) {
         let request = match interest {
             Interest::Thread(thread) => Request::OpenThread { thread },
@@ -624,7 +572,6 @@ impl Task {
         }
     }
 
-    /// Fetch the page before [`Watched::loaded_from`], unless that is under way.
     fn fetch_older(&mut self, thread: ThreadId) {
         let interest = Interest::Thread(thread);
         let Some(before) = self
@@ -644,7 +591,7 @@ impl Task {
 
     fn send_call(&mut self, queued: Queued) {
         if queued.answer.is_closed() {
-            return; // The caller gave up, so do not surprise them.
+            return;
         }
         let Queued {
             request,
@@ -683,8 +630,6 @@ impl Task {
             .as_ref()
             .is_some_and(|out| out.send(message).is_ok())
     }
-
-    // Changing the view --------------------------------------------------------------
 
     async fn fold(&mut self, frames: Vec<Frame>) {
         if frames.is_empty() {
@@ -771,7 +716,6 @@ impl Task {
         if let Event::ThreadDeleted { thread } = &event {
             view.complete.remove(thread);
             if let Some(watched) = self.interests.get_mut(&Interest::Thread(*thread)) {
-                // Whatever is still asked for will not come.
                 let gone = Failure::new(ErrorCode::NotFound, "The thread was deleted.");
                 watched.live = false;
                 watched.started_by = None;
@@ -789,7 +733,6 @@ impl Task {
             _ => None,
         };
         let Some((thread, item)) = about else {
-            // Only transcripts can diverge.
             let _ = view.state.apply(event);
             effects.topics.insert(topic);
             return;
@@ -811,7 +754,6 @@ impl Task {
 
     fn reply(&mut self, view: &mut View, reply: Reply, effects: &mut Effects) {
         let Reply { id, result } = reply;
-        // Unknown ids are answers that came too late.
         match self.pending.remove(&id).map(|p| p.purpose) {
             Some(Purpose::Caller(answer)) => effects.answers.push((answer, result)),
             Some(Purpose::Start(interest)) => self.started(view, id, interest, result, effects),
@@ -854,7 +796,6 @@ impl Task {
             (Interest::Job(job), Ok(Response::JobOutput { offset, text, .. })) => {
                 let log = view.logs.entry(job).or_default();
                 if !log.add(offset, &text) {
-                    // The daemon no longer has what comes in between.
                     *log = JobLog {
                         start: offset,
                         text,
@@ -884,8 +825,6 @@ impl Task {
         let Some(watched) = self.interests.get_mut(&Interest::Thread(thread)) else {
             return;
         };
-        // Otherwise the thread was started again since, and this page may not
-        // connect to what is loaded now.
         if watched.older_by != Some(id) {
             return;
         }
@@ -901,7 +840,6 @@ impl Task {
                 Ok(complete)
             }
             other => {
-                // Rather show less than something out of date.
                 transcript.items.retain(|i| i.id >= before);
                 effects.topics.insert(Topic::Transcript(thread));
                 Err(other.err().unwrap_or_else(unexpected))
@@ -913,9 +851,6 @@ impl Task {
     }
 }
 
-/// Put a page in the place of what it covers: everything from its first item, or
-/// from the beginning if it is `complete`, up to `before`. Returns the new
-/// [`Watched::loaded_from`].
 fn put_page(
     transcript: &mut Transcript,
     page: Transcript,
@@ -937,8 +872,6 @@ fn put_page(
     first
 }
 
-/// After a page arrived: note whether the transcript is complete, and fetch again
-/// what is still shown from before.
 fn note_page(view: &mut View, thread: ThreadId, watched: &Watched, effects: &mut Effects) {
     match watched.loaded_from {
         None => drop(view.complete.insert(thread)),
@@ -953,7 +886,6 @@ fn note_page(view: &mut View, thread: ThreadId, watched: &Watched, effects: &mut
     effects.topics.insert(Topic::Transcript(thread));
 }
 
-/// Decode one message. `Err` means the connection is over.
 fn receive(message: Option<Result<Message, tungstenite::Error>>) -> Result<Option<Frame>, String> {
     let text = match message {
         Some(Ok(Message::Text(text))) => text,
@@ -966,8 +898,6 @@ fn receive(message: Option<Result<Message, tungstenite::Error>>) -> Result<Optio
         Ok(frame) => return Ok(Some(frame)),
         Err(error) => error,
     };
-    // A newer daemon may send what this client does not know. Pushes can be ignored,
-    // but whoever waits for an answer must hear about it.
     #[derive(Deserialize)]
     struct Id {
         id: u64,
@@ -983,7 +913,6 @@ fn receive(message: Option<Result<Message, tungstenite::Error>>) -> Result<Optio
     Ok(reply)
 }
 
-/// Writes until the connection's task drops the channel. Returns why it stopped.
 async fn write(
     mut sink: SplitSink<Socket, Message>,
     mut outgoing: UnboundedReceiver<Message>,
@@ -1000,7 +929,6 @@ async fn write(
             return String::new();
         };
         if let Err(e) = sink.send(message).await {
-            // The daemon may have said why it hung up. Leave time to read that.
             sleep(Duration::from_millis(500)).await;
             return format!("The connection to the daemon broke: {e}.");
         }

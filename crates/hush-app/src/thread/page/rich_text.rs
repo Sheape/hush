@@ -1,6 +1,3 @@
-//! A field for formatted words. The user sees bold words and links and never the signs that
-//! Markdown has for them.
-
 use super::inline::{self, Mark, Rich};
 use crate::{theme::ActiveHush as _, ui::open_link};
 use gpui_kit::{
@@ -22,7 +19,6 @@ pub enum End {
     End,
 }
 
-/// A key the field has no use for where the caret is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Enter,
@@ -45,17 +41,14 @@ pub enum RichEvent {
 pub enum Look {
     Text,
     Heading(u8),
-    /// A to-do that is done.
     Done,
     Quote,
-    /// As it is written, with nothing to format.
     Code,
     Cell,
 }
 
 pub const LINE_HEIGHT: f32 = 1.62;
 
-/// In rems, as is the text.
 pub fn heading_size(level: u8) -> f32 {
     match level {
         1 => 2.06,
@@ -75,7 +68,6 @@ impl Look {
         }
     }
 
-    /// Of a line, in parts of the text's size.
     pub fn leading(self) -> f32 {
         match self {
             Self::Heading(1 | 2) => 1.25,
@@ -86,7 +78,6 @@ impl Look {
     }
 }
 
-/// Marks our own copies, with their Markdown behind it.
 const COPIED: &str = "hush-page:";
 
 pub struct RichText {
@@ -95,15 +86,10 @@ pub struct RichText {
     input: Entity<TextareaState>,
     label: SharedString,
     reading: bool,
-    /// What the next letters will be, or not be.
     pending: Vec<(Mark, bool)>,
-    /// Where the pending marks were chosen.
     caret: usize,
-    /// What the last change put in, if the user wrote it. Empty if they deleted.
     typed: Option<String>,
-    /// What was selected before the last change, and is now.
     selected: [Range<usize>; 2],
-    /// Passages with a note, in the colour of who made it.
     notes: Vec<(Range<usize>, Hsla)>,
     _subscriptions: [Subscription; 3],
 }
@@ -138,7 +124,7 @@ impl RichText {
                 if input.text().len() == this.rich.text.len() {
                     this.selected[1] = input.selected_range();
                 }
-                cx.notify(); // the selection
+                cx.notify();
             }),
             cx.observe_global::<gpui_kit::component::Theme>(|this, cx| this.paint(cx)),
         ];
@@ -166,7 +152,6 @@ impl RichText {
         }
     }
 
-    /// The caret stays where it is in the words. Nothing is emitted.
     pub fn set_markdown(&mut self, markdown: &str, window: &mut Window, cx: &mut Context<Self>) {
         let rich = read(markdown, self.look);
         if rich == self.rich {
@@ -194,7 +179,6 @@ impl RichText {
         cx.notify();
     }
 
-    /// What it is for people who do not see it.
     pub fn set_label(&mut self, label: impl Into<SharedString>) {
         self.label = label.into();
     }
@@ -224,7 +208,6 @@ impl RichText {
         }
     }
 
-    /// An input method has not finished its word yet.
     pub fn is_composing(&self, cx: &App) -> bool {
         self.input.read(cx).is_composing()
     }
@@ -233,7 +216,6 @@ impl RichText {
         self.typed.as_deref()
     }
 
-    /// What was selected before the last change.
     pub fn before(&self) -> Range<usize> {
         self.selected[0].clone()
     }
@@ -264,12 +246,10 @@ impl RichText {
         self.focus(window, cx);
     }
 
-    /// Where some words are in the window, once they were drawn.
     pub fn bounds(&self, range: &Range<usize>, cx: &App) -> Option<Bounds<Pixels>> {
         self.input.read(cx).range_to_bounds(range)
     }
 
-    /// The caret goes to the first or last line, below or above `x`.
     pub fn focus_below(
         &mut self,
         x: Pixels,
@@ -291,7 +271,6 @@ impl RichText {
         self.input.read(cx).index_for_mouse_position(position).0
     }
 
-    /// Whether all that is selected, or is written next, looks like this.
     pub fn has(&self, mark: &Mark, cx: &App) -> bool {
         let range = self.selection(cx);
         let pending = self.pending.iter().find(|(kind, _)| kind.is_like(mark));
@@ -332,7 +311,6 @@ impl RichText {
         cx.notify();
     }
 
-    /// The link the caret is in.
     pub fn link(&self, cx: &App) -> Option<(Range<usize>, SharedString)> {
         let range = self.selection(cx);
         self.link_at(range.start)
@@ -348,7 +326,6 @@ impl RichText {
         })
     }
 
-    /// Put words in the place of what is selected.
     pub fn insert(&mut self, words: Rich, window: &mut Window, cx: &mut Context<Self>) {
         self.replace(self.selection(cx), words, window, cx);
     }
@@ -416,7 +393,6 @@ impl RichText {
         {
             let end = range.start + words.text.len();
             self.replace(range, words, window, cx);
-            // What is written next is outside of it.
             let done = self.rich.marks.iter().filter(|(range, _)| range.end == end);
             self.pending = done.map(|(_, mark)| (mark.clone(), false)).collect();
             self.caret = end;
@@ -508,7 +484,6 @@ impl RichText {
             .update(cx, |input, cx| input.set_decorations(decorations, cx));
     }
 
-    /// Give a key to whoever has the field, unless it does something in the field.
     fn key(&self, key: Key, leaves: bool, cx: &mut Context<Self>) {
         if leaves && !self.is_composing(cx) {
             cx.stop_propagation();
@@ -516,7 +491,6 @@ impl RichText {
         }
     }
 
-    /// Whether the caret, or what is selected, is on the first or last line on screen.
     pub fn is_on_edge(&self, end: End, cx: &App) -> bool {
         let selected = self.selection(cx);
         let (at, edge) = match end {
@@ -577,7 +551,7 @@ impl RichText {
             None => {
                 let words = inline::read(&text);
                 if words.marks.is_empty() {
-                    return; // the field does it, with the letters as they are
+                    return;
                 }
                 words
             }
@@ -673,7 +647,6 @@ fn read(markdown: &str, look: Look) -> Rich {
     }
 }
 
-/// A link's address without the title after it.
 pub fn address_of(link: &str) -> &str {
     let address = link.split(' ').next().unwrap_or_default();
     address.trim_start_matches('<').trim_end_matches('>')
@@ -690,8 +663,6 @@ fn common(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize
     same.map(|(letter, _)| letter.len_utf8()).sum()
 }
 
-/// What was replaced, and where the new words end. The caret says which of several equal
-/// letters it was.
 fn difference(old: &str, new: &str, caret: usize) -> (Range<usize>, usize) {
     let after = &new[caret.min(new.len())..];
     let mut tail = common(old.chars().rev(), after.chars().rev());
@@ -704,7 +675,6 @@ fn difference(old: &str, new: &str, caret: usize) -> (Range<usize>, usize) {
     (head..old.len() - tail, new.len() - tail)
 }
 
-/// Where a place in one text is in another.
 pub fn moved(at: usize, old: &str, new: &str) -> usize {
     let head = common(old.chars(), new.chars());
     if at <= head {
@@ -717,8 +687,6 @@ pub fn moved(at: usize, old: &str, new: &str) -> usize {
     }
 }
 
-/// Whether the letter before the caret ends some Markdown, such as `**bold**`. Returns
-/// where it is and what it says.
 fn formatted(rich: &Rich, caret: usize) -> Option<(Range<usize>, Rich)> {
     let before = &rich.text[..caret];
     let line = before.rfind('\n').map_or(0, |at| at + 1);
@@ -750,7 +718,6 @@ fn formatted(rich: &Rich, caret: usize) -> Option<(Range<usize>, Rich)> {
             if rich.has(&range, &Mark::Code) {
                 return None;
             }
-            // The words keep the looks they had already.
             let start = match mark {
                 Mark::Link(_) => 1,
                 _ => sign.len(),

@@ -1,5 +1,3 @@
-//! The replicated state every client holds, and the one function that changes it.
-
 use crate::{
     agent::Agent, event::Event, fleet::*, harness::HarnessKind, ids::*, limits::AccountLimits,
     orchestration::Task, project::*, request::Request, sync, transcript::Item, usage::*,
@@ -18,29 +16,23 @@ pub struct State {
     pub leases: BTreeMap<LeaseId, CoreLease>,
     pub jobs: BTreeMap<JobId, Job>,
     pub limits: Vec<AccountLimits>,
-    /// Totals per agent. Records themselves stay on the daemon.
     pub usage: BTreeMap<AgentId, UsageTotal>,
-    /// How the last configuration sync went, or goes.
     #[serde(default)]
     pub sync: Option<sync::Run>,
-    /// Transcripts of the threads this client has open.
     #[serde(default)]
     pub transcripts: BTreeMap<ThreadId, Transcript>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
-    /// In id order, which is creation order.
     pub items: Vec<Item>,
 }
 
-/// The state no longer matches the daemon; the client must fetch it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("missed an update")]
 pub struct Diverged;
 
 impl State {
-    /// Fold one event in. Applying the same event twice is harmless.
     pub fn apply(&mut self, event: Event) -> Result<(), Diverged> {
         match event {
             Event::Project { project } => drop(self.projects.insert(project.id, project)),
@@ -116,7 +108,6 @@ impl State {
             .filter(move |a| a.parent == Some(agent))
     }
 
-    /// Everything the thread's agents spent, subagents included.
     pub fn thread_usage(&self, thread: ThreadId) -> UsageTotal {
         self.sum_usage(self.thread_agents(thread))
     }
@@ -141,7 +132,6 @@ impl State {
         sum
     }
 
-    /// Who holds `core` on `machine`.
     pub fn core_holder(&self, machine: MachineId, core: u16) -> Option<&Agent> {
         let lease = self
             .leases
@@ -150,7 +140,6 @@ impl State {
         self.agents.get(&lease.agent)
     }
 
-    /// Cores and memory across every machine whose size is known.
     pub fn fleet_capacity(&self) -> (usize, u64) {
         self.machines
             .values()
@@ -170,8 +159,6 @@ impl Transcript {
     fn append(&mut self, id: ItemId, offset: u64, text: &str) -> Result<(), Diverged> {
         let at = match self.items.binary_search_by_key(&id, |i| i.id) {
             Ok(at) => at,
-            // Older than the page this client loaded. It gets the text when it scrolls
-            // back that far.
             Err(0) if !self.items.is_empty() => return Ok(()),
             Err(_) => return Err(Diverged),
         };
@@ -181,7 +168,7 @@ impl Transcript {
             body.push_str(text);
             Ok(())
         } else if offset + text.len() as u64 <= have {
-            Ok(()) // already applied
+            Ok(())
         } else {
             Err(Diverged)
         }

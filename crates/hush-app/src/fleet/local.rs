@@ -1,5 +1,3 @@
-//! The daemon on this machine: finding out whether it runs, and starting it.
-
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -7,8 +5,6 @@ use std::{
 };
 use tokio::{net::UnixStream, process::Command, time::sleep};
 
-/// Returns once a daemon answers on `socket`, having started one if none did. The
-/// error is for the user. A started daemon outlives the app, and its agents with it.
 pub async fn ensure_running(socket: PathBuf) -> Result<(), String> {
     if answers(&socket).await {
         return Ok(());
@@ -22,7 +18,7 @@ pub async fn ensure_running(socket: PathBuf) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0) // keys meant for the app's terminal must not reach it
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("Cannot start {}: {e}.", program.display()))?;
     for _ in 0..100 {
@@ -43,7 +39,6 @@ async fn answers(socket: &Path) -> bool {
     UnixStream::connect(socket).await.is_ok()
 }
 
-/// Beside the app first, so that an app bundle uses the version it came with.
 fn find_program() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok()?.with_file_name("hush");
     let on_path = std::env::var_os("PATH").unwrap_or_default();

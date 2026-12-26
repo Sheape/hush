@@ -1,5 +1,4 @@
-//! A daemon in miniature around the real store, and a network that can break.
-#![allow(dead_code)] // Each test file uses its own part.
+#![allow(dead_code)]
 
 use hush_core::{
     event::Event,
@@ -32,11 +31,8 @@ use tokio::{
     sync::{mpsc, oneshot, watch},
 };
 
-/// Items per page. Small, so that tests have older pages.
 pub const PAGE: usize = 5;
 pub const AGENT_TOKEN: &str = "an agent's token";
-
-// The daemon ----------------------------------------------------------------------
 
 struct Client {
     caller: Caller,
@@ -46,18 +42,13 @@ struct Client {
     fleet: bool,
 }
 
-/// Like the daemon's hub: one thread owns the store and decides what each client is
-/// sent.
 pub struct Hub {
     pub store: Store,
     clients: HashMap<ConnId, Client>,
-    /// Requests that are never answered.
     hung: Vec<oneshot::Sender<Answer>>,
     pub log: String,
-    /// Titles set through [`Request::UpdateThread`], in order of arrival.
     pub titles: Vec<String>,
     pub agent: AgentId,
-    /// Commit this many new items to a thread right after reading a page of it.
     pub after_page: usize,
 }
 
@@ -141,7 +132,6 @@ impl Hub {
             .any(|client| client.jobs.contains(&job))
     }
 
-    /// As if every client had been too slow.
     pub fn drop_clients(&mut self) {
         self.clients.clear();
     }
@@ -150,7 +140,6 @@ impl Hub {
         self.clients.len()
     }
 
-    /// What a client's thread would show if it had everything.
     pub fn transcript(&self, thread: ThreadId) -> Vec<Item> {
         self.store
             .transcript(thread, None, usize::MAX >> 1)
@@ -273,7 +262,6 @@ impl Hub {
                     None => Err(no_such_thread()),
                 }
             }
-            // Stands for anything that takes long.
             Request::RefreshLimits => {
                 self.hung.push(reply);
                 return true;
@@ -324,9 +312,6 @@ impl Daemon for HubHandle {
     }
 }
 
-// The setup -----------------------------------------------------------------------
-
-/// A daemon with one project and one thread, on a socket and a loopback port.
 pub struct Fixture {
     pub dir: tempfile::TempDir,
     pub hub: HubHandle,
@@ -352,12 +337,10 @@ impl Fixture {
     }
 
     pub async fn with(limits: Limits) -> Self {
-        // Directly below /tmp: a socket path has room for about 100 characters.
         let dir = tempfile::Builder::new()
             .prefix("hush-net")
             .tempdir_in("/tmp")
             .unwrap();
-        // Waiting for the disk is the store's business, and slow.
         let mut store = Store::in_memory().unwrap();
         let thread = ThreadId::new();
         store
@@ -411,15 +394,12 @@ impl Fixture {
         Credential::Device(paired.unwrap().token)
     }
 
-    /// Connect over the Unix socket.
     pub async fn connect(&self) -> Connection {
         let connection = Connection::open(options(self.unix(), Credential::Local));
         online(&connection).await;
         connection
     }
 
-    /// Whether the client shows exactly what the store holds, as far as it has
-    /// loaded the transcripts of `watched`.
     pub async fn in_sync(
         &self,
         connection: &Connection,
@@ -495,7 +475,6 @@ pub async fn online(connection: &Connection) {
     status(connection, |s| matches!(s, Status::Online { .. })).await;
 }
 
-/// Check again and again until it holds, for up to 20 seconds.
 pub async fn eventually<E: std::fmt::Display>(mut check: impl AsyncFnMut() -> Result<(), E>) {
     let started = Instant::now();
     while let Err(e) = check().await {
@@ -504,9 +483,6 @@ pub async fn eventually<E: std::fmt::Display>(mut check: impl AsyncFnMut() -> Re
     }
 }
 
-// Events --------------------------------------------------------------------------
-
-// From JSON, so that new fields, which must have defaults, need no change here.
 pub fn thread_event(thread: ThreadId, title: &str) -> Event {
     let agent = AgentId::from(thread.as_uuid());
     let value = json!({
@@ -542,18 +518,13 @@ pub fn text_event(thread: ThreadId, id: ItemId, text: &str, streaming: bool) -> 
     }
 }
 
-// The network ---------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Net {
     Up,
-    /// Nothing arrives, but nobody is told, as when a laptop leaves the network.
     Silent,
-    /// Connections break and new ones are refused.
     Down,
 }
 
-/// Stands between a client and the daemon's TCP port.
 pub struct Proxy {
     pub addr: SocketAddr,
     net: watch::Sender<Net>,
@@ -583,7 +554,6 @@ impl Proxy {
                     };
                     let (from_client, to_client) = client.into_split();
                     let (from_server, to_server) = server.into_split();
-                    // The first to finish drops, and so closes, everything.
                     tokio::select! {
                         () = carry(from_client, to_server, net.clone(), cut.clone(), &reads) => {}
                         () = carry(from_server, to_client, net, cut, &reads) => {}
@@ -599,7 +569,6 @@ impl Proxy {
         }
     }
 
-    /// How many times something has passed through, in either direction.
     pub fn reads(&self) -> usize {
         self.reads.load(Ordering::Relaxed)
     }
@@ -608,8 +577,6 @@ impl Proxy {
         self.net.send_replace(net);
     }
 
-    /// Break current connections once `bytes` more have passed in one direction,
-    /// wherever in a frame that is.
     pub fn cut_after(&self, bytes: usize) {
         self.cut
             .send_modify(|(n, left)| (*n, *left) = (*n + 1, bytes));

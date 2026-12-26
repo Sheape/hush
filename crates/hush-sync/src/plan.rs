@@ -1,5 +1,3 @@
-//! Comparing the manifest, the machine and the record of the last sync. Reads only.
-
 use crate::{
     manifest::{self, Subject, Version},
     mcp,
@@ -17,29 +15,21 @@ use std::{
     time::Duration,
 };
 
-/// A plan to show, and what is needed to carry out exactly that.
 pub struct Prepared {
     pub plan: MachinePlan,
     pub(crate) steps: Vec<Step>,
-    /// Agrees with the manifest already: its hash, and whether hush wrote it.
     pub(crate) keep: Vec<(Slot, String, bool)>,
-    /// Records of things that are gone, or no longer hush's.
     pub(crate) forget: Vec<Slot>,
-    /// As it was examined. `None` if that failed.
     pub(crate) machine: Option<Machine>,
 }
 
-/// What hush's record on a machine lacks, though the plan leaves nothing to do about it.
 pub struct Agreement {
     pub(crate) machine: Machine,
-    /// The record as the plan found it.
     pub(crate) seen: State,
-    /// `None` for what is gone.
     pub(crate) new: BTreeMap<String, Option<Record>>,
 }
 
 impl Prepared {
-    /// To be recorded once the user has the plan. `None` if there is nothing new in it.
     pub fn agreement(&self) -> Option<Agreement> {
         let machine = self.machine.as_ref()?;
         let text = machine.text(&state_file(machine)).ok()?;
@@ -51,7 +41,6 @@ impl Prepared {
             (id, Some(new))
         });
         let gone = self.forget.iter().map(|slot| (slot.to_string(), None));
-        // Applying cleans up after a write that was cut short, and needs to know of it.
         let cut_short = |id: &String| seen.items.get(id).is_some_and(|r| r.pending.is_some());
         let new: BTreeMap<_, _> = keep
             .chain(gone)
@@ -74,22 +63,17 @@ pub(crate) enum Work {
     Put {
         slot: Slot,
         want: Option<Held>,
-        /// Hash of what the user was shown.
         before: Option<String>,
     },
     Run {
         command: String,
-        /// Prints the version afterwards.
         check: String,
         version: Option<String>,
     },
 }
 
-/// Longest a version check may take.
 pub(crate) const CHECK: Duration = Duration::from_secs(60);
 
-/// Work out what the machine lacks. `running` names the harnesses with a live session,
-/// which are not updated.
 pub async fn plan(
     source: &Source,
     id: MachineId,
@@ -123,7 +107,6 @@ pub async fn plan(
         Ok(machine) => {
             out.machine = Some(machine);
             out.plan.changes = out.steps.iter().map(|s| s.change.clone()).collect();
-            // An old block to clear away may go by the same name as the one that is wanted.
             let changes = &out.plan.changes;
             out.plan.settled.retain(|s| {
                 let same =
@@ -131,7 +114,6 @@ pub async fn plan(
                 !changes.iter().any(same)
             });
         }
-        // Half a plan would look like a whole one.
         Err(error) => {
             out.plan.error = Some(error);
             out.plan.settled.clear();
@@ -154,7 +136,6 @@ pub(crate) fn state_file(machine: &Machine) -> String {
     format!("{}/applied.json", machine.places.state())
 }
 
-/// What there is to do about one slot.
 enum Verdict {
     Keep,
     Forget,
@@ -179,7 +160,6 @@ fn decide(want: Option<&str>, actual: Option<&str>, last: Option<&Record>) -> Ve
             };
             Verdict::Do(Action::Remove, Some(conflict))
         }
-        // It was there before hush, and only agreed with the manifest for a while.
         (None, Some(_), Some(last)) if !last.written => {
             Verdict::Do(Action::Remove, Some(Conflict::Existing))
         }
@@ -191,7 +171,6 @@ struct Planner<'a> {
     source: &'a Source,
     target: &'a Target,
     running: &'a BTreeSet<HarnessKind>,
-    /// Whose instructions a file holds. Several harnesses may share one.
     owners: BTreeMap<Slot, HarnessKind>,
     warnings: BTreeMap<Slot, String>,
     out: Prepared,
@@ -212,8 +191,6 @@ impl Planner<'_> {
         });
     }
 
-    /// Says which harnesses are `wanted` and not there. Meant for all is meant for those
-    /// that are.
     fn missing(&mut self, wanted: &manifest::Harnesses, harnesses: &BTreeSet<HarnessKind>) {
         if harnesses.is_empty() {
             self.note("No harness is installed here.".into());
@@ -261,7 +238,6 @@ impl Planner<'_> {
             ));
         }
 
-        // One round trip for everything that may matter.
         let mut needs = vec![(machine.places.skills(), Want::File)];
         for kind in &harnesses {
             needs.extend(
@@ -308,7 +284,6 @@ impl Planner<'_> {
 
         let slots: BTreeSet<Slot> = wanted.keys().cloned().chain(old).collect();
         for slot in slots {
-            // Without the harness there is nothing to compare, and no harm in its files.
             let absent = match &slot {
                 Slot::Link(kind, _) | Slot::Server(kind, _) => !harnesses.contains(kind),
                 _ => false,
@@ -348,7 +323,6 @@ impl Planner<'_> {
                 .flatten()
                 .map(|m| m.trim().to_owned());
             marked = marker.is_some();
-            // The folder knows what hush wrote, should the record be lost.
             last = last.or(marker.map(|hash| Record {
                 hash: Some(hash),
                 written: true,
@@ -369,7 +343,6 @@ impl Planner<'_> {
                 Verdict::Forget => return self.out.forget.push(slot),
                 Verdict::Do(action, conflict) => (action, conflict),
             };
-        // An edit that cannot be made is better known now than when it fails.
         if let Err(why) = machine.try_edit(&slot, &look, want.as_ref()) {
             let (path, name) = (machine.places.show(&look.path), slot.name());
             return self.note(format!("`{name}` cannot be changed in {path}: {why}."));
@@ -408,7 +381,6 @@ impl Planner<'_> {
         self.out.steps.push(Step { change, work });
     }
 
-    /// What the user knows a slot by.
     fn title(
         &self,
         machine: &Machine,
@@ -430,7 +402,6 @@ impl Planner<'_> {
         (subject, harness, slot.name().into())
     }
 
-    /// Links for a harness that does not look in `~/.agents/skills`.
     fn links(
         &mut self,
         kind: HarnessKind,
@@ -521,7 +492,6 @@ impl Planner<'_> {
                 continue;
             }
             if *kind == HarnessKind::OpenCode && !has_text(machine, &usual) {
-                // OpenCode reads Claude Code's file as long as it has none of its own.
                 let claude_kind = HarnessKind::ClaudeCode;
                 if harnesses.contains(&claude_kind) {
                     if spec.harnesses.contains(claude_kind) {
@@ -537,7 +507,6 @@ impl Planner<'_> {
             }
             self.own(slot(&usual), *kind);
         }
-        // Behind a link the path is another one.
         let slots = self.owners.keys();
         let needs: Vec<_> = slots.clone().flat_map(|slot| machine.needs(slot)).collect();
         machine.read(self.target, needs).await?;
@@ -555,7 +524,6 @@ impl Planner<'_> {
         }
     }
 
-    /// Returns the harnesses that this plan installs.
     async fn versions(
         &mut self,
         machine: &Machine,
@@ -631,7 +599,6 @@ impl Planner<'_> {
         Ok(coming)
     }
 
-    /// The version to go to, if there is reason to.
     async fn version(
         &mut self,
         kind: HarnessKind,
@@ -742,14 +709,12 @@ impl Planner<'_> {
     }
 }
 
-/// The harness's whole folder for skills is a link to the shared one.
 fn linked_folder(machine: &Machine, kind: HarnessKind) -> bool {
     let real = |dir: &str| machine.node(dir).real.clone();
     let dir = machine.places.skill_links(kind);
     dir.is_some_and(|dir| real(&dir) == real(&machine.places.skills()))
 }
 
-/// The harness has the skill by other means than a link from hush.
 fn there_anyway(machine: &Machine, slot: &Slot, skills: &BTreeMap<&manifest::Name, &Tree>) -> bool {
     let Slot::Link(kind, name) = slot else {
         return false;
@@ -772,7 +737,6 @@ struct RunStep {
     found: Option<String>,
 }
 
-/// Compares the numbers only: a release candidate counts as its release.
 fn newer(a: &str, b: &str) -> bool {
     let numbers = |v: &str| -> Vec<u64> {
         let v = v.split(['-', '+']).next().unwrap_or_default();
@@ -781,9 +745,7 @@ fn newer(a: &str, b: &str) -> bool {
     numbers(a) > numbers(b)
 }
 
-/// Every line of both sides, marked as removed, added or shared.
 fn diff(before: &[String], after: &[String]) -> String {
-    // common[i][j] is the most lines that before[i..] and after[j..] can share.
     let (rows, columns) = (before.len(), after.len());
     let mut common = vec![vec![0u32; columns + 1]; rows + 1];
     for i in (0..rows).rev() {

@@ -1,6 +1,3 @@
-//! Starting a thread: project, prompt, mode and agents. See "New thread" and "Terms
-//! notes" in `docs/design/app.md`.
-
 mod crew;
 mod folders;
 mod modes;
@@ -43,7 +40,6 @@ pub(crate) fn init(cx: &mut App) {
     folders::init(cx);
 }
 
-/// Choose a folder on any machine, then start a thread in it.
 pub fn add_project(window: &mut Window, cx: &mut App) {
     let online = cx.daemons();
     let online = online.read(cx).list().iter().find(|d| d.is_online());
@@ -58,7 +54,6 @@ pub fn add_project(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Stored under the preference `new_thread`.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Remembered {
@@ -69,22 +64,18 @@ struct Remembered {
 const REMEMBERED: &str = "new_thread";
 
 pub struct NewThreadView {
-    /// The route that shows it.
     route: Route,
     project: Option<ProjectId>,
     prompt: Entity<Prompt>,
     crew: Entity<Crew>,
-    /// The user has changed the setup, so it is theirs to keep.
     edited: bool,
     starting: Option<Task<()>>,
     trusting: Option<Task<()>>,
     looking: Option<Task<()>>,
-    /// Enter was pressed while something was missing.
     pressed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
-/// The project as far as this page needs it.
 struct Place {
     daemon: DaemonId,
     online: bool,
@@ -105,7 +96,6 @@ impl NewThreadView {
             && self.prompt.read(cx).untouched(cx)
     }
 
-    /// For `project` if it was chosen already.
     pub fn new(project: Option<ProjectId>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let route = project.map_or(Route::NewThread, Route::NewThreadIn);
         let key = project.map_or("new".into(), |id| format!("new in {id}"));
@@ -154,10 +144,9 @@ impl NewThreadView {
         this
     }
 
-    /// The shell takes the focus when it shows another page, so go after it.
     fn write_soon(&self, window: &mut Window, cx: &mut Context<Self>) {
         if is_touch(cx) {
-            return; // the keyboard would cover half the page
+            return;
         }
         let this = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -170,7 +159,6 @@ impl NewThreadView {
         });
     }
 
-    /// Projects and harnesses may only be known after the page opened.
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let gone = self
             .project
@@ -191,7 +179,6 @@ impl NewThreadView {
         cx.notify();
     }
 
-    /// What this project was last started with, or a suggestion.
     fn load_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let place = self.place(cx);
         let daemon = place.map_or(DaemonId::LOCAL, |place| place.daemon);
@@ -221,7 +208,6 @@ impl NewThreadView {
         })
     }
 
-    /// What is still missing before this can start.
     fn missing(&self, place: Option<&Place>, known: &[HarnessStatus], cx: &App) -> Option<String> {
         let Some(place) = place else {
             return Some("Choose a project first.".into());
@@ -247,7 +233,6 @@ impl NewThreadView {
                 return Some(format!("{} cannot look at pictures.", kind.label()));
             }
         }
-        // Pictures alone say nothing about what to do with them.
         (!prompt.has_words(cx)).then(|| "Write what should be done.".into())
     }
 
@@ -346,14 +331,12 @@ impl NewThreadView {
         cx.notify();
     }
 
-    /// The user may have made the folder a repository since. The daemon looks when a
-    /// project it knows is added.
     fn look_again(&mut self, cx: &mut Context<Self>) {
         let Some(place) = self.place(cx) else { return };
         let request = Request::AddProject {
             path: place.path,
             name: None,
-            trusted: false, // does not take back what was said before
+            trusted: false,
         };
         let looked = cx.call(place.daemon, request);
         self.looking = Some(cx.spawn(async move |this, cx| {
@@ -518,7 +501,6 @@ impl NewThreadView {
     fn worktree(&self, place: Option<&Place>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let setup = &self.crew.read(cx).setup;
         let lanes = setup.mode == Mode::Lanes;
-        // Nothing is said about git before there is a project.
         let is_git = place.is_none_or(|place| place.is_git);
         let label = if lanes {
             "A new worktree for every lane"
@@ -698,7 +680,6 @@ fn caption(button: Button, label: impl Into<SharedString>, cx: &App) -> Button {
         .child(div().min_w_0().whitespace_normal().child(label))
 }
 
-/// Button labels do not truncate, and folder names can be long.
 fn shorten(name: &str, most: usize) -> String {
     if name.chars().count() <= most {
         return name.to_string();
@@ -709,7 +690,6 @@ fn shorten(name: &str, most: usize) -> String {
 
 const WIDTH: Pixels = px(784.);
 
-/// The last one started in, else the one with the newest thread, else any.
 fn usual_project(cx: &App) -> Option<ProjectId> {
     let remembered: Remembered = prefs::get(REMEMBERED, cx);
     let fleet = cx.fleet();
@@ -775,7 +755,6 @@ impl Render for NewThreadView {
                                 .child(
                                     v_flex()
                                         .gap_3()
-                                        // A small screen says it at its top.
                                         .when(!is_touch(cx), |this| {
                                             let title = div().text_lg().font_semibold();
                                             this.child(title.child("New thread"))
@@ -791,7 +770,6 @@ impl Render for NewThreadView {
                         .overflow_y_scrollbar(),
                 ),
             )
-            // Next to Start, so that it has been on screen by then.
             .when(!notes.is_empty(), |this| {
                 this.child(
                     v_flex()

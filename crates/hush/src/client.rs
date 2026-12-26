@@ -1,5 +1,3 @@
-//! Commands that ask the running daemon.
-
 use anyhow::{Context, bail};
 use hush_core::{harness::AuthState, state::State};
 use hush_net::{
@@ -120,7 +118,6 @@ fn describe(state: &State) -> String {
             a.spec.harness.label()
         );
     }
-    // Titles come from agents, and a terminal obeys what is hidden in them.
     out.retain(|c| c == '\n' || !c.is_control());
     out
 }

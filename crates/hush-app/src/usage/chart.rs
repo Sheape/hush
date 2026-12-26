@@ -1,7 +1,3 @@
-//! A bar for every day, stacked. The kit's bar chart takes one value per bar and no
-//! keys, so this draws its own; each day is a real element that can be clicked and read
-//! aloud.
-
 use super::{
     days,
     ledger::{Chart, Key, Measure, Sums},
@@ -28,7 +24,6 @@ pub struct Bars {
     focus: FocusHandle,
 }
 
-/// A day was picked, or the picked one again to let go of it.
 pub struct Picked(pub Option<usize>);
 impl EventEmitter<Picked> for Bars {}
 
@@ -37,13 +32,10 @@ struct Shown {
     days: Vec<Date>,
     chart: Chart,
     measure: Option<Measure>,
-    /// More than one kind of payer, so they are drawn apart.
     mixed: bool,
-    /// Every day in words.
     words: Vec<SharedString>,
 }
 
-/// The colour of a series, the same one in chart and table. Providers keep theirs.
 pub fn color(key: Option<&Key>, at: usize, cx: &App) -> Hsla {
     let hush = cx.hush();
     match key {
@@ -56,7 +48,6 @@ pub fn color(key: Option<&Key>, at: usize, cx: &App) -> Hsla {
     }
 }
 
-/// How a colour looks for what a plan covers, beside what was paid.
 pub fn pale(color: Hsla) -> Hsla {
     color.opacity(0.55)
 }
@@ -120,7 +111,6 @@ impl Bars {
         }
     }
 
-    /// The selected day and all its parts, for reading aloud.
     pub fn selected_in_words(&self) -> Option<SharedString> {
         Some(self.shown.words[self.selected?].clone())
     }
@@ -152,7 +142,6 @@ impl Bars {
             }))
     }
 
-    /// What the hovered day comes to, always at the same place.
     fn readout(&self, cx: &App) -> impl IntoElement {
         let hovered = self.hovered.and_then(|at| {
             let day = days::long(*self.shown.days.get(at)?);
@@ -173,7 +162,6 @@ impl Bars {
     }
 }
 
-/// Everything the painting needs, worked out before it.
 struct Painter {
     shown: Rc<Shown>,
     colors: Vec<Hsla>,
@@ -236,7 +224,6 @@ impl Painter {
                     |value: u64| bounds.bottom() - height * (value as f64 / self.top as f64) as f32;
                 let (bottom, top) = (y(below), y(below + value));
                 below += value;
-                // A gap tells neighbours apart, unless it would swallow the part.
                 let gap = if i > 0 && bottom - top > px(3.) {
                     px(1.)
                 } else {
@@ -255,7 +242,6 @@ impl Painter {
                     top_right: round,
                     ..Corners::default()
                 };
-                // Or the lines would show through the pale ones.
                 window.paint_quad(fill(part, self.ground).corner_radii(corners));
                 window.paint_quad(fill(part, paint).corner_radii(corners));
             }
@@ -304,7 +290,6 @@ impl Render for Bars {
             Measure::Cost => "Per day, at API prices",
             Measure::Tokens => "Tokens per day",
         };
-        // Few enough labels to read, and today is one of them.
         let every = count.div_ceil(7).max(1);
         let labelled = (0..count).filter(|at| (count - 1 - at).is_multiple_of(every));
         v_flex()
@@ -382,7 +367,6 @@ impl Render for Bars {
                                     .bottom_0()
                                     .w(px(60.))
                                     .map(|this| match at + 1 == count && count > 14 {
-                                        // Centred, it would stick out.
                                         true => this.right_0().text_right(),
                                         false => this
                                             .left(relative((at as f32 + 0.5) / count as f32))

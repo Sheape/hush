@@ -1,13 +1,9 @@
-//! How each orchestration mode starts, and what it does when one of its agents
-//! finishes a turn.
-
 use super::Hub;
 use hush_core::{
     agent::*, ids::*, orchestration::Orchestration, project::ModeRun, transcript::NoticeLevel,
 };
 
 impl Hub {
-    /// The agents the mode itself created, in order.
     pub(super) fn members(&self, thread: ThreadId) -> Vec<AgentId> {
         self.state
             .thread_agents(thread)
@@ -16,7 +12,6 @@ impl Hub {
             .collect()
     }
 
-    /// Start the mode on something the user asked for.
     pub(super) fn begin(&mut self, thread: ThreadId, request: String, images: Vec<String>) {
         let Some(mode) = self
             .state
@@ -66,7 +61,6 @@ impl Hub {
         self.edit_thread(thread, |t| t.run = run);
     }
 
-    /// One of the mode's own agents finished a turn.
     pub(super) fn mode_step(&mut self, id: AgentId, status: AgentStatus, reply: &str) {
         let Some(thread) = self.state.agents.get(&id).map(|a| a.thread) else {
             return;
@@ -80,7 +74,6 @@ impl Hub {
         let Some(place) = members.iter().position(|m| *m == id) else {
             return;
         };
-        // Its step came while it was busy with something else, and is what it does next.
         let queued = &self.state.agents[&id].queued;
         if queued.iter().any(|m| m.kind == MessageKind::Step) {
             return;

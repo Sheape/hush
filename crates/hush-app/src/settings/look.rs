@@ -1,5 +1,3 @@
-//! Appearance and notifications: choices that take effect at once.
-
 use super::setting;
 use crate::{
     shell::notify::Wanted,
@@ -16,7 +14,6 @@ use gpui_kit::{
     *,
 };
 
-/// One of several, side by side.
 fn choice<T: Copy + PartialEq + 'static, const N: usize>(
     id: &'static str,
     options: [(T, &'static str); N],

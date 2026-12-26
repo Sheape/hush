@@ -1,18 +1,13 @@
-//! ChatGPT plan limits, from a full read and from the thinner live updates.
-
 use crate::PlanLimits;
 use hush_core::{limits::LimitWindow, time::Timestamp};
 use serde_json::Value;
 
-/// The allowance every model draws on. Others are metered separately.
 const MAIN: &str = "codex";
 
 #[derive(Debug, Default)]
 pub struct Limits {
     account: Option<String>,
-    /// The main one first.
     buckets: Vec<Bucket>,
-    /// Earned resets not used yet.
     resets: u64,
 }
 
@@ -34,7 +29,6 @@ struct Window {
 }
 
 impl Limits {
-    /// The answer to `account/rateLimits/read`, which is complete.
     pub fn read(answer: &Value) -> Self {
         let mut limits = Self {
             account: answer["accountId"].as_str().map(account_key),
@@ -51,8 +45,6 @@ impl Limits {
         limits
     }
 
-    /// One `account/rateLimits/updated` snapshot. What it leaves out or sends as null
-    /// was not sent, so the earlier value stands.
     pub fn update(&mut self, snapshot: &Value) {
         if !snapshot.is_object() {
             return;
@@ -77,7 +69,6 @@ impl Limits {
             snapshot["limitName"].as_str().map(Into::into),
         );
         keep(&mut bucket.plan, snapshot["planType"].as_str().map(plan));
-        // An empty text means "none", as opposed to "not sent".
         keep(&mut bucket.credits, credits(&snapshot["credits"]));
         keep(&mut bucket.spending, spending(&snapshot["individualLimit"]));
         for key in ["primary", "secondary"] {
@@ -105,8 +96,6 @@ impl Limits {
 }
 
 impl Bucket {
-    /// Windows are told apart by their length. `primary` and `secondary` are only
-    /// positions: on some plans the weekly window comes first.
     fn window(&mut self, sent: &Value) {
         let Some(used) = sent["usedPercent"].as_f64() else {
             return;
@@ -206,8 +195,6 @@ fn spending(sent: &Value) -> Option<String> {
     })
 }
 
-/// FNV-1a, because the key must be the same on every machine and hush version, which
-/// the standard library's hasher does not promise.
 fn account_key(id: &str) -> String {
     let hash = format!("codex\n{id}")
         .bytes()
@@ -264,7 +251,6 @@ mod tests {
             },
             "rateLimitResetCredits": {"availableCount": 2, "credits": null},
         }));
-        // The weekly window in first place, and nearly everything else missing.
         limits.update(&json!({
             "limitId": null, "secondary": null, "credits": null,
             "primary": {"usedPercent": 130, "windowDurationMins": 10080, "resetsAt": null},
@@ -283,7 +269,6 @@ mod tests {
         assert_eq!(plan.account.as_ref().map(String::len), Some(16));
         assert!(!format!("{limits:?}").contains("acct"));
 
-        // Spent credits are sent, so they do replace the earlier value.
         limits.update(&json!({"credits": {"hasCredits": false, "balance": "0"}}));
         assert_eq!(limits.plan_limits().credits, ["2 limit resets available"]);
     }

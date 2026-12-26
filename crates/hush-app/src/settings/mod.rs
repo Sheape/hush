@@ -1,6 +1,3 @@
-//! What belongs to this app and its machines rather than to a thread. See "Settings" in
-//! `docs/design/app.md`.
-
 mod about;
 mod devices;
 mod harnesses;
@@ -48,7 +45,6 @@ const SECTIONS: [(Section, &str); 5] = [
     (Section::About, "About"),
 ];
 
-/// What a command asked the page to show.
 #[derive(Default)]
 struct Asked {
     section: Option<Section>,
@@ -124,7 +120,6 @@ impl SettingsView {
                     let here = nav::current(cx) == Route::Settings;
                     this.devices.update(cx, |devices, cx| match here {
                         true => devices.load(cx),
-                        // A code nobody looks at is not needed.
                         false => devices.stop_pairing(cx),
                     });
                 }),
@@ -212,8 +207,6 @@ impl Render for SettingsView {
     }
 }
 
-/// One setting: what it is, what it means, and its control at the right, or below on a
-/// phone.
 pub fn setting(
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
@@ -258,7 +251,6 @@ fn heading_button(
         .child(div().min_w_0().whitespace_normal().child(label))
 }
 
-/// The name of a part of the page, with what can be done there at its right.
 fn heading(title: impl Into<SharedString>, action: Option<AnyElement>) -> Div {
     h_flex()
         .min_h(px(32.))

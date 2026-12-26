@@ -1,5 +1,3 @@
-//! Carrying out a plan the user has seen, and nothing else.
-
 use crate::{
     edit::Entry,
     plan::{Agreement, CHECK, Prepared, Step, Work, read_state, state_file},
@@ -21,10 +19,6 @@ use std::{
 const INSTALL: Duration = Duration::from_secs(15 * 60);
 const CHANGED: &str = "This changed since the plan was made, so hush left it alone. Plan again.";
 
-/// Carry out a plan. Changes with a conflict are left out unless they are in `picked`.
-/// Worth calling for an empty plan too: it records what already agrees with the
-/// manifest, so that later changes to the manifest need no questions. `tell` hears about
-/// every change that is carried out, when it begins and when it is over.
 pub async fn apply(
     prepared: Prepared,
     target: &Target,
@@ -44,7 +38,6 @@ pub async fn apply(
 
     session.sweep().await;
 
-    // What the plan found settled, and what is about to be written.
     let begun = session
         .record(|state| {
             for (slot, hash, written) in &prepared.keep {
@@ -54,7 +47,6 @@ pub async fn apply(
             for slot in &prepared.forget {
                 state.items.remove(&slot.to_string());
             }
-            // The user keeps an entry that the manifest dropped: it is theirs now.
             for step in &declined {
                 if let Work::Put {
                     slot, want: None, ..
@@ -137,7 +129,6 @@ pub async fn apply(
                     None => drop(state.items.remove(id)),
                 }
             }
-            // What failed is as it was.
             state.items.retain(|_, record| {
                 record.pending = None;
                 record.hash.is_some()
@@ -145,7 +136,6 @@ pub async fn apply(
         })
         .await;
     if let Err(error) = ended {
-        // The files are right; the next sync finds that out by itself.
         tracing::warn!(%error, "could not record what was synced");
     }
 
@@ -160,16 +150,12 @@ pub async fn apply(
 }
 
 impl Agreement {
-    /// Note down on the machine what agrees with the manifest, so that a later change to
-    /// the manifest is no conflict there. Touches nothing but hush's own record.
     pub async fn record(self, target: &Target) -> Result<(), String> {
         let mut session = Session::new(target, self.machine);
-        // The oldest backup of all, so that it never pushes out one of a sync.
         session.time = 0;
         let (seen, new) = (&self.seen, &self.new);
         let update = |state: &mut State| {
             for (id, record) in new {
-                // Another sync may have been here since the plan was made.
                 if state.items.get(id) != seen.items.get(id) {
                     continue;
                 }
@@ -218,13 +204,11 @@ async fn run(
     }
 }
 
-/// The working name that [`Target::write`] uses beside a path.
 fn stage(path: &str) -> String {
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
     format!("{dir}/.hush-stage-{name}")
 }
 
-/// Why a command failed: the end of what it printed.
 fn said(ran: &Ran) -> String {
     if ran.output.trim().is_empty() {
         return match ran.code {
@@ -270,7 +254,6 @@ impl<'a> Session<'a> {
         Err("Another sync keeps changing this machine.".into())
     }
 
-    /// Remove what a sync that was cut short left beside the files it was writing.
     async fn sweep(&self) {
         let state = self.machine.text(&state_file(&self.machine)).ok().flatten();
         let state = state
@@ -293,7 +276,6 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Replace the text of a file that was just read.
     async fn write_file(&self, path: &str, text: Option<&str>) -> Result<(), WriteError> {
         let node = self.machine.node(path);
         let old = match &node.content {
@@ -301,7 +283,6 @@ impl<'a> Session<'a> {
             _ => Item::Nothing,
         };
         let new = text.map_or(Item::Nothing, |t| Item::File(t.as_bytes()));
-        // Behind the links, so that a link into someone's dotfiles stays one.
         self.write(&node.real, old, new).await
     }
 
@@ -316,8 +297,6 @@ impl<'a> Session<'a> {
         self.target.write(write).await
     }
 
-    /// Bring a slot from what the user was shown to what the manifest wants. Returns
-    /// whether that created a file.
     async fn put(
         &mut self,
         slot: &Slot,
@@ -335,7 +314,6 @@ impl<'a> Session<'a> {
                 return Err(CHANGED.into());
             }
             match self.put_once(slot, want, &look).await {
-                // Something else in the same file, perhaps.
                 Err(WriteError::Changed) => continue,
                 Err(WriteError::Failed(e)) => return Err(e),
                 Ok(()) => return Ok(look.node.content == Content::Missing),
@@ -398,7 +376,6 @@ impl<'a> Session<'a> {
         if old == new {
             return Ok(());
         }
-        // An empty file is not nothing: OpenCode prefers it to Claude Code's.
         let path = state_file(&self.machine);
         let state = self.machine.text(&path).ok().flatten().unwrap_or_default();
         let state = State::parse(state).unwrap_or_default();
@@ -410,7 +387,6 @@ impl<'a> Session<'a> {
         self.write_file(&look.path, new).await
     }
 
-    /// Claude Code rewrites its own file all the time, so it has to make the change.
     async fn claude(
         &self,
         name: &str,
@@ -423,7 +399,6 @@ impl<'a> Session<'a> {
             commands.push(format!("claude mcp remove --scope user {name}"));
         }
         if let Some(want) = want {
-            // The user's own keys, such as timeouts, stay.
             let mut entry = whole.cloned().unwrap_or_default();
             let managed = crate::mcp::normal(HarnessKind::ClaudeCode, entry.clone());
             entry.retain(|k, _| !managed.contains_key(k));
@@ -443,7 +418,6 @@ impl<'a> Session<'a> {
         let Err(why) = self.claude_mcp(&commands.join(" && ")).await else {
             return Ok(());
         };
-        // It cannot replace an entry in one step, so the old one may be gone by now.
         let old = quote(&old).ok_or("a value holds a NUL")?;
         let put_back = format!("claude mcp add-json --scope user {name} {old}");
         match self.claude_mcp(&put_back).await {
@@ -463,7 +437,6 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// A link text that also works when the home folder is moved or mounted elsewhere.
     async fn relative(&self, from: &str, to: &str) -> Result<String, String> {
         let parent = |path: &str| path.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned();
         let wanted = [(parent(from), Want::File), (parent(to), Want::File)];

@@ -1,6 +1,3 @@
-//! Labels that keep themselves current. Each is its own small view, so only it and
-//! the views around it render when its text changes.
-
 use crate::ui::fmt;
 use gpui_kit::{prelude::*, *};
 use hush_core::time::Timestamp;
@@ -108,7 +105,6 @@ pub(crate) fn every_minute<T: 'static>(cx: &mut Context<T>) -> Tick {
     Every::Minute.observe(cx, |_, _| true)
 }
 
-/// How long ago something was, `5m`. All of them are looked at together, once a minute.
 #[derive(IntoElement)]
 pub struct Ago {
     id: ElementId,
@@ -127,8 +123,6 @@ impl RenderOnce for Ago {
     }
 }
 
-/// How long something has been running, `2m 05s`, counting seconds. Show it only
-/// for what is running now; for the rest use [`fmt::duration`].
 #[derive(IntoElement)]
 pub struct Elapsed {
     id: ElementId,

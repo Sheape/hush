@@ -1,6 +1,3 @@
-//! Text an agent wants approved, exactly as it is: wrapped instead of cut off, and with
-//! the characters that could hide something written out.
-
 use crate::theme::ActiveHush as _;
 use crate::ui::fmt;
 use gpui_kit::{
@@ -9,9 +6,7 @@ use gpui_kit::{
     *,
 };
 
-/// Rows beyond this are only laid out when they are looked at.
 const PLAIN: usize = 60;
-/// A longer line is broken into several rows.
 const ROW: usize = 2_000;
 
 pub struct Verbatim {
@@ -43,7 +38,6 @@ impl Verbatim {
         }
     }
 
-    /// Whether there is more of it than shows at once. Known once it has been laid out.
     pub fn scrolls(&self) -> bool {
         self.scroll.max_offset().y > px(1.) || self.rows.len() > PLAIN
     }
@@ -76,7 +70,6 @@ impl Verbatim {
                 .into_any_element()
         } else {
             if self.scroll.bounds().size.height == px(0.) {
-                // Whether it all fits is known once it has been laid out.
                 window.request_animation_frame();
             }
             div()
@@ -112,7 +105,6 @@ impl Verbatim {
     }
 }
 
-/// An empty row would have no height.
 fn filled(row: &SharedString) -> SharedString {
     if row.is_empty() {
         " ".into()
@@ -121,7 +113,6 @@ fn filled(row: &SharedString) -> SharedString {
     }
 }
 
-/// Control characters, and those that reorder or hide text, as escapes.
 pub fn spelled_out(line: &str) -> String {
     let line = line.strip_suffix('\r').unwrap_or(line);
     let mut out = String::with_capacity(line.len());

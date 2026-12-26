@@ -1,5 +1,3 @@
-//! The Watchlists page on made-up daemons: starting a watch, following it, ending it.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, Point, ScrollDelta,
     TestAppContext, Window, WindowBounds, WindowOptions,
@@ -47,7 +45,6 @@ fn spec(name: &str, kind: WatchKind) -> WatchSpec {
     }
 }
 
-/// A watch whose readings are so many minutes old, newest first.
 fn watch(name: &str, history: &[(i64, Outcome, &str)]) -> Watch {
     let now = Timestamp::now();
     let mut watch = *Watch::configure(spec(name, WatchKind::Change), None, now);
@@ -136,7 +133,6 @@ impl Page<'_> {
         found.label().expect("a label").into()
     }
 
-    /// Conversations with one agent, all of them at rest.
     fn solo(&mut self) -> Vec<ThreadId> {
         let agents: Vec<Agent> = self.cx.update(|cx| {
             let fleet = cx.fleet();
@@ -192,7 +188,6 @@ impl Page<'_> {
         self.change(id, |thread| thread.watch = Some(Box::new(watch)));
     }
 
-    /// The rows from top to bottom.
     fn names(&mut self) -> Vec<String> {
         let rows = self.act(|window, _| test_support::snapshots(window));
         let mut rows: Vec<(Pixels, String)> = rows
@@ -255,7 +250,6 @@ async fn only_a_conversation_that_can_keep_a_watch_is_offered(cx: &mut TestAppCo
     page.click("new-watch");
     assert!(page.shows("watch-thread"));
 
-    // Each stops being one for another reason, while the form is open.
     for (at, thread) in solo.into_iter().enumerate() {
         page.change(thread, |thread| match at % 2 {
             0 => thread.archived = true,
@@ -316,10 +310,9 @@ async fn a_watch_is_managed_from_its_page(cx: &mut TestAppContext) {
     page.click("check-watch");
     assert_eq!(demo::heard(), [Request::CheckWatch { thread }]);
 
-    // A slip does not end it.
     page.click("remove-watch");
     assert!(page.act(|window, cx| window.has_active_dialog(cx)));
-    page.press("enter"); // Cancel has the focus
+    page.press("enter");
     assert_eq!(demo::heard(), []);
     page.click("remove-watch");
     page.click("ok");
@@ -338,7 +331,6 @@ async fn what_needs_the_user_comes_first_and_says_why(cx: &mut TestAppContext) {
         watch("News", &[(5, Outcome::Changed, "Version 2"), quiet]),
     );
     let blocked = watch("Blocked", &[(5, Outcome::Blocked, "Sign in first")]);
-    // As the daemon does, a block pauses it.
     assert!(blocked.paused);
     page.put(solo[2], blocked);
     assert_eq!(page.names(), ["Blocked", "News", "Quiet"]);
@@ -362,7 +354,6 @@ async fn what_needs_the_user_comes_first_and_says_why(cx: &mut TestAppContext) {
     page.click("only-news");
     assert_eq!(readings(&mut page), 1, "the quiet check is left out");
 
-    // The daemon would refuse these while the agent works.
     page.status(solo[1], AgentStatus::Working);
     assert!(page.is_off("check-watch"));
     page.status(solo[1], AgentStatus::Waiting);

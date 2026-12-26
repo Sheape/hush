@@ -1,5 +1,3 @@
-//! Where a daemon listens.
-
 mod common;
 
 use common::*;
@@ -32,13 +30,11 @@ async fn one_daemon_at_a_time_owns_the_socket() {
     let other = second(&f);
     let error = other.listen_unix(f.socket()).await.unwrap_err();
     assert!(matches!(error, Error::AlreadyRunning(_)), "{error}");
-    // The attempt did not disturb the first.
     client.call(Request::ListDevices).await.unwrap();
 
     f.server.shutdown().await;
     assert!(!f.socket().exists());
     other.listen_unix(f.socket()).await.unwrap();
-    // The client notices the change by itself.
     let calling = client.call(Request::ListDevices).await;
     if calling.is_err() {
         status(&client, |s| matches!(s, Status::Online { .. })).await;

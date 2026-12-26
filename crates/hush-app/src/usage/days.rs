@@ -1,6 +1,3 @@
-//! Calendar days where the user is. A day is not always 24 hours long, and daemons
-//! only know offsets from UTC, so a period is asked for in stretches of one offset.
-
 use hush_core::time::Timestamp;
 use jiff::{ToSpan as _, civil::Date, tz::TimeZone};
 use serde::{Deserialize, Serialize};
@@ -33,7 +30,6 @@ impl Period {
         }
     }
 
-    /// The days of the period, oldest first, today last.
     pub fn ending(self, now: Timestamp, zone: &TimeZone) -> Vec<Date> {
         let today = moment(now).to_zoned_datetime(zone.clone()).date();
         let days = self.days() as i64;
@@ -44,17 +40,13 @@ impl Period {
     }
 }
 
-/// A stretch of time in which the clock did not change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stretch {
     pub from: Timestamp,
-    /// Not included.
     pub to: Timestamp,
     pub utc_offset_secs: i32,
 }
 
-/// Stretches that cover `days`, which follow each other, from the first midnight to
-/// the last.
 pub fn stretches(days: &[Date], zone: &TimeZone) -> Vec<Stretch> {
     let (Some(first), Some(last)) = (days.first(), days.last()) else {
         return Vec::new();
@@ -74,7 +66,6 @@ pub fn stretches(days: &[Date], zone: &TimeZone) -> Vec<Stretch> {
     stretches
 }
 
-/// When the day after `day` begins.
 pub fn day_end(day: Date, zone: &TimeZone) -> Timestamp {
     midnight(day.saturating_add(1.day()), zone)
 }
@@ -92,18 +83,14 @@ fn millis(at: jiff::Timestamp) -> Timestamp {
     Timestamp(at.as_millisecond())
 }
 
-/// `Thu 24 December`.
 pub fn long(day: Date) -> String {
     day.strftime("%a %-d %B").to_string()
 }
 
-/// `24 Dec`.
 pub fn short(day: Date) -> String {
     day.strftime("%-d %b").to_string()
 }
 
-/// A moment to come as people say it: `today at 17:41`, `Tue at 9:00`,
-/// `3 Jan at 12:00`.
 pub fn clock(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
     let [at, now] = [at, now].map(|t| moment(t).to_zoned_datetime(zone.clone()));
     let days = now

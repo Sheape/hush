@@ -1,5 +1,3 @@
-//! Random manifests, machines and edits by the user.
-
 mod support;
 
 use hush_core::harness::HarnessKind;
@@ -12,8 +10,6 @@ use std::{
 };
 use support::{CONFIGS, Lab, changing, differing, errors, put, settled};
 
-/// Servers by name, each in several versions. `files` is also the name of a server that
-/// the user set up in every fixture, in the first version even with the same content.
 const SERVERS: [(&str, [&str; 4]); 4] = [
     (
         "files",
@@ -57,7 +53,6 @@ const NAMES: [&str; 7] = [
     "claude", "codex", "agy", "freehand", "opencode", "pi", "dsh",
 ];
 
-/// Which version of each thing the manifest has, if any, and for which harnesses.
 #[derive(Debug, Clone)]
 struct Fleet {
     servers: [Option<(usize, u8)>; 4],
@@ -93,7 +88,6 @@ fn harnesses(mask: u8) -> String {
 const SKILLS: [&str; 3] = ["one", "two", "three"];
 
 impl Fleet {
-    /// What this wants on the machine and the plan says nothing about.
     fn unmentioned(&self, start: &Start, plan: &MachinePlan) -> Vec<String> {
         let mut said = settled(plan);
         said.extend(changing(&plan.changes));
@@ -162,7 +156,6 @@ impl Fleet {
                     &dir.join("SKILL.md"),
                     &format!("# {name}\nversion {version}\n"),
                 );
-                // Files come and go between versions.
                 put(&dir.join(format!("scripts/v{version}.sh")), "#!/bin/sh\n");
             }
         }
@@ -170,10 +163,8 @@ impl Fleet {
     }
 }
 
-/// Something the user or another program does to the machine.
 #[derive(Debug, Clone)]
 enum Edit {
-    /// In every configuration file.
     Replace(&'static str, &'static str),
     AppendComment(usize),
     AppendRules(&'static str),
@@ -249,19 +240,16 @@ const RULES: [&str; 3] = [
     ".pi/agent/AGENTS.md",
 ];
 
-/// Which harnesses are there and what their files hold at first.
 #[derive(Debug, Clone)]
 struct Start {
     harnesses: u8,
     files: [u8; 7],
     rules: [u8; 3],
-    /// `~/.claude/skills` is a link to `~/.agents/skills`.
     linked: bool,
 }
 
 fn start() -> impl Strategy<Value = Start> {
     let files = prop::array::uniform7(0..4u8);
-    // A fake `claude` takes long to start, so it is there less often.
     let harnesses = (0..64u8, prop::bool::weighted(0.3)).prop_map(|(m, c)| m << 1 | u8::from(c));
     (
         harnesses,
@@ -285,9 +273,7 @@ impl Start {
             }
             match self.files[i] {
                 0 => {}
-                // A file that looks nothing like the harness's own.
                 1 if kind == HarnessKind::Codex => lab.write(path, &text.replace('\n', "\r\n")),
-                // Claude Code always writes its own file alike.
                 1 if !matches!(kind, HarnessKind::DeepSeek | HarnessKind::ClaudeCode) => {
                     lab.write(path, &text.replace("  ", "\t"))
                 }
@@ -298,7 +284,6 @@ impl Start {
             match how {
                 0 => {}
                 1 => lab.write(path, include_str!("fixtures/AGENTS.md")),
-                // Many people keep one file for all harnesses.
                 _ => {
                     lab.write("dotfiles/rules.md", "# shared\n");
                     fs::create_dir_all(lab.home.join(path).parent().unwrap()).unwrap();
@@ -323,7 +308,6 @@ fn run<F: Future>(work: F) -> F::Output {
     tokio::runtime::Runtime::new().unwrap().block_on(work)
 }
 
-/// The fixture's comments and entries that hush has no business with.
 fn untouched(lab: &Lab, path: &str, original: &str) -> Vec<String> {
     let now = lab.read(path);
     let mine = |line: &&str| {
@@ -345,7 +329,6 @@ fn check_untouched(lab: &Lab, start: &Start) -> Vec<String> {
         .collect()
 }
 
-/// Settings of the user's in their server `files` that hush knows nothing about.
 const OWN: [(&str, &str); 6] = [
     ("\"files\": {", "\"timeout\": 9000"),
     ("[mcp_servers.files]", "startup_timeout_sec = 20.5"),
@@ -355,7 +338,6 @@ const OWN: [(&str, &str); 6] = [
     ("\"files\": {", "\"directTools\": true"),
 ];
 
-/// Which files have the user's server, or what is left of it, without their settings.
 fn stripped(lab: &Lab) -> [bool; 6] {
     std::array::from_fn(|i| {
         let path = CONFIGS[i].1;
@@ -368,12 +350,10 @@ fn stripped(lab: &Lab) -> [bool; 6] {
     })
 }
 
-/// A sequence of manifests, with nobody else touching the machine.
 fn alone(lab: Lab, start: &Start, fleets: &[Fleet]) -> Result<(), TestCaseError> {
     start.write(&lab);
     let original = lab.content();
     let nothing: Vec<PathBuf> = vec![];
-    // The user's server `files` where it agreed with one manifest and followed the next.
     let mut followed = BTreeSet::new();
     run(async {
         for fleet in fleets.iter().chain([&EMPTY]) {
@@ -404,7 +384,6 @@ fn alone(lab: Lab, start: &Start, fleets: &[Fleet]) -> Result<(), TestCaseError>
                 Vec::<String>::new()
             );
 
-            // Nothing is left to do but what the user was asked and did not answer.
             let left = lab.changes().await;
             for change in &left {
                 prop_assert!(asked.contains(&change.id), "still there: {change:#?}");
@@ -417,8 +396,6 @@ fn alone(lab: Lab, start: &Start, fleets: &[Fleet]) -> Result<(), TestCaseError>
                 "written twice"
             );
         }
-        // The last manifest was empty, so everything is as it was. A table that hush had
-        // to create may remain, but only in files that hush created.
         let now = lab.content();
         prop_assert_eq!(stripped(&lab), [false; 6]);
         prop_assert_eq!(check_untouched(&lab, start), Vec::<String>::new());
@@ -443,7 +420,6 @@ fn alone(lab: Lab, start: &Start, fleets: &[Fleet]) -> Result<(), TestCaseError>
     })
 }
 
-/// Every case starts hundreds of processes. `PROPTEST_CASES` asks for more of them.
 fn cases(few: u32) -> ProptestConfig {
     let asked = std::env::var("PROPTEST_CASES")
         .ok()
@@ -490,7 +466,6 @@ proptest! {
                 }
                 prop_assert_eq!(fleet.unmentioned(&start, &plan), vec![""; 0]);
                 prop_assert_eq!(check_untouched(&lab, &start), Vec::<String>::new());
-                // However often the server itself was changed, unless all of it is gone.
                 for (i, stripped) in stripped(&lab).into_iter().enumerate() {
                     prop_assert!(!(had[i] && stripped), "{} lost {}", CONFIGS[i].1, OWN[i].1);
                 }
@@ -502,9 +477,6 @@ proptest! {
         })?;
     }
 
-    /// The user set a machine up just as the manifest says and looked at the plan. From
-    /// then on the manifest may change without a question, except for removals, and what
-    /// changes on the machine is still theirs.
     #[test]
     fn what_agreed_once_follows_the_manifest(
         start in start(),
@@ -518,7 +490,6 @@ proptest! {
         run(async {
             first.write(&lab);
             prop_assert_eq!(errors(&lab.sync(true).await), Vec::<String>::new());
-            // As if hush had never been there.
             let _ = fs::remove_dir_all(lab.home.join(".local/state/hush"));
             for name in SKILLS {
                 let _ = fs::remove_file(lab.home.join(format!(".agents/skills/{name}/.hush")));
@@ -552,7 +523,6 @@ proptest! {
         })?;
     }
 
-    /// Without an answer from the user, no edit of theirs is ever undone.
     #[test]
     fn edits_survive_unless_the_user_gives_them_up(
         start in start(),
@@ -573,8 +543,6 @@ proptest! {
             early.iter().for_each(|e| e.make(&lab));
             second.write(&lab);
             let prepared = lab.plan().await;
-            // These come after the user has looked at the plan, who then says yes to
-            // everything in it.
             let shown = lab.content();
             late.iter().for_each(|e| e.make(&lab));
             let late = theirs(&shown);
@@ -587,7 +555,6 @@ proptest! {
     }
 }
 
-/// The words the user put into a file are still there.
 fn kept(lab: &Lab, path: &Path, bytes: &[u8], before: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
     let text = String::from_utf8_lossy(bytes);
     let old = before

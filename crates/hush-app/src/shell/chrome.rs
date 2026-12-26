@@ -1,5 +1,3 @@
-//! What the window's controls are made of: glass, tabs, rows and small buttons.
-
 use crate::{theme::ActiveHush as _, ui::ForFingers as _};
 use gpui_kit::{
     assets::IconName,
@@ -14,27 +12,21 @@ use gpui_kit::{
     *,
 };
 
-/// What the parts below return: add children, a tooltip and `on_click` as to any element.
 pub type Control = ObservedElement<Stateful<Div>>;
 
-/// GPUI cannot blur what is behind an element, so glass is a tint with light on its
-/// edges, and what floats over text is nearly opaque.
 pub trait Glass: Styled + Sized {
-    /// A panel beside the page.
     fn glass_pane(self, cx: &App) -> Self {
         self.rounded(px(20.))
             .bg(shine(cx.theme().sidebar.opacity(0.69), cx))
             .shadow(edges(cx))
     }
 
-    /// A control in the open, such as a capsule of tabs.
     fn glass_bar(self, cx: &App) -> Self {
         self.rounded_full()
             .bg(shine(cx.hush().card.opacity(0.73), cx))
             .shadow(edges(cx))
     }
 
-    /// What lies over text: the composer, a drawer.
     fn glass_float(self, cx: &App) -> Self {
         let dark = if cx.theme().is_dark() { 0.4 } else { 0.14 };
         let shade = BoxShadow::new(px(0.), px(14.), black().opacity(dark)).blur_radius(px(22.));
@@ -64,7 +56,6 @@ fn rim(color: Hsla) -> BoxShadow {
         .inset()
 }
 
-/// Lit from above and a little from the left.
 fn edges(cx: &App) -> Vec<BoxShadow> {
     let light = cx.hush().gleam;
     let left = BoxShadow::new(px(1.), px(0.), light.opacity(light.a * 0.4)).inset();
@@ -75,8 +66,6 @@ fn gleam(cx: &App) -> BoxShadow {
     BoxShadow::new(px(0.), px(1.), cx.hush().gleam).inset()
 }
 
-/// Two soft lights on the page, for the glass to stand in front of. They are shadows,
-/// because a gradient here can only be straight.
 pub fn backdrop(cx: &App) -> Div {
     let light = |color: Hsla, blur: f32| {
         let glow = BoxShadow::new(px(0.), px(0.), color).blur_radius(px(blur));
@@ -104,13 +93,10 @@ pub fn backdrop(cx: &App) -> Div {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
-    /// For where one is in the app.
     Tint,
-    /// For how one looks at a page.
     Solid,
 }
 
-/// One of several in a `glass_bar`. Without its words, a tooltip says them.
 pub fn tab(
     id: impl Into<ElementId>,
     icon: impl IntoElement,
@@ -154,7 +140,6 @@ fn tinted<E: Styled>(this: E, cx: &App) -> E {
         .shadow(vec![gleam(cx)])
 }
 
-/// A row of a list in a `glass_pane`.
 pub fn row(
     id: impl Into<ElementId>,
     icon: impl IntoElement,
@@ -192,7 +177,6 @@ pub fn row(
         )
 }
 
-/// Names a part of a panel. Children follow the name, or stand at the right with `ml_auto`.
 pub fn section(label: impl Into<SharedString>) -> Div {
     h_flex()
         .w_full()
@@ -202,7 +186,6 @@ pub fn section(label: impl Into<SharedString>) -> Div {
         .child(div().min_w_0().truncate().child(label.into()))
 }
 
-/// How many wait, as a pill.
 pub fn count(n: usize, color: Hsla, cx: &App) -> Div {
     h_flex()
         .flex_none()
@@ -218,7 +201,6 @@ pub fn count(n: usize, color: Hsla, cx: &App) -> Div {
         .child(n.to_string())
 }
 
-/// Something quiet to press, with nothing around it until the pointer is there.
 pub fn pressable(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Control {
     let ring = BoxShadow::new(px(0.), px(0.), cx.theme().ring)
         .spread_radius(px(2.))

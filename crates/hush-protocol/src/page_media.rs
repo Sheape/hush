@@ -54,7 +54,6 @@ impl Attachment {
 }
 
 impl MediaKind {
-    /// A matching suffix and header are both required. Never infer executable content.
     pub fn detect(name: &str, header: &[u8]) -> Self {
         let Some((_, suffix)) = name.rsplit_once('.') else {
             return Self::File;

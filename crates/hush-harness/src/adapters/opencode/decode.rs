@@ -1,8 +1,3 @@
-//! Turns the events of one OpenCode server into hush's.
-//!
-//! OpenCode calls every conversation a session: ours is the root, and each subagent is
-//! a child session whose id is its key here.
-
 use super::tools;
 use crate::{Event, TurnOutcome, approval, prompt::one_line};
 use hush_core::{
@@ -17,7 +12,6 @@ use std::{
     path::PathBuf,
 };
 
-/// Providers that only exist as a subscription.
 const PLANS: [&str; 4] = [
     "opencode-go",
     "github-copilot",
@@ -29,24 +23,15 @@ pub struct Decoder {
     pub read: Option<approval::Read>,
     root: String,
     cwd: PathBuf,
-    /// Prefixes of MCP tool names.
     mcp: Vec<String>,
-    /// Context window by `provider/model`.
     windows: HashMap<String, u64>,
     turn: bool,
-    /// An interrupt was sent, so however the turn ends, that is why.
     interrupted: bool,
-    /// Subagents stopped along with their parent. OpenCode reports each to the parent,
-    /// which starts a run nobody wants.
     stopped: HashSet<String>,
-    /// The root is in such a run.
     unwanted: bool,
-    /// The turn's prompt, while no run of the root has started on it.
     waiting: Option<String>,
-    /// By session. Ordered, so that closing them has a fixed order.
     children: BTreeMap<String, Child>,
     models: HashMap<String, String>,
-    /// Items still streaming or running.
     open: BTreeMap<String, (Option<String>, ItemBody)>,
     requests: BTreeMap<String, Pending>,
 }
@@ -58,7 +43,6 @@ struct Child {
     status: AgentStatus,
 }
 
-/// An open request and what answering it takes.
 #[derive(Debug, Clone)]
 pub struct Pending {
     pub session: String,
@@ -67,16 +51,10 @@ pub struct Pending {
 
 #[derive(Debug, Clone)]
 pub enum Asked {
-    Permission {
-        /// The rules that would allow this and everything like it.
-        always: Vec<Value>,
-    },
-    Form {
-        fields: Value,
-    },
+    Permission { always: Vec<Value> },
+    Form { fields: Value },
 }
 
-/// A provider and a model as one name.
 pub fn model_name(model: &Value) -> Option<String> {
     let (provider, id) = (model["providerID"].as_str()?, model["id"].as_str()?);
     Some(format!("{provider}/{id}"))
@@ -124,12 +102,10 @@ impl Decoder {
         self.turn
     }
 
-    /// The root started working only to hear that its subagents were stopped.
     pub fn is_unwanted(&self) -> bool {
         self.unwanted && !self.turn
     }
 
-    /// Ours, rather than one a tool started on the side.
     pub fn knows(&self, session: &str) -> bool {
         session == self.root || self.children.contains_key(session)
     }
@@ -147,12 +123,10 @@ impl Decoder {
         self.children.len()
     }
 
-    /// The name of the agent a subagent runs as.
     pub fn agent(&self, child: &str) -> Option<&str> {
         self.children.get(child)?.agent.as_deref()
     }
 
-    /// Sessions that may be working: the root last, because subagents wake it.
     pub fn sessions(&self) -> Vec<String> {
         let children = self.children.iter().filter(|(_, c)| c.status.is_active());
         let mut ids: Vec<String> = children.map(|(id, _)| id.clone()).collect();
@@ -160,8 +134,6 @@ impl Decoder {
         ids
     }
 
-    /// A prompt is about to be sent. Counts as the start of the turn, so that a prompt
-    /// OpenCode refuses has one too.
     pub fn begin_turn(&mut self) -> Vec<Event> {
         if std::mem::replace(&mut self.turn, true) {
             return vec![];
@@ -169,12 +141,10 @@ impl Decoder {
         vec![Event::TurnStarted]
     }
 
-    /// OpenCode took the turn's prompt and gave it this id.
     pub fn accepted(&mut self, prompt: Option<String>) {
         self.waiting = prompt;
     }
 
-    /// The user stopped everything.
     pub fn interrupt(&mut self) {
         self.interrupted = self.turn;
         let active = self.children.iter().filter(|(_, c)| c.status.is_active());
@@ -195,7 +165,6 @@ impl Decoder {
         events
     }
 
-    /// The server is gone, and all work with it.
     pub fn finish(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         let status = match outcome {
             TurnOutcome::Failed { .. } if !self.interrupted => AgentStatus::Failed,
@@ -209,7 +178,6 @@ impl Decoder {
         events
     }
 
-    /// Everything open that belongs to `agent` ends here.
     fn close_open(&mut self, agent: Option<&str>) -> Vec<Event> {
         let mut events = vec![];
         self.open.retain(|key, (owner, body)| {
@@ -325,7 +293,6 @@ impl Decoder {
                 let message = &data["assistantMessageID"];
                 return self.usage(session, agent, message, data);
             }
-            // Requests to the model outside a step, such as for a summary.
             "session.usage.recorded" => return self.usage(session, agent, &event["id"], data),
             "session.model.selected" => {
                 if let Some(model) = model_name(&data["model"]) {
@@ -341,7 +308,6 @@ impl Decoder {
             }
             _ => {}
         }
-        // What the root still says between turns is about work that was stopped.
         if agent.is_none() && !self.turn {
             return vec![];
         }
@@ -423,9 +389,6 @@ impl Decoder {
     pub fn ended(&mut self, session: &str, outcome: TurnOutcome) -> Vec<Event> {
         if session == self.root {
             let unwanted = std::mem::take(&mut self.unwanted);
-            // The prompt came in meanwhile and did not join, so its own run follows. A run
-            // that failed before it read anything can be the prompt's own, and so can one
-            // that hush stopped.
             let failed = !matches!(outcome, TurnOutcome::Completed | TurnOutcome::Interrupted);
             if self.waiting.is_some() && (unwanted || !failed && !self.interrupted) {
                 return vec![];
@@ -440,7 +403,6 @@ impl Decoder {
         self.end_child(session, status)
     }
 
-    /// Start a text or, with `whole`, end it: the full text replaces the pieces.
     fn write(
         &mut self,
         agent: Option<String>,
@@ -471,7 +433,6 @@ impl Decoder {
         events
     }
 
-    /// Report an item, and remember it for as long as it is open.
     fn item(
         &mut self,
         key: String,
@@ -504,7 +465,6 @@ impl Decoder {
         change: impl FnOnce(&mut ToolCall),
     ) -> Vec<Event> {
         let id = data["id"].as_str().unwrap_or_default();
-        // Some models number their calls anew in every message.
         let key = tool_key(&data["assistantMessageID"], id);
         let mut call = match self.open.get(&key) {
             Some((_, ItemBody::Tool(call))) => call.clone(),
@@ -541,7 +501,6 @@ impl Decoder {
         events
     }
 
-    /// A subagent continued from an earlier hush session has no `session.created`.
     fn spawned(&mut self, parent: &str, data: &Value) -> Vec<Event> {
         let Some(child) = data["metadata"]["sessionID"].as_str() else {
             return vec![];
@@ -574,7 +533,6 @@ impl Decoder {
             input: count(&counts["input"]),
             cache_read: count(&counts["cache"]["read"]),
             cache_write: count(&counts["cache"]["write"]),
-            // OpenCode counts reasoning beside the output, hush inside it.
             output: count(&counts["output"]) + reasoning,
             reasoning,
         };
@@ -584,7 +542,6 @@ impl Decoder {
             key: key.as_str().unwrap_or_default().into(),
             agent: agent.clone(),
             tokens,
-            // Zero means free, on a plan or unknown, and OpenCode does not say which.
             cost: data["cost"]
                 .as_f64()
                 .filter(|usd| *usd > 0.0)
@@ -623,12 +580,10 @@ impl Decoder {
         let anything = resources.is_empty() || resources == "*";
         let title = match (action, call) {
             ("external_directory", _) => format!("Outside the project: {resources}"),
-            // A command is asked about in parts; show it as it will run.
             ("shell", Some(call)) => call.title.clone(),
             _ if anything => action.to_string(),
             _ => format!("{action} {resources}"),
         };
-        // Managed settings can demand to be asked every time.
         let required = data["metadata"]["required"] == true;
         let save = if required {
             vec![]
@@ -722,8 +677,6 @@ impl Decoder {
         }]
     }
 
-    /// Bring a session up to date from its stored messages after events were missed.
-    /// Items keep their keys, so what was already reported is only replaced.
     pub fn replay(&mut self, session: &str, messages: &[Value]) -> Vec<Event> {
         let agent = (session != self.root).then(|| session.to_string());
         let mut events = vec![];
@@ -851,7 +804,6 @@ fn question(field: &Value) -> Question {
     }
 }
 
-/// The answers in the types the form's fields want. Unanswered fields are left out.
 pub fn form_answer(fields: &Value, answers: &[(String, Vec<String>)]) -> Value {
     let mut filled = Map::new();
     for field in fields.as_array().into_iter().flatten() {
@@ -859,7 +811,6 @@ pub fn form_answer(fields: &Value, answers: &[(String, Vec<String>)]) -> Value {
         let Some((_, chosen)) = answers.iter().find(|(k, c)| k == key && !c.is_empty()) else {
             continue;
         };
-        // The user saw labels; OpenCode wants the values behind them.
         let value = |label: &String| {
             let mut options = field["options"].as_array().into_iter().flatten();
             let option = options.find(|o| o["label"] == label.as_str());
@@ -881,7 +832,6 @@ pub fn form_answer(fields: &Value, answers: &[(String, Vec<String>)]) -> Value {
     Value::Object(filled)
 }
 
-/// What to tell the model about a "no". Without a message OpenCode ends the turn.
 pub fn refusal(answer: &Answer) -> String {
     let reason = match answer {
         Answer::Deny { reason } => reason.as_deref().map(str::trim),
@@ -904,7 +854,6 @@ fn failure(error: &Value) -> TurnOutcome {
         500,
     );
     let limited = match kind {
-        // 402 is an empty prepaid balance, which no reset refills.
         "provider.quota" => error["status"] != 402,
         "provider.rate-limit" => !is_outage(&error["response"]["body"]),
         _ => false,
@@ -918,7 +867,6 @@ fn failure(error: &Value) -> TurnOutcome {
     TurnOutcome::Failed { message }
 }
 
-/// An overloaded provider also answers 429.
 fn is_outage(body: &Value) -> bool {
     let body: Value = serde_json::from_str(body.as_str().unwrap_or_default()).unwrap_or_default();
     let error = &body["error"];
@@ -930,7 +878,6 @@ fn is_outage(body: &Value) -> bool {
     })
 }
 
-/// What OpenCode stores about how a session's last run ended.
 pub fn stored_outcome(session: &Value) -> TurnOutcome {
     match session["outcome"].as_str() {
         Some("succeeded") => TurnOutcome::Completed,

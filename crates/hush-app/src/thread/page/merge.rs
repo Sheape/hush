@@ -67,7 +67,6 @@ fn changes<'a>(base: &str, text: &'a str, edits: &mut Vec<Edit<'a>>) {
     });
 }
 
-// The diff counts tokens. The editor and the two independent diffs share byte offsets.
 fn runs(diff: &TextDiff<'_, '_, '_, str>, mut change: impl FnMut(Range<usize>, Range<usize>)) {
     let (mut old, mut new) = (0, 0);
     for op in diff.ops() {

@@ -1,18 +1,12 @@
-//! Which daemon sets up which machine. The manifest is for all of them, and every
-//! machine is asked for once.
-
 use crate::fleet::DaemonId;
 use hush_core::ids::MachineId;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A daemon and the machines it knows.
 #[derive(Debug, Clone)]
 pub struct Known {
     pub daemon: DaemonId,
     pub online: bool,
-    /// The machine it runs on.
     pub own: Option<MachineId>,
-    /// The others, and whether each has a daemon of its own.
     pub others: Vec<(MachineId, bool)>,
 }
 
@@ -24,15 +18,11 @@ pub struct Shares {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// The daemon that would set it up cannot be reached.
     Offline(DaemonId),
-    /// It has a daemon of its own that this app does not know.
     Unpaired,
 }
 
 impl Shares {
-    /// A machine's own daemon wins, also while it is away: two daemons that write to one
-    /// machine would take each other's work for the user's. Otherwise the first in line.
     pub fn new(daemons: &[Known]) -> Self {
         let mut owner: BTreeMap<MachineId, &Known> = BTreeMap::new();
         for known in daemons {

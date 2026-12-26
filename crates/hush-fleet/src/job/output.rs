@@ -1,10 +1,5 @@
-//! Cutting a command's output into text, up to the mark that says it is over.
-
-/// Memory use is bounded by the size of what is pushed at once.
 pub(super) struct Chunks {
-    /// Follows the output; then come the exit code and a newline.
     mark: Vec<u8>,
-    /// The start of a character or of the mark, if more follows.
     held: Vec<u8>,
 }
 
@@ -37,13 +32,11 @@ impl Chunks {
         (text, None)
     }
 
-    /// What was held back, once no more can come.
     pub fn rest(self) -> String {
         String::from_utf8_lossy(&self.held).into()
     }
 }
 
-/// Bytes at the end that begin a character without completing it.
 fn unfinished(bytes: &[u8]) -> usize {
     let tail = bytes.len().saturating_sub(3);
     let start = (tail..bytes.len()).rfind(|i| bytes[*i] & 0xC0 != 0x80);

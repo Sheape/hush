@@ -1,12 +1,8 @@
-//! What a session may do: permission rules, and providers hush must not drive.
-
 use super::tools::mcp_prefix;
 use crate::McpServer;
 use hush_core::harness::Permission;
 use serde_json::{Value, json};
 
-/// Actions that neither change anything nor leave the project. `execute` runs a
-/// script whose tool calls are checked one by one, and so is a subagent's work.
 const HARMLESS: [&str; 8] = [
     "read",
     "grep",
@@ -18,14 +14,6 @@ const HARMLESS: [&str; 8] = [
     "execute",
 ];
 
-/// The rules to put on a session whose agent has the rules `agent`.
-///
-/// OpenCode allows nearly everything and lets later rules win, so the agent's rules
-/// are repeated here with "allow" turned into "ask" for what `mode` guards. That keeps
-/// what the user denied. `allowed` are answers of "always" given in this session.
-///
-/// These are session rules because rules an agent is configured with outrank those of
-/// `OPENCODE_CONFIG_CONTENT`.
 pub fn session(
     agent: &[Value],
     mode: Permission,
@@ -33,7 +21,6 @@ pub fn session(
     allowed: &[Value],
 ) -> Vec<Value> {
     if mode == Permission::Full {
-        // hush answers what the user's own rules still ask.
         return vec![];
     }
     let mut rules = vec![];
@@ -57,7 +44,6 @@ pub fn session(
     }
     if !allowed.is_empty() {
         rules.extend_from_slice(allowed);
-        // What the user denied stays denied, even below something allowed since.
         let denied = agent
             .iter()
             .filter(|r| r["effect"] == "deny" && r["action"] != "*");
@@ -69,7 +55,6 @@ pub fn session(
     rules
 }
 
-/// OpenCode's wildcards: `*` is any text and `?` one character.
 fn matches(pattern: &str, text: &str) -> bool {
     let mut pattern = pattern.chars();
     let mut rest = text.chars();
@@ -87,12 +72,9 @@ fn matches(pattern: &str, text: &str) -> bool {
     }
 }
 
-/// Why a model's provider is a problem for the account behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Risk {
-    /// The vendor's terms are unclear: warn.
     Unclear(&'static str),
-    /// The vendor forbids it and suspends accounts: refuse.
     Forbidden(&'static str),
 }
 
@@ -109,8 +91,6 @@ const ANTIGRAVITY_LOGIN: Risk = Risk::Forbidden(
      a suspension, so hush does not run it; use the Antigravity harness or an API key.",
 );
 
-/// Judge a provider by OpenCode's lists of integrations and plugins. They name logins
-/// and packages and contain no credentials.
 pub fn risk(provider: &str, integrations: &Value, plugins: &Value) -> Option<Risk> {
     if provider == "claude-agent" {
         return Some(CLAUDE_AGENT);
@@ -134,8 +114,6 @@ pub fn risk(provider: &str, integrations: &Value, plugins: &Value) -> Option<Ris
         })
     };
     match provider {
-        // OpenCode has no Claude login of its own, so one comes from a plugin. A plugin
-        // may also bring the login itself, which shows as no connection at all.
         "anthropic" if login || (connections.is_empty() && plugin(&["claude", "anthropic"])) => {
             Some(CLAUDE_LOGIN)
         }
@@ -150,7 +128,6 @@ pub fn risk(provider: &str, integrations: &Value, plugins: &Value) -> Option<Ris
 mod tests {
     use super::*;
 
-    /// The effect of the last matching rule, as OpenCode decides.
     fn effect(rules: &[Value], action: &str, resource: &str) -> String {
         let hit = rules.iter().rev().find(|r| {
             matches(r["action"].as_str().unwrap(), action)

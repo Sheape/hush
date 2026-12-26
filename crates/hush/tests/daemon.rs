@@ -1,5 +1,3 @@
-//! The real `hush` program: a daemon process, its command line and the MCP bridge.
-
 #[path = "../../hush-fleet/tests/support/fake_ssh.rs"]
 mod fake_ssh;
 
@@ -24,13 +22,11 @@ struct Daemon {
 }
 
 impl Daemon {
-    /// `isolated` hides the user's harnesses and home folder.
     fn start(isolated: bool) -> Self {
         Self::start_with(isolated, &["daemon", "--local"])
     }
 
     fn start_with(isolated: bool, args: &[&str]) -> Self {
-        // Socket paths have a short limit, which the usual temp folder comes close to.
         let dir = tempfile::Builder::new()
             .prefix("hush")
             .tempdir_in("/tmp")
@@ -60,7 +56,6 @@ impl Daemon {
         connection
     }
 
-    /// Ask it to stop and wait until it has.
     fn stop(&mut self) {
         // SAFETY: the child has not been waited for, so the pid is still its own.
         unsafe { libc::kill(self.process.id() as i32, libc::SIGTERM) };
@@ -156,7 +151,6 @@ async fn a_daemon_without_harnesses_is_still_useful_and_survives_a_restart() {
 
     assert!(text(daemon.command(&["status"]).output().unwrap()).contains("0 agents running"));
     assert!(text(daemon.command(&["devices"]).output().unwrap()).contains("No device"));
-    // Listening nowhere another device could reach, it says so rather than give a code.
     let pair = daemon.command(&["pair"]).output().unwrap();
     assert!(String::from_utf8_lossy(&pair.stderr).contains("Is Tailscale running?"));
     let second = daemon.command(&["daemon", "--local"]).output().unwrap();
@@ -165,7 +159,6 @@ async fn a_daemon_without_harnesses_is_still_useful_and_survives_a_restart() {
         "two daemons must not share a database"
     );
 
-    // The bridge offers nothing to someone without an agent's token.
     let bridge = daemon
         .command(&["mcp"])
         .env("HUSH_SOCKET", daemon.dir.path().join("run/daemon.sock"))
@@ -198,7 +191,6 @@ async fn a_daemon_without_harnesses_is_still_useful_and_survives_a_restart() {
     assert!(connection.view().state.projects.contains_key(&project));
 }
 
-/// After a restart the old daemon, or another program, may hold the port for a while.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_in_use_is_opened_once_it_is_free() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -216,8 +208,6 @@ async fn an_address_in_use_is_opened_once_it_is_free() {
     panic!("it never listened");
 }
 
-/// launchd takes a while to end a service, and refuses to start another until then. This
-/// launchctl does the same, and is the only program that `hush` can find.
 #[cfg(target_os = "macos")]
 #[test]
 fn installing_waits_for_the_old_service_to_end() {
@@ -225,7 +215,6 @@ fn installing_waits_for_the_old_service_to_end() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    // The state is `running`, `gone`, or how often it will still be seen.
     let script = r#"#!/bin/sh
 cd "${0%/*}" || exit 1
 echo "$1" >> log
@@ -388,7 +377,6 @@ async fn codex_edits_a_shared_page() {
     assert!(calls.eq(["hush: read_page", "hush: edit_page"]));
 }
 
-/// Costs a few cents of plan usage: `cargo test -p hush -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses the Claude and Codex plans"]
 async fn a_claude_lead_delegates_to_a_codex_worker() {

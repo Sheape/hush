@@ -1,10 +1,5 @@
-//! Which of pi's provider logins may be used. The sources are in
-//! `docs/research/pi.md`, section 1.
-
 pub enum Risk {
-    /// Forbidden by the provider's terms. hush sends no prompt through it.
     Prohibited(&'static str),
-    /// Works, but the provider has not agreed to it.
     Unendorsed(&'static str),
 }
 
@@ -16,9 +11,7 @@ impl Risk {
     }
 }
 
-/// `oauth` says whether the login is an account rather than an API key, if known.
 pub fn risk(provider: &str, oauth: Option<bool>) -> Option<Risk> {
-    // Only extensions add these, some with a suffix per account.
     let id = provider.to_lowercase();
     if ["antigravity", "gemini-cli", "pi-agy"]
         .iter()
@@ -44,8 +37,6 @@ pub fn risk(provider: &str, oauth: Option<bool>) -> Option<Risk> {
     }
 }
 
-/// Whether a subscription covers the tokens. pi's Claude login is billed per token
-/// on top of the plan, so there it is not known.
 pub fn on_plan(provider: &str, oauth: Option<bool>) -> Option<bool> {
     oauth.filter(|_| provider != "anthropic" || oauth == Some(false))
 }

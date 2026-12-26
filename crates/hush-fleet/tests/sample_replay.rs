@@ -1,5 +1,3 @@
-//! Recorded and invented probe output, through the same path as a live connection.
-
 use hush_core::{
     fleet::{AgentLoad, CoreClass, Os},
     ids::{AgentId, MachineId},
@@ -39,7 +37,6 @@ fn by_pid(pid: u32) -> Root {
     }
 }
 
-/// What must hold for any input at all.
 fn check_ranges(readings: &[Reading]) {
     let mut cores = 0;
     for Reading { info, sample } in readings {
@@ -68,7 +65,6 @@ fn agent_sum(sample: &hush_core::fleet::MachineSample) -> f32 {
 #[test]
 fn recordings_give_sane_loads() {
     for (name, output) in FIXTURES {
-        // The first process and, below it, whichever one did the most.
         let busiest = output
             .lines()
             .filter_map(|l| l.strip_prefix("p ")?.split_once(' '))
@@ -85,11 +81,9 @@ fn recordings_give_sane_loads() {
         for Reading { sample, .. } in &readings {
             assert!(!sample.agents.is_empty(), "{name}");
             assert!(sample.memory_used > 0, "{name}");
-            // The odd recording has a made-up topology with fewer cores than counters.
             if name != "linux-odd" {
                 let busy = sample.cpu_percent * sample.cores.len() as f32;
                 let sum = agent_sum(sample);
-                // The two are read a few milliseconds apart.
                 assert!(sum <= busy * 1.05 + 5.0, "{name}: {sum} of {busy}");
             }
         }
@@ -154,8 +148,6 @@ fn a_claimed_scope_shows_on_its_cores() {
     assert!(loads[4].is_none(), "it has ended");
 }
 
-/// The scope's two loops ran for three seconds in front of us. When they end, their
-/// parents are told about those seconds again.
 #[test]
 fn time_already_seen_is_not_counted_again_at_the_end() {
     let session = by_pid(50327);
@@ -308,27 +300,20 @@ fn pieces<'a>(output: &'a [u8], cuts: &[Index], agents: &'a [Root]) -> Vec<(&'a 
     pieces
 }
 
-// A small machine that knows the truth, watched through the probe's format.
-
 const CORES: usize = 4;
 
 #[derive(Debug, Clone)]
 enum Act {
-    /// A child of the process at this index, in one of these roles.
     Fork(Index, Role),
     Exit(Index),
-    /// Use a core for so long. The probe may name the wrong core.
     Burn(Index, usize, u64, Option<usize>),
-    /// The same, by a child that is gone before the probe looks.
     Flash(Index, usize, u64),
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Role {
     Plain,
-    /// It is a new agent, known by its pid.
     Agent,
-    /// It is a new agent, known by the scope it is in.
     ScopedAgent,
 }
 
@@ -353,7 +338,6 @@ struct Process {
     start: u64,
     tag: Option<String>,
     owner: Option<AgentId>,
-    /// Its own time and that of the children it reaped.
     total: u64,
     reaped: u64,
     burned: Vec<(usize, u64)>,
@@ -370,10 +354,8 @@ struct Machine {
     gone: Vec<u32>,
 }
 
-/// What really happened in one tick.
 #[derive(Default)]
 struct Truth {
-    /// Processes, own time, and time of children too short-lived to see.
     agents: BTreeMap<AgentId, (u32, u64, u64)>,
     busy: [u64; CORES],
     seen: u64,
@@ -384,7 +366,6 @@ struct Truth {
 impl Machine {
     fn boot() -> Self {
         let mut machine = Self::default();
-        // An old agent, whose time before we looked must not show up later.
         let agent = by_pid(2);
         for (pid, ppid, total) in [(1, 0, 50), (2, 1, 90_000), (3, 2, 70_000), (4, 3, 0)] {
             machine.add(pid, ppid, None, (pid > 1).then_some(agent.agent));
@@ -432,7 +413,6 @@ impl Machine {
             }
             Act::Fork(index, role) => {
                 let ppid = self.pick(index);
-                // The lowest free one, so pids are reused all the time.
                 let pid = (1..).find(|pid| !self.processes.contains_key(pid)).unwrap();
                 let parent = &self.processes[&ppid];
                 let (mut tag, mut owner) = (parent.tag.clone(), parent.owner);
@@ -474,13 +454,9 @@ impl Machine {
         }
     }
 
-    /// One second in the life of the machine, and what the probe says about it.
     fn second(&mut self, acts: &[Act]) -> (String, Truth) {
         let mut truth = Truth::default();
         self.now += 100;
-        // Exits come first and time is used last. A process that starts and loses its
-        // parent within one second cannot be traced, nor can time used right before
-        // an exit, and neither is what this is about.
         let order = |act: &&Act| match act {
             Act::Exit(_) => 0,
             Act::Fork(..) => 1,
@@ -500,7 +476,6 @@ impl Machine {
         }
         out += "m total=1000 avail=400\nl 1.00 1.00 1.00\n";
         let mut used = String::new();
-        // Children before parents, which happens when pids wrap around.
         for (pid, process) in self.processes.iter_mut().rev() {
             if std::mem::take(&mut process.news) {
                 let tag = process.tag.as_deref().unwrap_or("-");
@@ -547,8 +522,6 @@ const HELLO: &str = "H 1 linux tick 100 4096 x86_64 9 boot test\n\
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
-    /// Whatever starts, ends, loses its parent or gets a used pid: every process counts
-    /// for the agent it descends from, once.
     #[test]
     fn processes_stay_with_their_agent(seconds in vec(vec(act(), 0..12), 1..15)) {
         let mut machine = Machine::boot();
@@ -580,8 +553,6 @@ proptest! {
             for (agent, &(processes, own, flashes)) in alive {
                 let load = sample.agents.iter().find(|a| a.agent == *agent).unwrap();
                 prop_assert_eq!(load.processes, processes);
-                // Time of dead children is told together with what was seen of them, or
-                // with that of processes older than our watch. Then some may be missed.
                 let deaths = truth.deaths || deaths_before;
                 let high = own + flashes;
                 let low = if deaths { own } else { high };

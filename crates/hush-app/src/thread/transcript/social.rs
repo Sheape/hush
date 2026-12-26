@@ -1,6 +1,3 @@
-//! What one can do with a message: copy it, react to it, and reply beside the
-//! conversation.
-
 use super::{
     Transcript,
     draw::{Paint, copy, text_of},
@@ -30,14 +27,11 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// Faces beside the number of replies.
 const FACES: usize = 3;
 
-/// The side conversation below a message.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Replies {
     pub count: u32,
-    /// Agents who said something, the first ones first.
     pub by: Vec<AgentId>,
 }
 
@@ -80,7 +74,6 @@ impl Transcript {
 }
 
 impl Paint<'_> {
-    /// A prompt or an answer with what one can do with it.
     pub(super) fn message(&self, item: &Item, body: Div) -> AnyElement {
         let group = SharedString::from(format!("message-{}", item.id));
         let finished = item.finished_message().is_some();
@@ -122,7 +115,6 @@ impl Paint<'_> {
                         .when(touch, |this| this.child(self.copy(item))),
                 )
             })
-            // Nothing hovers over a touch screen, so there it stands below.
             .when(!touch, |this| {
                 this.child(
                     h_flex()
@@ -182,7 +174,6 @@ impl Paint<'_> {
             .into_any_element()
     }
 
-    /// Replies stay one level deep, and need the panel beside the conversation.
     fn can_reply(&self, item: &Item) -> bool {
         self.this.head.is_none()
             && !is_touch(self.cx)
@@ -190,8 +181,6 @@ impl Paint<'_> {
             && item.finished_message().is_some()
     }
 
-    /// It cannot be seen while the pointer is elsewhere, so the keys pass it by. They have
-    /// `PickMessage`, and the menu of a message.
     fn button(&self, part: &'static str, item: &Item, icon: IconName, label: &str) -> Button {
         Button::new(self.id(part, item))
             .ghost()
@@ -222,7 +211,6 @@ impl Paint<'_> {
         .on_click(move |_, _, cx| open(&view, id, cx))
     }
 
-    /// The same where it always stands, below a message that has reactions or replies.
     fn reply_pill(&self, item: &Item) -> AnyElement {
         let (view, id) = (self.view.downgrade(), item.id);
         let (wash, ring) = (self.cx.hush().wash, self.cx.theme().ring);
@@ -271,7 +259,6 @@ impl Paint<'_> {
             })
     }
 
-    /// One that was given. A click takes it back.
     fn reaction(&self, item: &Item, reaction: Reaction) -> AnyElement {
         let (view, id) = (self.view.downgrade(), item.id);
         let (hush, ring) = (self.cx.hush(), self.cx.theme().ring);

@@ -1,6 +1,3 @@
-//! Giving someone a task: who can be carried where, who can take one, and the form that
-//! asks before anything is sent.
-
 use super::{Focused, is_active, people};
 use crate::{
     bind,
@@ -35,7 +32,6 @@ actions!(handoff, [HandOver, CloseHandoff]);
 const CONTEXT: &str = "Handoff";
 
 pub(super) fn init(cx: &mut App) {
-    // The field has keys of its own for some of these.
     for context in [CONTEXT, "Handoff > Input"] {
         bind("secondary-enter", HandOver, Some(context), cx);
         bind("escape", CloseHandoff, Some(context), cx);
@@ -44,22 +40,17 @@ pub(super) fn init(cx: &mut App) {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Who {
-    /// On this thread already.
     Agent(AgentId),
-    /// One of the thread's configured workers, not started yet.
     New(AgentSpec),
 }
 
-/// A task that is about to be given to someone. The user writes it in the side panel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Handoff {
     pub who: Option<Who>,
     pub from: AgentId,
-    /// Sent along with the task.
     pub about: Option<String>,
 }
 
-/// What is dragged.
 #[derive(Clone)]
 pub struct Carried {
     pub who: Who,
@@ -72,7 +63,6 @@ impl Carried {
         Self { who, focused }
     }
 
-    /// Say beside the pointer what a drop would do.
     pub fn says(&self, words: impl Into<SharedString>, cx: &mut App) {
         let words = words.into();
         let ghost = self.focused.read(cx).carried.as_ref();
@@ -86,7 +76,6 @@ impl Carried {
         }
     }
 
-    /// For `on_drag`.
     pub fn lift(&self, grip: Point<Pixels>, _: &mut Window, cx: &mut App) -> Entity<Ghost> {
         let (seed, harness, name) = match &self.who {
             Who::New(spec) => (None, spec.harness, spec.harness.label().into()),
@@ -113,7 +102,6 @@ impl Carried {
         ghost
     }
 
-    /// What a drop on the card of `from` does, or why nothing.
     pub fn over(&self, from: AgentId, cx: &mut App) {
         if self.who == Who::Agent(from) {
             return self.says("", cx);
@@ -135,7 +123,6 @@ impl Carried {
         self.says(words, cx);
     }
 
-    /// Dropped on someone who has work to give.
     pub fn drop_on(&self, from: AgentId, cx: &mut App) {
         if self.who == Who::Agent(from) {
             return;
@@ -150,18 +137,15 @@ impl Carried {
     }
 }
 
-/// Follows the pointer.
 pub struct Ghost {
     seed: Option<u64>,
     harness: HarnessKind,
     name: SharedString,
     says: SharedString,
-    /// Where the row was taken. The kit keeps that point below the pointer.
     grip: Point<Pixels>,
 }
 
 impl Ghost {
-    /// What the chat does with it.
     pub fn invitation(&self) -> String {
         match self.seed {
             Some(_) => format!("Write to {}", self.name),
@@ -223,7 +207,6 @@ fn name(fleet: &Fleet, who: &Who) -> String {
     }
 }
 
-/// Whom `agent` could start. The daemon has the same rules and the last word.
 fn helpers(fleet: &Fleet, agent: AgentId) -> Vec<AgentSpec> {
     let Some(mut at) = fleet.agent(agent) else {
         return Vec::new();
@@ -251,7 +234,6 @@ fn helpers(fleet: &Fleet, agent: AgentId) -> Vec<AgentSpec> {
     Vec::new()
 }
 
-/// Lanes must not hear of each other, and stages have a fixed order.
 pub fn shares_work(orchestration: &Orchestration) -> bool {
     matches!(
         orchestration,
@@ -263,7 +245,6 @@ fn is_busy(agent: &Of<Agent>) -> bool {
     is_active(agent) || !agent.queued.is_empty()
 }
 
-/// Whether tasks are never handed to it, busy or not.
 fn stands_apart(fleet: &Fleet, agent: &Of<Agent>) -> Option<String> {
     let name = &agent.persona.name;
     let thread = fleet.thread(agent.thread)?;
@@ -280,7 +261,6 @@ fn stands_apart(fleet: &Fleet, agent: &Of<Agent>) -> Option<String> {
         .then(|| format!("{name} leads this thread. Write to it in the chat."))
 }
 
-/// The daemon to ask, or why `who` cannot take work from `from`.
 fn check(fleet: &Fleet, from: AgentId, who: &Who) -> Result<DaemonId, String> {
     let gone = || "This agent is gone.".to_string();
     let giver = fleet.agent(from).ok_or_else(gone)?;
@@ -317,11 +297,9 @@ fn check(fleet: &Fleet, from: AgentId, who: &Who) -> Result<DaemonId, String> {
     Ok(taker.daemon)
 }
 
-/// The form for `who` to take part of the work of `from`, or why not.
 pub fn offer(fleet: &Fleet, from: AgentId, who: &Who) -> Result<Handoff, String> {
     check(fleet, from, who)?;
     let about = match who {
-        // Its parent knows what it is for, and reads the result.
         Who::New(_) => None,
         Who::Agent(_) => fleet.agent(from).and_then(|giver| {
             let task = giver.task.as_ref()?;
@@ -335,7 +313,6 @@ pub fn offer(fleet: &Fleet, from: AgentId, who: &Who) -> Result<Handoff, String>
     })
 }
 
-/// Whether anyone could take work from `agent` now.
 pub fn can_hand_off(fleet: &Fleet, agent: &Of<Agent>) -> bool {
     agent.online
         && agent.origin != AgentOrigin::Native
@@ -345,7 +322,6 @@ pub fn can_hand_off(fleet: &Fleet, agent: &Of<Agent>) -> bool {
             }))
 }
 
-/// Nobody can hand out more freedom than they have.
 fn granted(spec: &AgentSpec, parent: Option<&AgentSpec>) -> Permission {
     let rank = |permission: Permission| match permission {
         Permission::Plan => 0,
@@ -367,7 +343,6 @@ fn freedom(permission: Permission) -> &'static str {
     }
 }
 
-/// The task comes first: its beginning becomes the title of the work.
 fn message(task: &str, about: Option<&String>) -> String {
     match about {
         None => task.to_string(),
@@ -387,11 +362,9 @@ pub struct Form {
     _subscriptions: [Subscription; 2],
 }
 
-/// What the form says about its handoff, read from the fleet at once.
 struct Shown {
     giver: AnyElement,
     choices: Vec<AnyElement>,
-    /// Where it works, what it may do, and what happens afterwards.
     terms: Vec<String>,
     refused: Option<String>,
     button: String,
@@ -453,7 +426,6 @@ impl Form {
         let Some(who) = handoff.who.clone() else {
             return;
         };
-        // It may have become busy since it was chosen.
         let checked = {
             let fleet = cx.fleet();
             check(&fleet, handoff.from, &who).and_then(|daemon| {
@@ -532,7 +504,6 @@ impl Form {
         self.task
             .update(cx, |task, cx| task.set_value("", window, cx));
         self.focused.update(cx, |focused, cx| {
-            // Unless the user has gone on to something else.
             if focused.hand.as_ref() == Some(handoff) {
                 focused.select(agent, cx);
             }
@@ -631,7 +602,6 @@ impl Form {
                         ..handoff.clone()
                     };
                     focused.update(cx, |f, cx| f.hand_off(Some(handoff), cx));
-                    // From the keyboard one may want to go on to the next.
                     if !is_touch(cx) && matches!(event, ClickEvent::Mouse(_)) {
                         task.update(cx, |task, cx| task.focus(window, cx));
                     }
@@ -731,7 +701,6 @@ impl Form {
     }
 }
 
-/// Why its harness cannot run there.
 fn refusal(fleet: &Fleet, daemon: DaemonId, who: &Who) -> Option<String> {
     let machine = fleet.machine_of(daemon)?;
     match who {

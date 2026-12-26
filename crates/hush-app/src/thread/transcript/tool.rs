@@ -1,5 +1,3 @@
-//! One tool call: a line that unfolds to what went in and what came out.
-
 use crate::{
     theme::ActiveHush as _,
     ui::{CodeBlock, DiffView, Elapsed, ForFingers as _, changed_lines, fmt, status, status::Tone},
@@ -21,15 +19,12 @@ use hush_core::{
 };
 use std::fmt::Write as _;
 
-/// Bytes shown of an input or an output. All of it can be copied.
 const SHOWN: usize = 64 << 10;
 
-/// Prepared when a call is unfolded: outputs can be large, and frames are many.
 pub struct Details {
     input: Option<SharedString>,
     output: SharedString,
     diff: Option<SharedString>,
-    /// Bytes of the whole output.
     printed: usize,
     ended: bool,
 }
@@ -58,7 +53,6 @@ fn end_of(text: &str) -> &str {
     &text[text.ceil_char_boundary(start)..]
 }
 
-/// The input as `key: value` lines, unless the title says it all.
 fn input(call: &ToolCall) -> Option<String> {
     let serde_json::Value::Object(fields) = &call.input else {
         let text = call.input.as_str()?;
@@ -68,7 +62,6 @@ fn input(call: &ToolCall) -> Option<String> {
     for (key, value) in fields {
         match value {
             serde_json::Value::String(text) if *text == call.title => {}
-            // The diff shows what an edit was given.
             serde_json::Value::String(text) if call.diff.is_some() && text.contains('\n') => {}
             serde_json::Value::String(text) if text.contains('\n') => {
                 let _ = writeln!(lines, "{key}:\n{}", end_of(text));
@@ -104,7 +97,6 @@ pub fn glyph(icon: IconName, cx: &App) -> Icon {
         .text_color(cx.hush().faint)
 }
 
-/// A one-line row that unfolds. Its content lines up with text above and below.
 pub fn disclosure(
     id: impl Into<ElementId>,
     open: bool,
@@ -144,11 +136,8 @@ pub fn disclosure(
         )
 }
 
-/// What else there is to know about a call that is not over.
 pub struct Now {
-    /// Its machine is connected.
     pub online: bool,
-    /// The user has to allow it first.
     pub waits: bool,
 }
 
@@ -172,9 +161,7 @@ pub fn line(
         (ToolStatus::Failed, Some(code)) => format!("Exit {code}"),
         _ => words.to_string(),
     };
-    // The time it waited for the user is not its own.
     let started = item.started_at.unwrap_or(item.at);
-    // One that was stopped may have done nothing but wait.
     let ran = matches!(call.status, ToolStatus::Ok | ToolStatus::Failed);
     let ran = item.ended_at.filter(|_| ran);
     let took = ran.map(|end| end.since(started));
@@ -184,7 +171,6 @@ pub fn line(
     let elapsed = ElementId::from((id.clone(), "elapsed"));
     let path = matches!(call.class, ToolClass::Read | ToolClass::Edit);
     let title = call.title.lines().next().unwrap_or_default().to_string();
-    // The title of an MCP call is its server and tool. Others often begin with the name.
     let own_name = call.class == ToolClass::Other && !title.starts_with(&call.name);
     let mut label = match own_name {
         true => format!("{kind}: {} {title}, {words}", call.name),
@@ -204,7 +190,6 @@ pub fn line(
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                // The end of a path says more than its middle.
                 .map(|this| {
                     if path {
                         this.text_ellipsis_middle()

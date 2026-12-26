@@ -1,6 +1,3 @@
-//! Changing single entries inside other programs' files. Everything outside the entry
-//! keeps its bytes: comments, order, spacing and keys hush does not know.
-
 use jsonc_parser::{
     ParseOptions,
     cst::{CstInputValue, CstObject, CstRootNode},
@@ -17,7 +14,6 @@ pub fn line_at(text: &str, offset: usize) -> usize {
         + 1
 }
 
-/// A file made of nested tables, holding named entries under a path of keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Json,
@@ -36,7 +32,6 @@ impl Format {
         }
     }
 
-    /// The table at `path`, if there is one.
     pub fn entries(self, text: &str, path: &[&str]) -> Result<Entry, String> {
         let mut value = self.parse(text)?;
         for key in path {
@@ -49,8 +44,6 @@ impl Format {
         }
     }
 
-    /// Make the entry `name` under `path` hold `want`, or remove it. Of an entry that
-    /// exists, only the keys in `managed` are touched.
     pub fn set(
         self,
         text: &str,
@@ -64,7 +57,6 @@ impl Format {
             Self::Json => json_set(text, path, name, want, managed)?,
             Self::Toml => toml_set(text, path, name, want, managed)?,
         };
-        // Duplicate keys and other oddities can make an edit miss its mark.
         let mut expected = before;
         plain_set(&mut expected, path, name, want, managed);
         let mut found = self.parse(&edited)?;
@@ -80,7 +72,6 @@ impl Format {
     }
 }
 
-/// The same edit on a plain value, to check the careful one against.
 fn plain_set(root: &mut Value, path: &[&str], name: &str, want: Option<&Entry>, managed: &[&str]) {
     let mut at = root;
     for key in path {
@@ -103,7 +94,6 @@ fn plain_set(root: &mut Value, path: &[&str], name: &str, want: Option<&Entry>, 
     }
 }
 
-/// Whether an empty table is written out does not matter.
 fn drop_empty(value: &mut Value, path: &[&str]) {
     let (Some((first, rest)), Some(map)) = (path.split_first(), value.as_object_mut()) else {
         return;
@@ -116,7 +106,6 @@ fn drop_empty(value: &mut Value, path: &[&str]) {
     }
 }
 
-/// Plain JSON, plus the comments and trailing commas that the harnesses accept.
 const JSONC: ParseOptions = ParseOptions {
     allow_comments: true,
     allow_trailing_commas: true,
@@ -232,7 +221,6 @@ fn toml_set(
     want: Option<&Entry>,
     managed: &[&str],
 ) -> Result<String, String> {
-    // toml_edit writes every line it adds with \n.
     let crlf = text.contains("\r\n");
     let unix = if crlf {
         text.replace("\r\n", "\n")
@@ -293,8 +281,6 @@ fn toml_set(
     })
 }
 
-/// Comments above a table go with it, but not those a blank line sets apart: they head a
-/// section, or belong to nothing. They move to what comes next.
 fn keep_comments(doc: &mut DocumentMut, gone: &Table) {
     let above = |table: &Table| {
         let prefix = table.decor().prefix().and_then(|p| p.as_str());
@@ -365,7 +351,6 @@ fn toml_merge(
             }
             (Some(Item::Value(old)), _) => {
                 let mut new = toml_value(value)?;
-                // The decor holds a comment at the end of the line.
                 *new.decor_mut() = old.decor().clone();
                 let shown = |v: &toml_edit::Value| v.clone().decorated("", "").to_string();
                 if !toml_equal(old, value) && shown(old) != shown(&new) {
@@ -391,7 +376,6 @@ fn toml_equal(old: &toml_edit::Value, want: &Value) -> bool {
     }
 }
 
-/// Lines between two markers. The rest of the file is the user's.
 #[derive(Debug, Clone, Copy)]
 pub struct Block {
     begin: &'static str,
@@ -409,7 +393,6 @@ pub const YAML: Block = Block {
 };
 
 impl Block {
-    /// Byte range of the block with its markers, and of the text inside.
     fn find(&self, text: &str) -> Result<Option<[std::ops::Range<usize>; 2]>, String> {
         let mut at = 0;
         let (mut begins, mut ends) = (vec![], vec![]);
@@ -436,7 +419,6 @@ impl Block {
         Ok(self.find(text)?.map(|[_, inside]| &text[inside]))
     }
 
-    /// Everything but the block.
     pub fn outside(&self, text: &str) -> Result<String, String> {
         Ok(match self.find(text)? {
             Some([all, _]) => format!("{}{}", &text[..all.start], &text[all.end..]),
@@ -449,7 +431,6 @@ impl Block {
         !content.lines().any(marker)
     }
 
-    /// A new block goes to the end, after a blank line that is removed with it.
     pub fn set(&self, text: &str, content: Option<&str>) -> Result<String, String> {
         let found = self.find(text)?;
         Ok(match (found, content) {

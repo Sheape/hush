@@ -1,6 +1,3 @@
-//! The hand that draws: turns marks into SVG paths with a nib of varying width
-//! and a slight, seeded wobble.
-
 use crate::{
     curve::{Cubic, Node, Vec2, spline, v},
     palette::{Palette, Rgb, Tone, css},
@@ -8,37 +5,24 @@ use crate::{
 };
 use std::fmt::Write;
 
-/// Design units are 240 to a side. Paths are written in tenths, as integers.
 const SIZE: f32 = 240.0;
 const SCALE: f32 = 10.0;
 
 const OUTLINE: f32 = 5.6;
-/// How far a point may stray from where it was placed.
 const WOBBLE: f32 = 0.7;
 
 type Path = &'static [Node];
 
-/// One gesture of a drawing. Parts are tables of these.
 pub enum Mark {
-    /// A closed area, filled and outlined in ink.
     Shape(Tone, Path),
-    /// A closed area with no outline.
     Fill(Tone, Path),
-    /// An area outlined only along the given points, open between the ends.
     Open(Tone, Path),
-    /// A stroke of this weight.
     Line(Tone, f32, Path),
-    /// A closed, outlined area whose edge is made of curls of this size.
     Curls(Tone, f32, Path),
-    /// A braid of this width.
     Braid(f32, Path),
-    /// A lock of hair of even width, outlined.
     Lock(f32, Path),
-    /// An ellipse: centre, then radii.
     Dot(Tone, f32, f32, f32, f32),
-    /// An ellipse outlined at this weight: then as `Dot`.
     Ring(Tone, f32, f32, f32, f32, f32),
-    /// Marks that show only inside a closed path. Not for parts placed by origin.
     Clip(Path, &'static [Mark]),
 }
 
@@ -61,7 +45,6 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// Open a square picture filled with one colour.
     pub fn begin(&mut self, background: Rgb) {
         let side = (SIZE * SCALE) as i32;
         let _ = write!(
@@ -80,16 +63,13 @@ impl<'a> Pen<'a> {
         self.draw_at(marks, v(0.0, 0.0), false);
     }
 
-    /// Draw marks authored around the origin, optionally mirrored.
     pub fn draw_at(&mut self, marks: &[Mark], origin: Vec2, flip: bool) {
         for mark in marks {
             self.mark(mark, origin, flip);
         }
     }
 
-    /// Draw marks that show only inside a closed path.
     pub fn draw_inside(&mut self, path: &[Node], marks: &[Mark]) {
-        // Unique per seed and use: portraits may share one document.
         let id = format!("a{:x}-{}", self.seed, self.clips);
         self.clips += 1;
         let _ = write!(self.out, r#"<clipPath id="{id}"><path d=""#);
@@ -126,7 +106,6 @@ impl<'a> Pen<'a> {
             Mark::Curls(tone, size, path) => {
                 let guide = spline(&self.place(path, origin, side), true);
                 let runs = spline(&self.curl(&guide, size), true);
-                // Filled last: it hides the stroke ends that meet in each notch.
                 for run in &runs {
                     self.stroke(Tone::Ink, OUTLINE * 1.7, Taper::None, run);
                 }
@@ -180,10 +159,9 @@ impl<'a> Pen<'a> {
             .collect()
     }
 
-    /// Replace a closed guide with outward bumps of roughly `size`.
     fn curl(&mut self, guide: &[Vec<Cubic>], size: f32) -> Vec<Node> {
         let points = walk(guide, size);
-        let n = points.len() - 1; // The last point repeats the first.
+        let n = points.len() - 1;
         let area: f32 = points
             .windows(2)
             .map(|p| p[0].x * p[1].y - p[1].x * p[0].y)
@@ -204,7 +182,6 @@ impl<'a> Pen<'a> {
         nodes
     }
 
-    /// Overlapping lobes, alternately leaning left and right.
     fn braid(&mut self, guide: &[Vec<Cubic>], width: f32) {
         let points = walk(guide, width * 0.72);
         let lobes: Vec<[Node; 6]> = points
@@ -229,10 +206,8 @@ impl<'a> Pen<'a> {
         for lobe in &lobes {
             self.outline(&spline(lobe, true));
         }
-        // From the tip up, so each lobe tucks under the one above it.
         for lobe in lobes.iter().rev() {
             self.fill(Tone::Hair, &spline(lobe, true));
-            // Inside the lobe, so it never lightens the silhouette.
             let centre = (lobe[1].at + lobe[4].at) * 0.5;
             let edge = [lobe[3], lobe[4], lobe[5], lobe[0]]
                 .map(|node| smooth(centre + (node.at - centre) * 0.8));
@@ -240,7 +215,6 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// Not quite an ellipse: a ring of points, each a little off.
     fn ellipse(&mut self, c: Vec2, rx: f32, ry: f32) -> [Node; 8] {
         const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
         const RING: [(f32, f32); 8] = [
@@ -282,7 +256,6 @@ impl<'a> Pen<'a> {
     }
 
     fn point(&mut self, p: Vec2) {
-        // `as i32` drops the sign of zero, so "-0" never appears.
         let (x, y) = ((p.x * SCALE).round() as i32, (p.y * SCALE).round() as i32);
         let _ = write!(self.out, "{x} {y} ");
     }
@@ -293,8 +266,6 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// Ink a curve as a filled ribbon. Like a broad nib it is heavier going down
-    /// the page than across it, and its weight drifts a little along the way.
     fn stroke(&mut self, tone: Tone, weight: f32, taper: Taper, run: &[Cubic]) {
         let points = walk(std::slice::from_ref(&run.to_vec()), 4.0);
         let last = points.len() - 1;
@@ -311,7 +282,6 @@ impl<'a> Pen<'a> {
                 left.push(at + dir.normal() * half);
                 right.push(at - dir.normal() * half);
             };
-            // Step past the ends, so the smoothing below rounds them into caps.
             if i == 0 {
                 edge(p - dir * half);
             }
@@ -322,7 +292,6 @@ impl<'a> Pen<'a> {
         }
         left.extend(right.into_iter().rev());
 
-        // A quadratic through the midpoints is smooth and half the bytes.
         self.out.push_str("<path d=\"M");
         let n = left.len();
         self.point((left[n - 1] + left[0]) * 0.5);
@@ -338,7 +307,6 @@ impl<'a> Pen<'a> {
 #[derive(Clone, Copy)]
 enum Taper {
     None,
-    /// Land firmly, lift off thinner.
     Ends,
 }
 
@@ -359,7 +327,6 @@ fn smooth(at: Vec2) -> Node {
     Node { at, corner: false }
 }
 
-/// Interpolate evenly spaced `knots` at `t`, easing between them.
 fn blend(knots: &[f32; 4], t: f32) -> f32 {
     let x = t * 3.0;
     let i = (x as usize).min(2);
@@ -368,7 +335,6 @@ fn blend(knots: &[f32; 4], t: f32) -> f32 {
     knots[i] * (1.0 - f) + knots[i + 1] * f
 }
 
-/// Points evenly spaced along a curve, about `step` apart, both ends included.
 fn walk(runs: &[Vec<Cubic>], step: f32) -> Vec<Vec2> {
     let mut fine = vec![];
     for cubic in runs.iter().flatten() {

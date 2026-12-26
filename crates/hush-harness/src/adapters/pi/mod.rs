@@ -1,10 +1,3 @@
-//! pi, driven through `pi --mode rpc`: one process per session.
-//!
-//! pi runs every tool without asking. `extension.ts` makes it ask, and no prompt is
-//! sent until that extension has reported for duty.
-//!
-//! pi cannot go back to its default model or thinking level, so it keeps the last ones.
-
 mod decode;
 mod provider;
 #[cfg(test)]
@@ -32,15 +25,11 @@ use std::{
 };
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
-/// How long pi gets to exit by itself. It may be saving a renewed login, and killing
-/// it then would sign the user out.
 const GRACE: Duration = Duration::from_secs(10);
-/// The user's extensions and MCP servers load before the first answer.
 const STARTUP: Duration = Duration::from_secs(90);
 const ANSWER: Duration = Duration::from_secs(20);
 const INTERRUPT: Duration = Duration::from_secs(10);
 
-/// From here on, pi finishes saving a login before it exits.
 const OLDEST: [u32; 3] = [1, 5, 1];
 
 const PLAN: &str = "You are in plan mode. Read and search files to answer or to write a plan. \
@@ -96,7 +85,6 @@ impl Harness for Pi {
             ));
             return status;
         }
-        // No project folder, so no project's extensions either.
         let launch = Launch {
             program: program.into(),
             cwd: std::env::temp_dir(),
@@ -114,7 +102,6 @@ impl Harness for Pi {
             scratch: std::env::temp_dir(),
             helper: PathBuf::new(),
         };
-        // An extension that asks something at startup ends pi, so try without them too.
         let mut catalog = read_catalog(&launch, &[]).await;
         if catalog.is_none() {
             catalog = read_catalog(&launch, &["--no-extensions"]).await;
@@ -184,7 +171,6 @@ impl Harness for Pi {
     }
 }
 
-/// Write the generated files and return pi's arguments.
 fn prepare(launch: &mut Launch) -> std::io::Result<Vec<String>> {
     std::fs::create_dir_all(&launch.scratch)?;
     let file = |name: &str, text: &str| -> std::io::Result<String> {
@@ -231,18 +217,14 @@ fn prepare(launch: &mut Launch) -> std::io::Result<Vec<String>> {
         "version": env!("CARGO_PKG_VERSION"),
         "mcp": servers.collect::<Vec<_>>(),
     });
-    // Not an argument, because every user of the machine can read those.
     launch
         .env
         .push(("HUSH_PI_CONFIG".into(), config.to_string()));
     Ok(args)
 }
 
-/// Why the session ends.
 enum Stop {
-    /// hush asked for it.
     Closed,
-    /// pi's output ended.
     Died,
     Stuck(&'static str),
 }
@@ -254,11 +236,8 @@ enum Wake {
 
 #[derive(PartialEq)]
 enum Timer {
-    /// pi must have answered a request.
     Request,
-    /// pi must have ended the turn.
     Interrupt,
-    /// pi gives up on this dialog.
     Dialog(String),
 }
 
@@ -267,14 +246,10 @@ struct Run {
     process: JsonProcess,
     io: SessionIo,
     decoder: Decoder,
-    /// Commands that arrived while hush waited for an answer from pi.
     backlog: VecDeque<Command>,
     timers: Vec<(Instant, Timer)>,
-    /// What to use from the next turn on.
     selection: Option<ModelChoice>,
-    /// What pi was started with or has taken since.
     using: ModelChoice,
-    /// Why the model asked for cannot be used.
     bad_model: Option<String>,
     is_ready: bool,
     requests: u64,
@@ -303,7 +278,6 @@ impl Run {
                 Some(self.cause_of_death(code, &stderr))
             }
             Stop::Stuck(what) => {
-                // It had its time already.
                 self.end_process(GRACE / 2).await;
                 Some(what.into())
             }
@@ -327,7 +301,6 @@ impl Run {
 
     async fn end_process(&mut self, grace: Duration) {
         self.process.close_stdin();
-        // pi cannot exit while its output is stuck in the pipe.
         let rest = async { while let Ok(Some(_)) = self.process.next().await {} };
         let _ = timeout(grace, rest).await;
         self.process.shutdown(Duration::from_secs(1)).await;
@@ -343,7 +316,6 @@ impl Run {
             Some(code) => format!("pi exited with code {code}"),
             None => "pi was killed".into(),
         };
-        // Extensions write there too, so repeat only what looks like the reason.
         match stderr.lines().rev().find(|line| line.contains("Error")) {
             Some(line) => format!("{how}: {}", one_line(line, 300)),
             None => how,
@@ -369,7 +341,6 @@ impl Run {
                 Wake::Command(Command::Steer { text }) if self.decoder.in_turn() => {
                     self.send(&json!({"type": "steer", "message": text})).await;
                 }
-                // The turn ended while the message was on its way.
                 Wake::Command(Command::Steer { text }) => self.prompt(text, vec![]).await?,
                 Wake::Command(Command::Interrupt) => {
                     if self.decoder.in_turn() {
@@ -390,7 +361,6 @@ impl Run {
         }
     }
 
-    /// Wait for the next command or message, minding the timers meanwhile.
     async fn wake(&mut self) -> Result<Wake, Stop> {
         loop {
             let next = self.timers.iter().map(|(at, _)| *at).min();
@@ -423,7 +393,6 @@ impl Run {
         self.timers.push((Instant::now() + after, timer));
     }
 
-    /// Send a command and wait for its response, handling events that come first.
     async fn request(&mut self, mut message: Value, limit: Duration) -> Result<Value, Stop> {
         self.requests += 1;
         let id = format!("hush-{}", self.requests);
@@ -453,13 +422,11 @@ impl Run {
         self.emit(vec![event]).await;
     }
 
-    /// Pass on events, and carry out what the decoder decided along with them.
     async fn emit(&mut self, events: Vec<Event>) {
         for event in events {
             if let Event::TurnEnded(_) = event {
                 self.timers.retain(|(_, timer)| *timer != Timer::Interrupt);
             }
-            // Nobody listening means the command channel closes too, which ends `serve`.
             let _ = self.io.events.send(event).await;
         }
         for (key, after) in std::mem::take(&mut self.decoder.expiring) {
@@ -471,7 +438,6 @@ impl Run {
     }
 
     async fn send(&mut self, message: &Value) {
-        // A closed pipe means pi is gone, which its output reports with the reason.
         let _ = self.process.send(message).await;
     }
 
@@ -498,7 +464,6 @@ impl Run {
         Ok(())
     }
 
-    /// Why no prompt may be sent.
     fn refusal(&self) -> Option<String> {
         let permission = self.launch.spec.permission;
         let gate = json!(permission);
@@ -516,8 +481,6 @@ impl Run {
             .or_else(|| self.bad_model.clone())
     }
 
-    /// pi replaces what it does not know with something else and says so only on
-    /// stderr, so compare what was asked for with what it now uses.
     async fn check_selection(&mut self) {
         let state = self.decoder.state.clone();
         let wanted = self.launch.spec.model.clone();
@@ -550,8 +513,6 @@ impl Run {
         EFFORTS.into_iter().find(|e| Some(level(*e)) == thinking)
     }
 
-    /// `None` leaves the model or effort as it is; pi has no command to go back to
-    /// its default. Returns why the prompt that waits must not be sent.
     async fn select(&mut self, asked: ModelChoice) -> Result<Option<String>, Stop> {
         if let Some(model) = &asked.model {
             let (provider, id) = model.split_once('/').unwrap_or(("", model));
@@ -572,8 +533,6 @@ impl Run {
         }
         let effort = asked.effort.or(self.using.effort);
         let mut missing = None;
-        // A new model can change the level, so set it again. pi accepts any word and
-        // turns thinking off for those it does not know.
         if let Some(effort) = effort {
             let message = json!({"type": "get_available_thinking_levels"});
             let response = self.request(message, ANSWER).await?;
@@ -602,14 +561,12 @@ impl Run {
         Ok(None)
     }
 
-    /// From here on the user sees what is used instead, so prompts may go there.
     async fn refused(&mut self, asked: ModelChoice) {
         self.bad_model = None;
         let using = self.using.clone();
         self.emit(vec![Event::Refused { asked, using }]).await;
     }
 
-    /// Look up how a provider not seen before is paid for, and warn about it.
     async fn check_provider(&mut self) {
         let Some(provider) = self.decoder.state.provider.clone() else {
             return;
@@ -629,10 +586,7 @@ fn prohibition(provider: &Value) -> Option<&'static str> {
     }
 }
 
-/// Whether pi uses an account rather than an API key for `provider`. `None` if it
-/// does not say, as for providers that extensions add.
 async fn is_oauth(launch: &Launch, provider: &str) -> Option<bool> {
-    // `--no-refresh` renews no token, so ending the command early does no harm.
     let args = [
         "auth",
         "check",
@@ -651,7 +605,6 @@ async fn is_oauth(launch: &Launch, provider: &str) -> Option<bool> {
     }
 }
 
-/// pi's state and models, from a short-lived process that saves nothing.
 async fn read_catalog(launch: &Launch, extra: &[&str]) -> Option<(Value, Value)> {
     let mut args = vec!["--mode", "rpc", "--no-session", "--offline"];
     args.extend(extra);
@@ -695,7 +648,6 @@ fn model_info(model: &Value, state: &Value) -> Option<ModelInfo> {
         .find(|e| state["thinkingLevel"] == level(*e));
     Some(ModelInfo {
         id: format!("{provider}/{id}"),
-        // Several providers offer the same model.
         label: format!("{} ({provider})", model["name"].as_str().unwrap_or(id)),
         default_effort: current.filter(|e| is_default && efforts.contains(e)),
         efforts,
@@ -714,7 +666,6 @@ const EFFORTS: [Effort; 7] = [
     Effort::Max,
 ];
 
-/// pi's name for an effort.
 fn level(effort: Effort) -> &'static str {
     match effort {
         Effort::None => "off",
@@ -730,7 +681,6 @@ fn level(effort: Effort) -> &'static str {
 fn is_too_old(version: &str) -> bool {
     let mut parts = version.split(['.', '-']).map(|part| part.parse().ok());
     let mut next = || parts.next().flatten();
-    // An unfamiliar format is not a reason to refuse.
     match (next(), next(), next()) {
         (Some(a), Some(b), Some(c)) => [a, b, c] < OLDEST,
         _ => false,

@@ -1,6 +1,3 @@
-//! The made-up manifest, what it would change, and the paired devices. The first daemon
-//! has a manifest, the second has none yet.
-
 use hush_core::{
     event::Event,
     fleet::{Machine, MachineLink},
@@ -72,12 +69,10 @@ version = "1.12.0"
 
 #[derive(Default)]
 struct Desk {
-    /// The machine it is on.
     home: String,
     toml: String,
     saves: u32,
     plans: u32,
-    /// The machines in the newest plan.
     asked: Vec<MachineId>,
     applied: BTreeSet<(MachineId, ChangeId)>,
     revoked: BTreeSet<String>,
@@ -87,12 +82,10 @@ thread_local! {
     static DESKS: RefCell<BTreeMap<MachineId, Desk>> = RefCell::default();
 }
 
-/// Forget what was changed, as when the demo starts anew.
 pub(super) fn reset() {
     DESKS.with_borrow_mut(BTreeMap::clear);
 }
 
-/// Answers what is about the manifest or devices, and says what happened to machines.
 pub(super) fn answer(view: &View, request: Request) -> (Result<Response, Failure>, Vec<Event>) {
     let home = view.daemon.as_ref().expect("a demo daemon").machine;
     DESKS.with_borrow_mut(|desks| {
@@ -176,7 +169,6 @@ impl Desk {
                     return Err(Failure::new(ErrorCode::NotFound, why));
                 }
                 self.plans += 1;
-                // Those with a daemon of their own are left to that.
                 let linked = |m: &&Machine| !matches!(m.link, MachineLink::Daemon { .. });
                 let all = view.state.machines.values().filter(linked).map(|m| m.id);
                 self.asked = match machines.is_empty() {
@@ -293,7 +285,6 @@ fn name_of(view: &View, machine: MachineId) -> &str {
     machine.map_or("", |machine| &machine.name)
 }
 
-/// A harness that was updated says so.
 fn updated(machine: &Machine, change: &Change) -> Option<Event> {
     let mut machine = machine.clone();
     let mut harnesses = machine.harnesses.iter_mut();

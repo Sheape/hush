@@ -1,6 +1,3 @@
-//! The app on made-up data, without a window on screen.
-//! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions,
     component::ActiveTheme as _,
@@ -120,12 +117,10 @@ async fn a_message_reaches_the_agent_and_the_transcript(cx: &mut TestAppContext)
     });
 }
 
-/// How often each view rendered while the demo played for `time`.
 fn renders_in(time: Duration, views: &[&'static str], cx: &mut TestAppContext) -> Vec<usize> {
     let count = |cx: &mut TestAppContext| -> Vec<usize> {
         cx.update(|cx| views.iter().map(|view| probe::renders(view, cx)).collect())
     };
-    // Not `draw`, which paints everything whether it changed or not.
     let play = |time: Duration, cx: &mut TestAppContext| {
         let step = Duration::from_millis(50);
         for _ in 0..time.div_duration_f32(step) as usize {
@@ -133,7 +128,7 @@ fn renders_in(time: Duration, views: &[&'static str], cx: &mut TestAppContext) -
             cx.run_until_parked();
         }
     };
-    play(Duration::from_secs(1), cx); // pictures load and layouts settle
+    play(Duration::from_secs(1), cx);
     let before = count(cx);
     play(time, cx);
     let after = count(cx);
@@ -149,22 +144,18 @@ async fn updates_wake_only_what_shows_them(cx: &mut TestAppContext) {
     let window = open(cx).await;
     cx.update(demo::play);
 
-    // Agents write all the time, but nobody looks; each of three machines reports
-    // once a second.
     go("fleet", window, cx);
     let views = ["core_grid", "sidebar", "title_bar"];
     let renders = renders_in(Duration::from_secs(4), &views, cx);
     assert!((12..=15).contains(&renders[0]), "{renders:?}");
     assert_eq!(renders[1..], [0; 2]);
 
-    // Ten agents write into the thread on screen, and machines still report.
     go("busy", window, cx);
     let views = ["transcript", "sidebar", "title_bar", "core_grid"];
     let renders = renders_in(Duration::from_secs(4), &views, cx);
     assert!(renders[0] >= 40, "{renders:?}");
     assert_eq!(renders[1..], [0; 3]);
 
-    // The panel beside them says how many cores are idle, and draws only when that changes.
     let idle = |cx: &mut TestAppContext| -> Vec<String> {
         cx.update_window(window, |_, window, _| {
             let labels = window.elements().into_iter();

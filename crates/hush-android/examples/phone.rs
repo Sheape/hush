@@ -1,16 +1,9 @@
-//! A page of the demo as a phone shows it, as a PNG, without opening a window:
-//!
-//!     cargo run -p hush-android --features shots --example phone -- <page> [light] out.png
-//!
-//! Pages are `threads`, `about` and `demo::ROUTES` of hush-app.
-
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{prelude::*, *};
 use hush_android::phone::Phone;
 use hush_app::{demo, nav, shot::Stage, theme::Appearance, ui::Touch};
 use std::{process::exit, rc::Rc};
 
-/// A Pixel in portrait.
 const SIZE: Size<Pixels> = size(px(411.), px(914.));
 
 fn main() {

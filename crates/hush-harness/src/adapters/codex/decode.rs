@@ -1,5 +1,3 @@
-//! `codex app-server` messages to events.
-
 use super::{
     limits::Limits,
     requests::{self, Reply},
@@ -19,65 +17,43 @@ use std::{
     path::PathBuf,
 };
 
-/// Follows one connection. It must see the messages hush sends as well, through
-/// [`Decoder::sent`], because responses carry only an id.
-///
-/// What it wants said to Codex is left in the public fields for the session to send.
 #[derive(Default)]
 pub struct Decoder {
     cwd: PathBuf,
-    /// MCP servers whose tools run without asking.
     trusted: Vec<String>,
     permission: Permission,
 
-    /// Replies to requests that need no person.
     pub replies: Vec<Value>,
-    /// Turns to interrupt, as thread and turn id.
     pub to_stop: Vec<(String, String)>,
-    /// Threads whose background commands are wanted, to find the ones to end.
     pub to_list: BTreeSet<String>,
-    /// Commands to end, as thread and process id.
     pub to_end: Vec<(String, String)>,
-    /// Input of steers that Codex refused, which would otherwise be lost.
     pub refused: Vec<Value>,
-    /// `initialize` was answered.
     pub initialized: bool,
-    /// The session cannot go on.
     pub fatal: Option<String>,
-    /// Model and effort the thread was opened with.
     pub opened_with: Option<(String, Option<String>)>,
 
     out: Vec<Event>,
-    /// Requests hush sent that have no response yet.
     pending: HashMap<i64, Value>,
-    /// The session's own thread. Every other one is a subagent's.
     main: Option<String>,
     in_turn: bool,
-    /// The user stopped the work, and nothing has been asked since.
     stopping: bool,
     threads: BTreeMap<String, Thread>,
     items: BTreeMap<String, Open>,
-    /// Commands of turns that were stopped. Codex lets them run on until told.
     abandoned: HashSet<String>,
     asked: Vec<Asked>,
     on_plan: Option<bool>,
     limits: Limits,
     shown_limits: Option<PlanLimits>,
-    /// When the message at hand was sent, for keys that differ between processes.
     at: i64,
     notices: u32,
 }
 
 #[derive(Default)]
 struct Thread {
-    /// The turn it is running.
     turn: Option<String>,
-    /// The user stopped the work before its turn began.
     stopped: bool,
-    /// Every turn it has started on this connection.
     turns: HashSet<String>,
     model: Option<String>,
-    /// Unused for the main thread.
     subagent: Subagent,
 }
 
@@ -89,13 +65,10 @@ struct Subagent {
     status: AgentStatus,
 }
 
-/// An item that is still being worked on.
 struct Open {
     agent: Option<String>,
     body: ItemBody,
-    /// Empty text is not shown until something arrives.
     shown: bool,
-    /// The part of a reasoning summary the last delta belonged to.
     part: i64,
 }
 
@@ -116,13 +89,10 @@ impl Decoder {
         }
     }
 
-    /// Decode a message from Codex.
     pub fn decode(&mut self, message: &Value) -> Vec<Event> {
         if let Some(at) = message["emittedAtMs"].as_i64() {
             self.at = at;
         }
-        // Codex numbers its own requests from 0 too, so only the shape tells a
-        // request from a response.
         match (message["method"].as_str(), message.get("id")) {
             (Some(method), Some(id)) => self.request(method, id, &message["params"]),
             (Some(method), None) => self.notification(method, &message["params"]),
@@ -132,7 +102,6 @@ impl Decoder {
         std::mem::take(&mut self.out)
     }
 
-    /// Note a message hush sends.
     pub fn sent(&mut self, message: &Value) -> Vec<Event> {
         match (message["method"].as_str(), &message["id"]) {
             (Some(method), Value::Number(id)) => {
@@ -154,7 +123,6 @@ impl Decoder {
         std::mem::take(&mut self.out)
     }
 
-    /// The thread is open, so turns can start.
     pub fn thread(&self) -> Option<&str> {
         self.main.as_deref()
     }
@@ -163,18 +131,15 @@ impl Decoder {
         self.in_turn
     }
 
-    /// The running turn's id, once Codex has said it.
     pub fn turn(&self) -> Option<&str> {
         self.threads.get(self.main.as_ref()?)?.turn.as_deref()
     }
 
-    /// Announce a turn whose prompt has to wait until the thread is open.
     pub fn begin(&mut self) -> Vec<Event> {
         self.start_turn();
         std::mem::take(&mut self.out)
     }
 
-    /// Stop the main turn and every subagent, including those that start late.
     pub fn stop(&mut self) {
         self.stopping = true;
         let running = self.threads.iter();
@@ -182,7 +147,6 @@ impl Decoder {
             .extend(running.filter_map(|(id, t)| Some((id.clone(), t.turn.clone()?))));
     }
 
-    /// The reply to send for an answered request, and whether the main agent asked.
     pub fn answer(&self, key: &str, answer: &Answer) -> Option<(Value, bool)> {
         let asked = self.asked.iter().find(|a| a.key == key)?;
         let reply = json!({"id": asked.id, "result": asked.reply.result(answer)});
@@ -194,13 +158,11 @@ impl Decoder {
         std::mem::take(&mut self.out)
     }
 
-    /// End the running turn, if there is one.
     pub fn end_turn(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         self.finish_turn(outcome);
         std::mem::take(&mut self.out)
     }
 
-    /// The process is gone. `outcome` is for a turn that was still running.
     pub fn close(&mut self, outcome: TurnOutcome, error: Option<String>) -> Vec<Event> {
         let status = match error {
             Some(_) => AgentStatus::Failed,
@@ -235,7 +197,6 @@ impl Decoder {
                 let turn = result["turn"]["id"].as_str().map(String::from);
                 let in_turn = self.in_turn;
                 let main = self.main_thread();
-                // The turn may have come and gone before its response.
                 let news = turn.filter(|id| in_turn && main.turns.insert(id.clone()));
                 if let Some(turn) = news {
                     main.turn = Some(turn);
@@ -289,7 +250,6 @@ impl Decoder {
             session: Some(id.into()),
             model,
         });
-        // An administrator's settings can override what hush asked for.
         if let Some(reviewer) = result["approvalsReviewer"].as_str()
             && reviewer != "user"
         {
@@ -315,7 +275,6 @@ impl Decoder {
                 }
                 let state = self.threads.entry(thread.into()).or_default();
                 state.turns.insert(turn.into());
-                // The response may have said so already, and been acted on.
                 if state.turn.as_deref() != Some(turn) {
                     state.turn = Some(turn.into());
                     self.stop_if_stopping(Some(thread.into()));
@@ -371,7 +330,6 @@ impl Decoder {
                 let text = text.unwrap_or_default().to_string();
                 self.thread_notice(thread, NoticeLevel::Warning, text);
             }
-            // The error that ends a turn comes again with `turn/completed`.
             "error" if params["willRetry"] == true => {
                 let text = params["error"]["message"].as_str().unwrap_or("error");
                 let text = format!("{text} (Codex is trying again)");
@@ -408,7 +366,6 @@ impl Decoder {
         }
         let thread = params["threadId"].as_str().unwrap_or_default();
         let agent = self.agent(thread);
-        // Ids start over with every process.
         let turn = params["turnId"].as_str().unwrap_or(thread);
         let key = format!("{turn}/{id}");
         self.asked.push(Asked {
@@ -425,9 +382,6 @@ impl Decoder {
         });
     }
 
-    /// The answer to a request that the session's permission already settles. Codex can
-    /// only be told to never ask in a way that also refuses every MCP tool, so it is
-    /// left to ask.
     fn automatic(&self, reply: &Reply, params: &Value) -> Option<Answer> {
         let server = params["serverName"].as_str();
         let trusted = self.trusted.iter().any(|t| server == Some(t));
@@ -448,7 +402,6 @@ impl Decoder {
         let agent = self.agent(thread);
         let text = |key: &str| item[key].as_str().unwrap_or_default().to_string();
         let body = match kind {
-            // hush stores the prompts it sends. A subagent's is its task.
             "userMessage" => {
                 if agent.is_some() && !started {
                     let parts = tools::list(&item["content"]).iter();
@@ -482,7 +435,6 @@ impl Decoder {
             "subAgentActivity" => return self.activity(thread, item),
             _ => match tools::call(item, &self.cwd) {
                 Some(mut call) => {
-                    // Not every kind of item has a status that says so.
                     if started {
                         call.status = ToolStatus::Running;
                     } else if call.status == ToolStatus::Running {
@@ -569,8 +521,6 @@ impl Decoder {
         });
     }
 
-    /// `last` is the newest model response and `total` the thread so far, which tells
-    /// two responses of a turn apart.
     fn usage(&mut self, thread: &str, params: &Value) {
         if !self.threads.contains_key(thread) {
             return;
@@ -596,17 +546,13 @@ impl Decoder {
             output: last("outputTokens"),
             reasoning: last("reasoningOutputTokens"),
         };
-        // Opening a resumed or forked thread repeats the last count of a turn that ran
-        // earlier. Only turns seen to start on this very thread are counted.
         let state = &self.threads[thread];
         let Some(turn) = turn.filter(|t| state.turns.contains(*t)) else {
             return;
         };
-        // After compaction only the new context size is known, not what it took.
         if tokens.total() == 0 {
             return;
         }
-        // A subagent runs its parent's model unless Codex says otherwise.
         let main = self.main.as_ref().and_then(|m| self.threads.get(m));
         let model = state.model.as_ref();
         let model = model.or(main.and_then(|m| m.model.as_ref()));
@@ -628,7 +574,6 @@ impl Decoder {
         }
     }
 
-    /// How most models report subagents.
     fn activity(&mut self, thread: &str, item: &Value) {
         let Some(id) = item["agentThreadId"].as_str() else {
             return;
@@ -651,7 +596,6 @@ impl Decoder {
         }
     }
 
-    /// How older models report them.
     fn collaboration(&mut self, thread: &str, item: &Value) {
         if item["tool"] == "spawnAgent" {
             let parent = self.agent(thread);
@@ -667,7 +611,6 @@ impl Decoder {
                 Some("completed") => AgentStatus::Done,
                 Some("errored") => AgentStatus::Failed,
                 Some("interrupted" | "shutdown") => AgentStatus::Stopped,
-                // Its own thread says when it works.
                 _ => continue,
             };
             self.finish_subagent(id, status);
@@ -704,7 +647,6 @@ impl Decoder {
         }
     }
 
-    /// Change a subagent, making it known first if need be.
     fn subagent(&mut self, id: &str, change: impl FnOnce(&mut Subagent)) {
         let known = self.threads.contains_key(id);
         let state = self.threads.entry(id.into()).or_default();
@@ -744,8 +686,6 @@ impl Decoder {
         self.subagent(id, |s| s.status = status);
     }
 
-    /// `None` for the main thread, else the subagent's key. An unknown thread is a
-    /// subagent whose introduction is still to come, or never does.
     fn agent(&mut self, thread: &str) -> Option<String> {
         if thread.is_empty() || self.main.is_none() || self.is_main(thread) {
             return None;
@@ -776,7 +716,6 @@ impl Decoder {
         }
     }
 
-    /// Subagents of stopped work whose turns begin only after the next prompt.
     fn stop_late_starters(&mut self) {
         for (id, state) in &mut self.threads {
             let starting = state.subagent.status == AgentStatus::Starting;
@@ -798,7 +737,6 @@ impl Decoder {
             true => TurnOutcome::Interrupted,
             false => outcome,
         };
-        // Codex sends no `item/completed` for work it abandons. Subagents may go on.
         let stopped = outcome == TurnOutcome::Interrupted;
         self.close_open(stopped, |agent, threads| match agent {
             Some(id) => !threads[id].subagent.status.is_active(),
@@ -811,8 +749,6 @@ impl Decoder {
         self.out.push(Event::TurnEnded(outcome));
     }
 
-    /// Close the items and requests of the agents `of` picks. `stopped` also ends the
-    /// commands behind them; after a normal end they are meant to go on.
     fn close_open(
         &mut self,
         stopped: bool,
@@ -857,7 +793,6 @@ impl Decoder {
         }
     }
 
-    /// A notice about a thread, if it is one that hush shows.
     fn thread_notice(&mut self, thread: &str, level: NoticeLevel, text: String) {
         let known = self.threads.contains_key(thread) && !self.is_main(thread);
         self.push_notice(known.then(|| thread.into()), level, text);

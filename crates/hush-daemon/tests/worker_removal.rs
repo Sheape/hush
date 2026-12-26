@@ -1,5 +1,3 @@
-//! A job can start between the client's confirmation and the hub's next call.
-
 mod support;
 
 use hush_core::{

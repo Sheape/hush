@@ -6,8 +6,6 @@ use gpui_kit::{
 };
 use std::time::Duration;
 
-/// A bar: the filled part is what is left, the hatched rest is used up. It eases to a
-/// new value.
 #[derive(IntoElement)]
 pub struct Meter {
     id: ElementId,
@@ -19,7 +17,6 @@ pub struct Meter {
 }
 
 impl Meter {
-    /// `filled` is 0 to 100. The label is for screen readers.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, filled: f32) -> Self {
         Self {
             id: id.into(),
@@ -34,12 +31,10 @@ impl Meter {
         self.color = color;
         self
     }
-    /// A mark to compare the fill with, 0 to 100, such as the time left.
     pub fn tick(mut self, at: Option<f32>) -> Self {
         self.tick = at.map(|at| at.clamp(0., 100.));
         self
     }
-    /// 8 px unless told otherwise.
     pub fn height(mut self, height: impl Into<Pixels>) -> Self {
         self.height = height.into();
         self
@@ -64,7 +59,7 @@ impl RenderOnce for Meter {
             };
             (color, theme.muted, theme.foreground)
         };
-        let scale = window.scale_factor(); // the hatching counts device pixels
+        let scale = window.scale_factor();
         let tick = self.tick;
         div()
             .id(self.id)
@@ -85,7 +80,6 @@ impl RenderOnce for Meter {
                         window.paint_quad(fill(bounds, muted).corner_radii(radius));
                         window.paint_quad(fill(bounds, hatch).corner_radii(radius));
                         if filled > 0. {
-                            // Never narrower than round, or the corners turn inside out.
                             let width = (bounds.size.width * (filled / 100.))
                                 .max(bounds.size.height)
                                 .min(bounds.size.width);

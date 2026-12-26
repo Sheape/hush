@@ -1,5 +1,3 @@
-//! Who gets in, and what they may do.
-
 mod common;
 
 use common::*;
@@ -55,7 +53,6 @@ async fn a_paired_device_stays_paired_until_revoked() {
     };
     let link: PairingUrl = url.parse().unwrap();
     assert_eq!(link.endpoint(), tcp(f.tcp));
-    // As someone might type it.
     let typed = link.code.to_lowercase().replace('-', " ");
     let paired = pair(&link.endpoint(), &typed, "Pixel\u{1b}[2J")
         .await
@@ -69,7 +66,6 @@ async fn a_paired_device_stays_paired_until_revoked() {
         "the token itself is on disk"
     );
 
-    // A daemon that starts later still knows the device.
     let restarted = Server::new(f.config.clone(), Arc::new(f.hub.clone())).unwrap();
     let addr = restarted
         .listen_tcp("127.0.0.1:0".parse().unwrap())
@@ -87,7 +83,6 @@ async fn a_paired_device_stays_paired_until_revoked() {
     assert_eq!(listed[0].name, "Pixel[2J");
     assert!(listed[0].connected && listed[0].last_seen.is_some());
 
-    // Revoking ends its connection at once, and it can still hear that it worked.
     let device = listed[0].id.clone();
     let revoke = Request::RevokeDevice { device };
     assert_eq!(phone.call(revoke).await, Ok(Response::Done));
@@ -95,8 +90,6 @@ async fn a_paired_device_stays_paired_until_revoked() {
     assert!(devices(&local).await.is_empty());
 }
 
-/// Closing a TCP connection that has something unread throws away what the other side has
-/// not read yet, such as this answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_busy_device_hears_that_it_revoked_itself() {
     let f = Fixture::new().await;
@@ -142,17 +135,14 @@ async fn a_revoked_device_cannot_come_back_with_a_code_it_kept() {
     assert_eq!(failure.code, ErrorCode::Unauthorized);
 }
 
-/// Whoever hangs up at once or never says a word must not keep the others out.
 #[tokio::test]
 async fn strangers_cannot_keep_a_paired_device_out() {
     let f = Fixture::new().await;
-    // So that the strangers have one address and the device another.
     let Ok(both) = f.server.listen_tcp_exposed("[::]:0".parse().unwrap()).await else {
-        return; // No IPv6 here.
+        return;
     };
     let paired = pair(&tcp(f.tcp), &f.code(), "Pixel").await.unwrap();
     for _ in 0..100 {
-        // Closed with a reset.
         let stream = TcpStream::connect(("127.0.0.1", both.port()))
             .await
             .unwrap();
@@ -160,7 +150,6 @@ async fn strangers_cannot_keep_a_paired_device_out() {
     }
     let mut silent = vec![];
     for _ in 0..100 {
-        // Those that are turned away may hear of it here already.
         silent.extend(TcpStream::connect(("127.0.0.1", both.port())).await);
     }
     let before = std::time::Instant::now();
@@ -182,7 +171,6 @@ async fn wrong_credentials_are_refused() {
         }
         refused(endpoint, Credential::Agent("nobody's".into())).await;
     }
-    // Agents run on the daemon's own machine.
     refused(tcp(f.tcp), Credential::Agent(AGENT_TOKEN.into())).await;
     assert_eq!(f.hub.run(|hub| hub.clients()).await, 0);
 }
@@ -207,10 +195,8 @@ async fn guessing_pairing_codes_is_stopped_before_it_gets_anywhere() {
     for guess in 0..5 {
         pairing_error(f.tcp, &format!("AAAA-AAA{guess}")).await;
     }
-    // Not even the right code tells a guesser anything now.
     let failure = pairing_error(f.tcp, &code).await;
     assert!(failure.message.contains("Too many"), "{failure}");
-    // It is still good for someone else.
     pair(&f.unix(), &code, "not the guesser").await.unwrap();
 }
 
@@ -237,8 +223,6 @@ async fn agents_can_only_use_their_tools_and_others_cannot() {
     let failure = user.call(tool()).await.unwrap_err();
     assert_eq!(failure.code, ErrorCode::Forbidden);
 }
-
-// Below the client ------------------------------------------------------------------
 
 type Raw = WebSocketStream<TcpStream>;
 
@@ -268,8 +252,6 @@ async fn next_as<T: serde::de::DeserializeOwned>(socket: &mut Raw) -> T {
     }
 }
 
-/// Whether the daemon hung up, saying "too big" if the message got through before
-/// the reset that follows.
 async fn hung_up(socket: &mut Raw) -> bool {
     loop {
         match socket.next().await {
@@ -280,7 +262,6 @@ async fn hung_up(socket: &mut Raw) -> bool {
     }
 }
 
-/// The start of a frame that claims `len` bytes and never sends them.
 async fn announce(socket: &mut Raw, len: usize) {
     use tokio::io::AsyncWriteExt;
     let mut header = vec![0x81, 0x80 | 127];
@@ -291,7 +272,6 @@ async fn announce(socket: &mut Raw, len: usize) {
 
 #[tokio::test]
 async fn a_frame_is_refused_by_its_announced_size() {
-    // Long enough that only the size can be the reason to hang up.
     let mut limits = quick();
     limits.heartbeat.dead = Duration::from_secs(60);
     limits.greeting = Duration::from_secs(60);
@@ -310,7 +290,6 @@ async fn a_frame_is_refused_by_its_announced_size() {
     let mut device = raw(f.tcp).await;
     let greeting = send_hello(&mut device, token).await;
     assert!(matches!(greeting, Greeting::Welcome(_)));
-    // More than a stranger may send is fine now.
     let request = Request::Search {
         text: "x".repeat(2 * MAX_GREETING),
     };
@@ -349,7 +328,6 @@ async fn web_pages_cannot_connect() {
 #[tokio::test]
 async fn other_versions_get_an_answer_they_can_show() {
     let f = Fixture::new().await;
-    // A protocol whose greeting this daemon cannot even parse.
     let mut socket = raw(f.tcp).await;
     let hello = r#"{"protocol": 99, "auth": "telepathy"}"#;
     socket.send(Message::text(hello)).await.unwrap();
@@ -359,7 +337,6 @@ async fn other_versions_get_an_answer_they_can_show() {
     assert_eq!(code, ErrorCode::Unsupported);
     assert!(message.contains("Update the hush daemon"), "{message}");
 
-    // A request from the future does not cost the connection.
     let mut socket = raw(f.tcp).await;
     send_hello(&mut socket, f.device().await).await;
     let call = r#"{"id": 3, "request": {"do": "make_coffee", "cups": 2}}"#;

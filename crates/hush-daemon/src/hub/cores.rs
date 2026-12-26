@@ -1,19 +1,14 @@
-//! Core claims. One agent holds at most one set of cores per machine, and no two agents
-//! hold the same core.
-
 use super::{Answered, Hub, tools::answer};
 use hush_core::{event::Event, fleet::*, ids::*, time::Timestamp};
 use hush_fleet::cores::{Hold, choose};
 
 impl Hub {
-    /// The cores an agent has claimed on a machine.
     pub(super) fn held(&self, agent: AgentId, machine: MachineId) -> Option<CoreSet> {
         let mut leases = self.state.leases.values();
         let lease = leases.find(|l| l.agent == agent && l.machine == machine);
         lease.map(|l| l.cores.clone())
     }
 
-    /// Cores claimed by others or given to their running jobs.
     pub(super) fn taken(&self, machine: MachineId, except: Option<AgentId>) -> CoreSet {
         let leases = self.state.leases.values();
         let leases = leases.filter(|l| l.machine == machine && Some(l.agent) != except);
@@ -27,14 +22,11 @@ impl Hub {
             .collect()
     }
 
-    /// Build jobs an agent's session may run at once. Without a claim, about half of the
-    /// machine, so that a build leaves room for others.
     pub(super) fn build_slots(&self, held: Option<&CoreSet>) -> usize {
         let all = std::thread::available_parallelism().map_or(4, usize::from);
         held.map_or((all / 2).max(2), CoreSet::len)
     }
 
-    /// Record a claim, in place of the agent's earlier one there.
     pub(super) fn claim(
         &mut self,
         agent: AgentId,
@@ -89,7 +81,6 @@ impl Hub {
         reply: Answered,
     ) {
         if self.live.get(&caller).is_none_or(|l| l.turn.is_none()) {
-            // Claims are released when a turn ends, so this one would stay.
             return answer(reply, Err("You can only hold cores during a turn.".into()));
         }
         let request = match (count, cores) {
@@ -137,8 +128,6 @@ impl Hub {
         }
     }
 
-    /// Bring a running session in line with what its agent holds, then say whether the
-    /// kernel keeps it there.
     pub(super) fn hold(
         &mut self,
         agent: AgentId,
@@ -156,7 +145,6 @@ impl Hub {
         let live = self.live.get_mut(&agent);
         let live = live.filter(|l| machine == self.host.machine && l.commands.is_some());
         let Some(live) = live else {
-            // Jobs there, and a session that starts later, are bound from the outset.
             return then(enforces && cores.is_some());
         };
         if let Some(jobserver) = &mut live.jobserver
@@ -172,7 +160,6 @@ impl Hub {
         };
         self.spawn(pin, move |hub, held| {
             if hub.held(agent, machine) != cores {
-                // Another claim came in between, and its pin may have been the earlier.
                 return hub.hold(agent, machine, then);
             }
             if let Ok(Err(error)) = &held {

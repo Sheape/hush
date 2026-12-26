@@ -1,5 +1,3 @@
-//! Build tools really keep to the pool, also when it changes under them.
-
 #[path = "support/fake_ssh.rs"]
 #[allow(unused_imports)]
 mod fake_ssh;
@@ -14,8 +12,6 @@ use std::{
 };
 use tokio::process::{Child, Command};
 
-/// A cargo project of `count` independent packages whose build scripts each hold a slot
-/// for a while and record when.
 fn project(dir: &Path, count: usize) {
     fs::write(
         dir.join("Cargo.toml"),
@@ -51,7 +47,6 @@ fn cargo(dir: &Path, log: &Path, env: &[(String, String)]) -> Command {
         .current_dir(dir)
         .env("CARGO_TARGET_DIR", dir.join("target"))
         .env("LOG", log)
-        // Cargo hands its own jobserver to these tests.
         .env_remove("CARGO_MAKEFLAGS")
         .env_remove("MAKEFLAGS")
         .env_remove("MFLAGS")
@@ -60,7 +55,6 @@ fn cargo(dir: &Path, log: &Path, env: &[(String, String)]) -> Command {
     cargo
 }
 
-/// (time in µs, running after it) for every start and end.
 fn running(log: &Path) -> Vec<(u64, i32)> {
     let text = fs::read_to_string(log).unwrap_or_default();
     let mut events: Vec<(u64, i32)> = text
@@ -102,7 +96,6 @@ async fn cargo_builds_share_a_pool_and_follow_its_size() {
     dirs.iter().for_each(|d| project(d.path(), 16));
     let mut server = Jobserver::new(&Scope::agent(AgentId::new()), 3).unwrap();
 
-    // A larger number that cargo must not follow while there is a pool.
     let mut env = build_env(3, Some(&server));
     env.push(("CARGO_BUILD_JOBS".into(), "8".into()));
     let mut builds = dirs
@@ -119,13 +112,11 @@ async fn cargo_builds_share_a_pool_and_follow_its_size() {
     for build in &mut builds {
         assert!(build.wait().await.unwrap().success());
     }
-    // Two builds, each with a slot of its own besides the pool's 2, then 6.
     let (before, after): (Vec<_>, Vec<_>) = running(&log).iter().partition(|e| e.0 < grown);
     let (small, large) = (peak(&before), peak(&after));
     assert!((3..=4).contains(&small), "{small} at once with 3 slots");
     assert!((5..=8).contains(&large), "{large} at once with 7 slots");
 
-    // The environment still says 3 and 8.
     server.resize(2).unwrap();
     let log = logs.path().join("shrunk");
     let again = tempfile::tempdir().unwrap();
@@ -148,7 +139,6 @@ async fn slots_of_killed_builds_can_be_put_back() {
     })
     .await;
     build.kill().await.unwrap();
-    // The build scripts it had started end by themselves.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     server.refill().unwrap();
 
@@ -158,7 +148,6 @@ async fn slots_of_killed_builds_can_be_put_back() {
     assert_eq!(peak(&running(&log)), 3);
 }
 
-/// A daemon that is killed cannot clean up after itself.
 #[test]
 fn pools_without_an_owner_are_swept_and_others_kept() {
     let mine = Jobserver::new(&Scope::agent(AgentId::new()), 2).unwrap();
@@ -176,7 +165,6 @@ fn pools_without_an_owner_are_swept_and_others_kept() {
         run("touch", &[&long_ago[..], &[path.as_os_str()]].concat());
     }
 
-    // Once per process, so it takes another one: this test binary, running nothing slow.
     let again = std::env::current_exe().unwrap();
     run(
         again.to_str().unwrap(),
@@ -191,8 +179,6 @@ fn one_more_pool() {
     Jobserver::new(&Scope::agent(AgentId::new()), 1).unwrap();
 }
 
-/// Agents can write where the pool lies. One that puts another FIFO there must not make
-/// whoever resizes the pool wait for it.
 #[test]
 fn a_pool_that_was_replaced_does_not_block() {
     let mut server = Jobserver::new(&Scope::agent(AgentId::new()), 3).unwrap();
@@ -226,7 +212,6 @@ async fn an_old_make_is_recognised() {
     }
 }
 
-/// Where the installed make is new enough, it must take the pool as we announce it.
 #[tokio::test]
 async fn make_draws_from_the_pool() {
     let path = std::env::var_os("PATH").unwrap();

@@ -1,8 +1,3 @@
-//! Seeded choices. Each feature draws from its own stream, so adding a hat
-//! doesn't reshuffle everyone's nose.
-
-/// The independent streams of one seed. The discriminants are part of the
-/// seed-to-face mapping: never renumber them.
 #[derive(Clone, Copy)]
 pub enum Stream {
     Scheme = 1,
@@ -21,11 +16,9 @@ pub enum Stream {
     Garment = 14,
     Mark = 15,
     Pose = 16,
-    /// The wobble of the pen itself.
     Hand = 17,
 }
 
-/// SplitMix64.
 pub struct Rng(u64);
 
 impl Rng {
@@ -42,17 +35,14 @@ impl Rng {
         (self.next() % u64::from(n)) as u32
     }
 
-    /// True `percent` times in a hundred.
     pub fn chance(&mut self, percent: u32) -> bool {
         self.below(100) < percent
     }
 
-    /// Uniform in `-1.0..1.0`.
     pub fn signed(&mut self) -> f32 {
         (self.next() >> 40) as f32 / (1u32 << 23) as f32 - 1.0
     }
 
-    /// A weighted choice. At least one item must have a non-zero weight.
     pub fn pick<'a, T>(&mut self, items: &'a [T], weight: impl Fn(&T) -> u32) -> &'a T {
         let total = items.iter().map(&weight).sum();
         let mut at = self.below(total);

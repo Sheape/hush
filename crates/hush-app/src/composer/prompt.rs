@@ -1,6 +1,3 @@
-//! The field a message is written in, with its pictures and its draft. The composer
-//! and the page for a new thread share it.
-
 use super::{
     drafts::{self, Draft, Quote, Returned},
     images::{self, Picture},
@@ -29,13 +26,11 @@ use std::{
 pub(super) const TEXT: Rems = rems(15.5 / 14.);
 
 pub enum PromptEvent {
-    /// Enter was pressed.
     Submit,
     Edited,
 }
 
 pub struct Prompt {
-    /// The draft it edits.
     key: String,
     input: Entity<TextareaState>,
     quotes: Vec<Quote>,
@@ -45,7 +40,6 @@ pub struct Prompt {
     label: SharedString,
     lines: (usize, usize),
     compact: bool,
-    /// Pictures being read. A message without them would be sent by mistake.
     reading: Vec<Task<()>>,
     unread: usize,
     _subscriptions: [Subscription; 2],
@@ -60,7 +54,6 @@ impl Prompt {
         let input = cx.new(|cx| {
             let mut input = TextareaState::new(window, cx)
                 .auto_grow(rows, 8)
-                // Shift+Enter still breaks the line. A phone has only the one key.
                 .submit_on_enter(!is_touch(cx))
                 .default_value(draft.text);
             input.set_selections(vec![(end..end, false)], cx);
@@ -152,7 +145,6 @@ impl Prompt {
         !self.input.read(cx).value().trim().is_empty()
     }
 
-    /// A quote alone asks for nothing.
     pub fn is_empty(&self, cx: &App) -> bool {
         !self.has_images() && !self.has_words(cx)
     }
@@ -168,7 +160,6 @@ impl Prompt {
         }
     }
 
-    /// The message as it stands. `None` while there is nothing to send, or not yet.
     pub fn message(&mut self, cx: &mut Context<Self>) -> Option<Draft> {
         if self.unread > 0 {
             self.complain(
@@ -189,7 +180,6 @@ impl Prompt {
         self.edited(cx);
     }
 
-    /// Say why nothing was sent, below the text.
     pub fn complain(&mut self, why: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.problem = Some(why.into());
         cx.notify();
@@ -243,7 +233,6 @@ impl Prompt {
         }
     }
 
-    /// Read pictures in the background and attach them.
     fn add(
         &mut self,
         pictures: Vec<impl FnOnce() -> Result<Picture, String> + Send + 'static>,
@@ -286,7 +275,6 @@ impl Prompt {
         self.add(paths.iter().map(read).collect(), cx);
     }
 
-    /// Whether there was a picture to take. Text is left to the field.
     fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
         let mut found = false;
         for entry in item.entries() {
@@ -438,7 +426,6 @@ fn is_picture(path: &Path) -> bool {
     extension.is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp"].contains(&e.as_str()))
 }
 
-/// Lets files be dropped anywhere on `element`, which holds this prompt.
 pub fn takes_files(element: Stateful<Div>, prompt: &Entity<Prompt>, cx: &App) -> Stateful<Div> {
     let (prompt, accent) = (prompt.downgrade(), cx.theme().primary);
     element

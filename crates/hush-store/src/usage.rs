@@ -1,5 +1,3 @@
-//! Usage records and the sums over them.
-
 use crate::{Error, Result, Store, read::id};
 use hush_core::{
     harness::HarnessKind,
@@ -10,14 +8,12 @@ use hush_protocol::usage::{Group, Query, Row};
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
-/// [`UsageTotal::add`] in SQL. A test holds the two together.
 const TOTAL: &str = "
     coalesce(sum(input), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0),
     coalesce(sum(output), 0), coalesce(sum(reasoning), 0), coalesce(sum(micro_usd), 0),
     coalesce(max(estimated), 0),
     coalesce(max(micro_usd IS NULL AND input + cache_read + cache_write + output > 0), 0)";
 
-/// Read [`TOTAL`] from the columns starting at `at`.
 fn total(row: &rusqlite::Row, at: usize) -> rusqlite::Result<UsageTotal> {
     Ok(UsageTotal {
         tokens: Tokens {
@@ -34,9 +30,6 @@ fn total(row: &rusqlite::Row, at: usize) -> rusqlite::Result<UsageTotal> {
 }
 
 impl Store {
-    /// Totals of the records from `query.from` up to but not including `query.to`,
-    /// ordered by the groups as [`Row`] lists them. Groups without records are
-    /// absent. Deleted threads and their agents still count.
     pub fn usage(&self, query: &Query) -> Result<Vec<Row>> {
         let day = format!("date(at / 1000 + {}, 'unixepoch')", query.utc_offset_secs);
         let column = |group, sql| {
@@ -86,8 +79,6 @@ impl Store {
     }
 }
 
-/// Store a record, replacing the one with the same key, and return the agent's
-/// total with it.
 pub(crate) fn put(tx: &Connection, r: &UsageRecord) -> Result<UsageTotal> {
     let agent = r.agent.to_string();
     tx.prepare_cached(
@@ -121,7 +112,6 @@ pub(crate) fn put(tx: &Connection, r: &UsageRecord) -> Result<UsageTotal> {
         .query_row([agent], |row| total(row, 0))?)
 }
 
-/// Totals of every agent that has records and whose thread still exists.
 pub(crate) fn totals(conn: &Connection) -> Result<BTreeMap<AgentId, UsageTotal>> {
     let sql = format!(
         "SELECT agent, {TOTAL} FROM usage

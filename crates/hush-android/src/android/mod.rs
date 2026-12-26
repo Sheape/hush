@@ -1,5 +1,3 @@
-//! The process on Android: what Java calls, what is asked of Java, and the window.
-
 mod java;
 
 use crate::{
@@ -36,26 +34,21 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-/// Lives as long as the process, which may have a service and no window.
 struct Process {
     link: Arc<Link>,
     prefs: PathBuf,
     cache: PathBuf,
     text_scale: f32,
-    /// For the window, which may come later.
     calls: mpsc::UnboundedSender<Call>,
     waiting: Mutex<Option<mpsc::UnboundedReceiver<Call>>>,
 }
 
-/// What an Android intent asks the window for.
 enum Call {
     Open(ThreadId, Option<RequestId>),
     Pair(PairingUrl),
 }
 
 static PROCESS: OnceLock<Process> = OnceLock::new();
-
-// From Java -----------------------------------------------------------------------------
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_hush_Phone_start<'a>(
@@ -164,8 +157,6 @@ fn ask_window(call: Call) {
     }
 }
 
-// To Java -------------------------------------------------------------------------------
-
 #[derive(Debug)]
 struct Android;
 
@@ -224,8 +215,6 @@ impl Device for Android {
         tell("say", &[words.unwrap_or_default()]);
     }
 }
-
-// The window ----------------------------------------------------------------------------
 
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
@@ -287,7 +276,6 @@ fn open(process: &'static Process, cx: &mut App) {
     .detach();
 }
 
-/// Scripts whose fonts the port looks for under names that newer Androids do not have.
 fn more_fonts(cx: &App) {
     let fonts = ["NotoNaskhArabicUI-Regular", "NotoSansDevanagariUI-VF"].iter();
     let fonts = fonts.filter_map(|name| {
@@ -303,7 +291,6 @@ fn more_fonts(cx: &App) {
     }
 }
 
-/// The port's new windows take Android to be light until that changes.
 fn night() {
     use gpui_mobile::android::{jni as port, window::WindowAppearance};
     if port::query_night_mode_via_jni()
@@ -313,7 +300,6 @@ fn night() {
     }
 }
 
-/// Android draws its own bars above and below. They take the theme's colours.
 fn bars(cx: &mut App) {
     use gpui_mobile::{StatusBarContentStyle, SystemChromeStyle, android::jni as port};
     let paint = |cx: &App| {
@@ -336,7 +322,6 @@ fn bars(cx: &mut App) {
         .detach();
 }
 
-/// What the settings say of notifications.
 fn notifications(cx: &App) -> impl IntoElement + use<> {
     let button = |id: &'static str, label: &'static str, method: &'static str| {
         let button = Button::new(id).outline().label(label).for_fingers(cx);

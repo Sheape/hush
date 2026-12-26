@@ -1,6 +1,3 @@
-//! The faces of a thread: who takes part, how they are doing, and who the user looks
-//! at and talks to.
-
 use super::{EditAgent, Focused, ShowEveryone, forms, is_active, role, state};
 use crate::{
     fleet::{self, Fleet, FleetExt as _, Of, Topic},
@@ -33,13 +30,11 @@ use std::collections::HashSet;
 
 pub const HEIGHT: f32 = 52.;
 
-/// Faces shown behind an agent before the rest becomes a number.
 const CHILDREN: usize = 6;
 
 pub struct Strip {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// Agents whose subagents are all shown.
     unfolded: HashSet<AgentId>,
     scroll: ScrollHandle,
     revealed: Option<AgentId>,
@@ -83,7 +78,6 @@ impl Strip {
             .into_any_element()
     }
 
-    /// Everyone started by `parent`, directly or not.
     fn children(
         &self,
         fleet: &Fleet,
@@ -100,7 +94,6 @@ impl Strip {
             .collect();
         let all = children.len();
         if all > CHILDREN && !self.unfolded.contains(&parent) {
-            // Those that have finished make room first. The rest keep their places.
             let mut spare = all - (CHILDREN - 1);
             for active in [false, true] {
                 children.retain(|agent| {
@@ -148,7 +141,6 @@ impl Strip {
     }
 }
 
-/// A rounded, selectable place for a face and words.
 fn pill(id: impl Into<ElementId>, on: bool, cx: &App) -> ObservedElement<Stateful<Div>> {
     let theme = cx.theme();
     h_flex()
@@ -174,7 +166,6 @@ fn pill(id: impl Into<ElementId>, on: bool, cx: &App) -> ObservedElement<Statefu
         .focus_visible(|this| this.border_color(theme.ring))
 }
 
-/// What a mode calls the state of an agent that has not started yet.
 pub fn words(agent: &Of<Agent>, thread: Option<&Thread>) -> &'static str {
     let (_, words, _) = state(agent);
     let Some(thread) = thread.filter(|_| agent.status == AgentStatus::Idle) else {
@@ -193,14 +184,11 @@ pub fn words(agent: &Of<Agent>, thread: Option<&Thread>) -> &'static str {
     }
 }
 
-/// What it is at, or why it does not go on.
 pub fn doing(agent: &Of<Agent>) -> Option<String> {
     let activity = agent.activity.as_ref().filter(|_| is_active(agent));
     agent.problem.as_ref().or(activity).cloned()
 }
 
-/// An agent by face, name and state. A click shows only what concerns it; another
-/// click, everyone.
 pub fn member(
     agent: &Of<Agent>,
     thread: Option<&Thread>,
@@ -271,8 +259,6 @@ pub fn member(
         .into_any_element()
 }
 
-/// Changes who the chosen agent is. Stands apart from the faces, so that they stay
-/// where they are when it appears.
 pub fn edit(agent: AgentId, cx: &App) -> Button {
     Button::new("edit-agent")
         .ghost()
@@ -284,8 +270,6 @@ pub fn edit(agent: AgentId, cx: &App) -> Button {
         .on_click(move |_, window, cx| forms::persona(agent, window, cx))
 }
 
-/// A subagent, or a lane that does not fit: a small face, named on hover here and by
-/// the tree in the side panel.
 pub fn face(agent: &Of<Agent>, focused: &Entity<Focused>, cx: &App) -> AnyElement {
     let id = agent.id;
     let (_, words, ring) = state(agent);
@@ -321,7 +305,6 @@ pub fn menu(
     agent: &Of<Agent>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (id, daemon) = (agent.id, agent.daemon);
-    // hush cannot stop what runs inside another agent's harness.
     let can_stop = is_active(agent) && agent.origin != AgentOrigin::Native;
     move |menu, _, cx| {
         menu.item(

@@ -1,5 +1,3 @@
-//! What the animals share: eyes, crab mouths, and things that show a mood.
-
 use super::Mood;
 use crate::{
     curve::through,
@@ -8,9 +6,7 @@ use crate::{
 };
 
 pub struct Eyes {
-    /// The same on both sides, so highlights fall from one light.
     pub both: &'static [Mark],
-    /// Mirrored for the far eye.
     pub mirrored: &'static [Mark],
 }
 
@@ -50,7 +46,6 @@ pub fn eyes(mood: Mood) -> Eyes {
     Eyes { both, mirrored }
 }
 
-/// A crab's mouth, measured from between its eyes.
 pub fn mouth(mood: Mood) -> &'static [Mark] {
     match mood {
         Mood::Idle => &[Line(Tone::Ink, 5.0, through![-8 9, -3 14, 4 14, 9 8])],
@@ -70,7 +65,6 @@ pub fn mouth(mood: Mood) -> &'static [Mark] {
 
 const SLATE: Tone = Tone::Paint(0x7F849C);
 
-/// The back of a laptop, wide enough to hide whatever is typing.
 pub const LAPTOP: [Mark; 4] = [
     Shape(
         SLATE,
@@ -84,7 +78,6 @@ pub const LAPTOP: [Mark; 4] = [
     Line(Tone::Paper, 5.0, through![121 191, 134 191]),
 ];
 
-/// Letters breathed out by a sleeper, up and to the right.
 pub const ZS: [Mark; 2] = [
     Line(Tone::Ink, 5.0, through![168 62, 186 60 K, 171 80 K, 190 78]),
     Line(Tone::Ink, 4.2, through![152 40, 165 38 K, 154 53 K, 167 51]),

@@ -1,5 +1,3 @@
-//! Years of work: many projects with thousands of threads, to see how lists cope.
-
 use super::state;
 use hush_core::{
     agent::AgentStatus,
@@ -18,7 +16,6 @@ const TITLES: [&str; 6] = [
     "Release notes",
 ];
 
-/// The made-up fleet with `projects` more projects of `threads` threads each.
 pub fn many(projects: u32, threads: u32) -> Vec<View> {
     let mut views = state::views();
     let state = &mut views[0].state;

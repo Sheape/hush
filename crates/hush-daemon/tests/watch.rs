@@ -220,7 +220,6 @@ async fn one_overdue_check_on_restart_then_pause_if_interrupted() {
         let mut state = store.snapshot().unwrap().1;
         let mut t = state.threads.remove(&thread).unwrap();
         t.watch.as_mut().unwrap().next = Timestamp(0);
-        // Ticks must not start the machine sampler in this test.
         let mut machine = state.machines.remove(&here()).unwrap();
         machine.link = MachineLink::Daemon {
             address: "fixture".into(),

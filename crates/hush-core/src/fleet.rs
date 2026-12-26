@@ -1,5 +1,3 @@
-//! Machines, their cores and memory, who holds which core, and dispatched jobs.
-
 use crate::{harness::HarnessStatus, ids::*, time::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
@@ -9,7 +7,6 @@ pub struct Machine {
     pub id: MachineId,
     pub name: String,
     pub link: MachineLink,
-    /// Agents may send compile jobs here.
     pub accepts_jobs: bool,
     #[serde(default)]
     pub info: Option<MachineInfo>,
@@ -20,11 +17,10 @@ pub struct Machine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MachineLink {
-    /// The machine the daemon itself runs on.
     Local,
-    /// Another hush daemon.
-    Daemon { address: String },
-    /// No daemon there: hush probes it and runs jobs over ssh.
+    Daemon {
+        address: String,
+    },
     Ssh {
         destination: String,
         #[serde(default)]
@@ -58,8 +54,6 @@ pub enum Os {
 }
 
 impl Os {
-    /// Linux binds a process to its cores. macOS has no such call on Apple
-    /// Silicon, so a lease there only reserves the cores among hush's agents.
     pub fn enforces_leases(self) -> bool {
         matches!(self, Self::Linux)
     }
@@ -68,8 +62,6 @@ impl Os {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Core {
     pub index: u16,
-    /// Lowest index among the logical cores of the same physical core. Hyperthreads
-    /// share one, and are not always neighbours.
     pub physical: u16,
     pub class: CoreClass,
 }
@@ -80,17 +72,13 @@ pub enum CoreClass {
     Performance,
     Efficiency,
     LowPower,
-    /// All cores alike, or the machine does not say.
     Uniform,
 }
 
-/// One reading of a machine. Never stored: clients keep a short history.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachineSample {
     pub machine: MachineId,
     pub at: Timestamp,
-    /// Busy percent by position in [`MachineInfo::cores`]. Empty when the machine
-    /// can only report a total.
     pub cores: Vec<f32>,
     pub cpu_percent: f32,
     pub load1: f32,
@@ -99,21 +87,15 @@ pub struct MachineSample {
     pub agents: Vec<AgentLoad>,
 }
 
-/// What one agent's whole process tree is using.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentLoad {
     pub agent: AgentId,
-    /// 100 is one full core. Can exceed the sum of `cores`: processes that lived too
-    /// briefly to be seen, as compilers do, are counted but have no known core.
     pub cpu_percent: f32,
     pub memory_bytes: u64,
     pub processes: u32,
-    /// Core index and percent of that core. Only Linux says which core a process
-    /// ran on, so this is empty on macOS rather than guessed.
     pub cores: Vec<(u16, f32)>,
 }
 
-/// A set of logical core indices. Text form is the kernel's: `0-3,8`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct CoreSet(BTreeSet<u16>);
 
@@ -177,7 +159,6 @@ impl FromStr for CoreSet {
             let (a, b) = part.split_once('-').unwrap_or((part, part));
             let a: u16 = a.trim().parse().map_err(|_| bad())?;
             let b: u16 = b.trim().parse().map_err(|_| bad())?;
-            // Bounded so a typo cannot allocate millions of entries.
             if b < a || b >= 4096 {
                 return Err(bad());
             }
@@ -201,31 +182,25 @@ impl<'de> Deserialize<'de> for CoreSet {
     }
 }
 
-/// An agent's claim on particular cores. Leases on one machine never overlap.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoreLease {
     pub id: LeaseId,
     pub machine: MachineId,
     pub agent: AgentId,
     pub cores: CoreSet,
-    /// Why it wanted them, shown on hover.
     #[serde(default)]
     pub reason: Option<String>,
-    /// Given by the user, so it stays until the user takes it back. One that an agent
-    /// claimed itself ends with its turn.
     #[serde(default)]
     pub by_user: bool,
     pub since: Timestamp,
 }
 
-/// What an agent asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "want", rename_all = "snake_case")]
 pub enum CoreRequest {
     Exact {
         cores: CoreSet,
     },
-    /// Any `count` free cores, `prefer`red class first.
     Count {
         count: u16,
         #[serde(default)]
@@ -233,8 +208,6 @@ pub enum CoreRequest {
     },
 }
 
-/// A command as it could be typed. Arguments that a shell would take apart are quoted, so
-/// that `rm "a b"` does not look like `rm a b`.
 pub fn command_line(argv: &[String]) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c);
     let words = argv
@@ -246,7 +219,6 @@ pub fn command_line(argv: &[String]) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-/// A command run on a fleet machine for an agent, usually a build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
     pub id: JobId,
@@ -264,14 +236,9 @@ pub struct Job {
 pub enum JobState {
     Syncing,
     Running,
-    Exited {
-        code: i32,
-    },
+    Exited { code: i32 },
     Cancelled,
-    /// It never ran, or contact was lost and the result is unknown.
-    Failed {
-        reason: String,
-    },
+    Failed { reason: String },
 }
 
 impl JobState {

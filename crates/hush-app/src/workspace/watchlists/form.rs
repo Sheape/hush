@@ -1,5 +1,3 @@
-//! What to watch, how often and by whom, with what that means before it starts.
-
 use super::{
     detail::{cost, heading},
     is_busy, key, watched, words,
@@ -60,13 +58,11 @@ pub enum FormEvent {
 }
 
 pub struct Form {
-    /// The thread whose watch this changes. A new one has none yet.
     changes: Option<ThreadId>,
     kind: WatchKind,
     name: Entity<InputState>,
     instruction: Entity<TextareaState>,
     every: Choices<u32>,
-    /// The interval is the user's own, not the usual one for the kind.
     timed: bool,
     threads: Vec<Choice<ThreadId>>,
     thread: Choices<ThreadId>,
@@ -77,7 +73,6 @@ pub struct Form {
 
 impl EventEmitter<FormEvent> for Form {}
 
-/// Conversations that can keep a watch: one agent, a folder the user trusts, none yet.
 fn free_threads(cx: &App) -> Vec<Choice<ThreadId>> {
     let fleet = cx.fleet();
     let mut threads: Vec<_> = fleet
@@ -278,7 +273,6 @@ impl Form {
         cx.notify();
     }
 
-    /// Conversations come and go while the form is open.
     fn follow_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let threads = free_threads(cx);
         if threads == self.threads {
@@ -346,8 +340,6 @@ impl Form {
             .on_click(cx.listener(move |this, _, window, cx| this.set_kind(kind, window, cx)))
     }
 
-    /// Who will do it, what they may do and what it uses. Nothing starts before the user
-    /// has seen this.
     fn terms(&self, thread: ThreadId, cx: &App) -> Option<impl IntoElement + use<>> {
         let fleet = cx.fleet();
         let thread = fleet.thread(thread)?;

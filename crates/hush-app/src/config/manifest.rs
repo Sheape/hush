@@ -1,6 +1,3 @@
-//! The manifest as text: highlighted, checked while typing, and saved only over what
-//! was read.
-
 use super::{
     SaveManifest,
     model::{Config, Replaced, Saved},
@@ -30,9 +27,7 @@ use hush_sync::ManifestError;
 pub struct ManifestPane {
     config: Entity<Config>,
     editor: Entity<EditorState>,
-    /// What the editor marks as wrong at the moment.
     marked: Option<ManifestError>,
-    /// Someone else's version beside the draft, while the user looks at it.
     difference: Option<SharedString>,
     _subscriptions: [Subscription; 3],
 }
@@ -75,7 +70,6 @@ impl ManifestPane {
         this
     }
 
-    /// Underline the line that is wrong.
     fn mark(&mut self, cx: &mut Context<Self>) {
         let config = self.config.read(cx);
         if config.theirs.is_none() {
@@ -326,7 +320,6 @@ impl Render for ManifestPane {
     }
 }
 
-/// The line of a thing's table, counted from 1.
 fn place_of(toml: &str, what: &Find) -> Option<usize> {
     let kind = match what.subject {
         Subject::Harness => "harness",

@@ -1,6 +1,3 @@
-//! The cores of one machine: who holds them, what runs on them, and claiming them by
-//! mouse or keyboard. Painted as one element, because many machines change every second.
-
 mod details;
 pub mod layout;
 pub mod load;
@@ -26,15 +23,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the levels take to reach a new reading.
 const EASE: Duration = Duration::from_millis(300);
-/// A pointer on its way across the page should not set off every machine.
 const HOVER: Duration = Duration::from_millis(140);
 
 const CONTEXT: &str = "CoreGrid";
 actions!(core_grid, [SelectAll, Open, Close]);
 
-/// Move to the next cell, or stretch the selection to it.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = core_grid, no_json)]
 struct Walk {
@@ -59,7 +53,6 @@ pub(super) fn init(cx: &mut App) {
     bind("escape", Close, Some(CONTEXT), cx);
 }
 
-/// The claim on a core.
 #[derive(Clone)]
 struct Holder {
     lease: LeaseId,
@@ -71,26 +64,19 @@ pub struct CoreGrid {
     machine: MachineId,
     daemon: DaemonId,
     info: Option<Rc<MachineInfo>>,
-    /// By position in [`MachineInfo::cores`], like the loads.
     holders: Vec<Option<Holder>>,
-    /// Empty until the machine has reported its cores.
     now: Vec<Parts>,
     before: Vec<Parts>,
     changed: Option<Instant>,
-    /// As laid out last, for where the pointer is and where the details go.
     layout: Rc<Layout>,
     width: Pixels,
     hovered: Option<usize>,
-    /// The details of the hovered core are shown.
     lingered: bool,
     _linger: Option<Task<()>>,
-    /// Where the keyboard is, and the other end of what it or a drag selects.
     cursor: usize,
     anchor: Option<usize>,
-    /// The keyboard has moved the cursor, so its core's details are shown.
     walked: bool,
     dragging: bool,
-    /// The details stay and offer what can be done.
     claiming: Option<Claiming>,
     focus: FocusHandle,
     _blur: Subscription,
@@ -99,7 +85,6 @@ pub struct CoreGrid {
 impl CoreGrid {
     pub fn new(machine: MachineId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle().tab_stop(true).tab_index(0);
-        // The details are inside, so moving on to them does not count.
         let _blur = cx.on_focus_out(&focus, window, |this, _, _, cx| this.shut(cx));
         let mut grid = Self {
             machine,
@@ -126,13 +111,10 @@ impl CoreGrid {
         grid
     }
 
-    /// Whether there is a reading to show.
     pub fn is_measured(&self) -> bool {
         !self.now.is_empty()
     }
 
-    /// Take over the newest reading and claims. The page calls this for all machines at
-    /// once, so that they move together.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let fleet = cx.fleet();
         let Some(machine) = fleet.machine(self.machine) else {
@@ -184,7 +166,6 @@ impl CoreGrid {
         self.layout.clone()
     }
 
-    /// The layout at a width, kept until the width changes.
     fn layout_for(&mut self, width: Pixels) -> Rc<Layout> {
         if width == self.width && !self.layout.cells.is_empty() {
             self.layout.clone()
@@ -199,7 +180,6 @@ impl CoreGrid {
             .as_ref()
     }
 
-    /// The free cores that are selected, as places in the layout.
     fn selected(&self) -> Vec<usize> {
         let Some(anchor) = self.anchor else {
             return Vec::new();
@@ -207,8 +187,6 @@ impl CoreGrid {
         let free = |core: usize| self.holders.get(core).is_some_and(Option::is_none);
         self.layout.select(anchor, self.cursor, free)
     }
-
-    // Gestures ---------------------------------------------------------------------
 
     fn hover(&mut self, place: Option<usize>, cx: &mut Context<Self>) {
         if self.hovered == place {
@@ -255,7 +233,7 @@ impl CoreGrid {
 
     fn walk(&mut self, walk: &Walk, window: &Window, cx: &mut Context<Self>) {
         if !self.focus.is_focused(window) {
-            return cx.propagate(); // a button of the details has it
+            return cx.propagate();
         }
         let from = self.cursor;
         self.claiming = None;
@@ -265,7 +243,6 @@ impl CoreGrid {
         cx.notify();
     }
 
-    /// Offer what can be done with the selection, or with the core under the cursor.
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.layout.cells.is_empty() {
             return;
@@ -294,13 +271,11 @@ impl CoreGrid {
         self.claiming = None;
         self.anchor = None;
         self.walked = false;
-        // The pointer may rest on a core still. That is no wish to read about it.
         self.lingered = false;
         self.dragging = false;
         cx.notify();
     }
 
-    /// 0 when a reading has just come, 1 when the levels have arrived there.
     fn progress(&self, cx: &App) -> f32 {
         let Some(changed) = self.changed.filter(|_| !cx.reduce_motion()) else {
             return 1.;
@@ -357,7 +332,7 @@ impl Render for CoreGrid {
                 if this.focus.is_focused(window) {
                     this.open(window, cx);
                 } else {
-                    cx.propagate(); // to the focused button of the details
+                    cx.propagate();
                 }
             }))
             .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
@@ -370,7 +345,6 @@ impl Render for CoreGrid {
     }
 }
 
-/// The agents that hold cores of a machine or use some of it right now.
 pub(super) fn agents_on(machine: MachineId, cx: &App) -> Vec<AgentId> {
     let fleet = cx.fleet();
     let holders = fleet.leases().filter(|l| l.machine == machine);

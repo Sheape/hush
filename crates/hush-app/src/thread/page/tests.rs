@@ -20,7 +20,6 @@ fn page() -> impl Strategy<Value = String> {
     vec(line, 1..8).prop_map(|lines| lines.join("\n"))
 }
 
-/// A page and a part of it.
 fn selected() -> impl Strategy<Value = (String, Range<usize>)> {
     (
         page(),
@@ -80,7 +79,6 @@ proptest! {
         }
     }
 
-    /// Whatever became of the page, only the same words are ever replaced.
     #[test]
     fn a_passage_is_found_only_where_its_words_are((page, range) in selected(), other in page()) {
         let passage = Passage::new(1, &page, range).unwrap();
@@ -96,7 +94,6 @@ proptest! {
             kept.map(|(_, text)| text.as_str()).collect()
         };
         let words = compare(&old, &new);
-        // Two that have little in common stand one below the other.
         if words.iter().any(|(kind, text)| *kind == Kind::Same && text != "\n") {
             prop_assert_eq!(all(&words, Kind::Added), old.clone());
             prop_assert_eq!(all(&words, Kind::Removed), new.clone());
@@ -105,7 +102,6 @@ proptest! {
     }
 }
 
-/// Only what is near the window has fields, however far the user scrolled.
 #[cfg(feature = "shots")]
 #[gpui_kit::test]
 async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppContext) {

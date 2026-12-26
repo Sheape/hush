@@ -1,13 +1,8 @@
-//! Facts about the machine the daemon runs on.
-
 use hush_core::ids::MachineId;
 use hush_fleet::ssh::{Host, SshError};
 use std::time::Duration;
 use uuid::Uuid;
 
-/// The same for every daemon and probe that looks at this machine, whatever name or
-/// address it is reached by. Hashed, since the system's own id is meant to stay
-/// private. `fallback` stands in on a machine that has none.
 pub fn id(fallback: &str) -> MachineId {
     hashed(&system_id().unwrap_or_else(|| fallback.into()))
 }
@@ -17,8 +12,6 @@ fn hashed(system: &[u8]) -> MachineId {
     Uuid::new_v5(&HUSH, system).into()
 }
 
-/// The id and name of a machine reached over ssh, which hush need not be on. The id is
-/// the one a daemon there would give.
 pub async fn identify(host: &Host) -> Result<(MachineId, String), SshError> {
     const ASK: &str = r#"
 if [ "$(uname -s)" = Darwin ]; then
@@ -69,7 +62,6 @@ fn system_id() -> Option<Vec<u8>> {
     (!id.is_empty()).then(|| id.as_bytes().to_vec())
 }
 
-/// The host name without its domain.
 pub fn name() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: gethostname writes at most the given length.

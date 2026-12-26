@@ -1,6 +1,3 @@
-//! What every client relies on: any picture renders, is opaque, and survives
-//! being cropped to a circle.
-
 use hush_avatar::{Mascot, Mood, background, mascot, svg};
 use proptest::prelude::*;
 use resvg::{
@@ -23,8 +20,6 @@ fn render(svg: &str) -> Pixmap {
     image
 }
 
-/// Check that nothing above `floor` is lost to a circular crop, and that what is
-/// left is a character and not a blank disc. Gives back the background colour.
 fn check_crop(image: &Pixmap, floor: u32) -> PremultipliedColorU8 {
     let background = image.pixel(0, 0).unwrap();
     let radius = SIZE as f32 / 2.0;
@@ -33,7 +28,6 @@ fn check_crop(image: &Pixmap, floor: u32) -> PremultipliedColorU8 {
         let (x, y) = (i as u32 % SIZE, i as u32 / SIZE);
         assert_eq!(pixel.alpha(), 255, "a hole at {x}, {y}");
         let (dx, dy) = (x as f32 + 0.5 - radius, y as f32 + 0.5 - radius);
-        // Pixels the circle passes through count as inside.
         if (dx * dx + dy * dy).sqrt() < radius + 0.75 {
             drawn += u32::from(*pixel != background);
         } else if y < floor {
@@ -49,9 +43,7 @@ fn check_crop(image: &Pixmap, floor: u32) -> PremultipliedColorU8 {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        // Rendering is slow unoptimised, and the machine is shared.
         cases: if cfg!(debug_assertions) { 500 } else { 2_000 },
-        // A seed has no smaller version of itself worth finding.
         max_shrink_iters: 0,
         failure_persistence: None,
         ..ProptestConfig::default()
@@ -85,8 +77,6 @@ fn every_mascot_fits_the_crop_in_every_mood() {
     }
 }
 
-/// hush stores seeds, not pictures. If this fails, people's agents have changed
-/// faces: undo it, or update the hashes only for a change meant to be seen.
 #[test]
 fn known_seeds_keep_their_faces() {
     let faces = [

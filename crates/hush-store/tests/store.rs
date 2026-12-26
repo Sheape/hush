@@ -1,5 +1,3 @@
-//! The store as the daemon uses it, against real files.
-
 use hush_core::{
     agent::AgentStatus,
     event::{Event, Sequenced},
@@ -30,7 +28,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The ids of one thread and its agent, and events about them.
 struct World {
     project: ProjectId,
     thread: ThreadId,
@@ -48,7 +45,6 @@ impl World {
         }
     }
 
-    /// The same project and machine, another thread and agent.
     fn sibling(&self) -> Self {
         Self {
             project: self.project,
@@ -57,8 +53,6 @@ impl World {
         }
     }
 
-    // Built from JSON so that fields added to hush-core, which must have defaults
-    // for the sake of stored data, need no change here.
     fn setup(&self) -> Vec<Event> {
         let project = json!({
             "type": "project",
@@ -233,7 +227,6 @@ impl World {
                 machine: self.machine,
                 account: account.map(Into::into),
                 plan: None,
-                // The second is what dividing by a missing quota gives.
                 windows: [at as f32, f32::NAN, f32::INFINITY]
                     .map(|used_percent| LimitWindow {
                         label: "Weekly".into(),
@@ -287,7 +280,6 @@ fn tool(status: ToolStatus) -> ItemBody {
     })
 }
 
-/// With a total no caller would compute, to show it is ignored.
 fn usage(record: UsageRecord) -> Event {
     let total = UsageTotal {
         micro_usd: 999_999,
@@ -309,10 +301,8 @@ fn fold(mut state: State, events: Vec<Sequenced>) -> State {
     state
 }
 
-/// A change to one of a few item slots, or any other event.
 #[derive(Debug, Clone)]
 enum Change {
-    /// Create the slot's item, or replace all of it.
     Write {
         slot: usize,
         tool: bool,
@@ -323,7 +313,6 @@ enum Change {
         slot: usize,
         text: String,
     },
-    /// Send the end of the slot's text again.
     Repeat {
         slot: usize,
     },
@@ -333,14 +322,12 @@ enum Change {
 #[derive(Debug, Clone)]
 enum Step {
     Commit(Vec<Change>),
-    /// Close the file and open it again.
     Reopen,
     Recover,
 }
 
 const SLOTS: usize = 6;
 
-/// Events that open, change and close the same few entities of both threads.
 fn other_events(worlds: &[World; 2]) -> Vec<Event> {
     let mut events = vec![];
     for w in worlds {
@@ -375,7 +362,6 @@ fn other_events(worlds: &[World; 2]) -> Vec<Event> {
     events
 }
 
-/// The thread that must exist for the store to accept this.
 fn needs_thread(event: &Event) -> Option<ThreadId> {
     match event {
         Event::Agent { agent } => Some(agent.thread),
@@ -408,8 +394,6 @@ fn steps(worlds: &[World; 2]) -> impl Strategy<Value = Vec<Step>> + use<> {
     vec(step, 1..30)
 }
 
-/// A client's state: the snapshot, with every thread open. Transcripts are read in
-/// pages of two.
 fn stored_state(store: &Store, worlds: &[World; 2]) -> (u64, State) {
     let (seq, mut state) = store.snapshot().unwrap();
     for w in worlds {
@@ -430,13 +414,9 @@ fn stored_state(store: &Store, worlds: &[World; 2]) -> (u64, State) {
     (seq, state)
 }
 
-/// Whatever happens, across restarts: a client that applied every event, one that
-/// takes a snapshot now, and one that catches up from any earlier moment all hold
-/// the same state.
 #[test]
 fn every_client_ends_at_the_same_state() {
     let worlds = [World::new(), World::new()];
-    // Slots alternate between the threads.
     let ids: Vec<ItemId> = (0..SLOTS).map(|_| ItemId::new()).collect();
     proptest!(ProptestConfig::with_cases(64), |(steps in steps(&worlds))| {
         let dir = tempfile::tempdir().unwrap();
@@ -444,7 +424,6 @@ fn every_client_ends_at_the_same_state() {
         let mut store = Store::open(&path).unwrap();
         let id = store.id().unwrap();
         store.commit(worlds.iter().flat_map(World::setup).collect()).unwrap();
-        // What a client held at each moment, and the last seq it had seen.
         let mut history = vec![stored_state(&store, &worlds)];
         let mut texts: [Option<String>; SLOTS] = Default::default();
         let mut deleted = None;
@@ -486,8 +465,6 @@ fn every_client_ends_at_the_same_state() {
                         };
                         let Some(event) = event else { continue };
                         if deleted.is_some() && needs_thread(&event) == deleted {
-                            // Once that is committed, an agent that did not stop in
-                            // time cannot bring the thread back.
                             if history.last().unwrap().1.threads.len() < 2 {
                                 prop_assert!(store.commit(vec![event]).is_err());
                             }
@@ -536,8 +513,6 @@ fn every_client_ends_at_the_same_state() {
     });
 }
 
-/// However records replace each other, totals are what hush-core makes of the ones
-/// that remain, and no way of grouping them loses or repeats any.
 #[test]
 fn usage_totals_count_each_remaining_record_once() {
     let a = World::new();
@@ -605,7 +580,6 @@ fn usage_totals_count_each_remaining_record_once() {
         rows.iter().for_each(|r| all.merge(&r.total));
         prop_assert_eq!(all, kept.values().collect());
 
-        // What nobody said is a case of its own, not money paid.
         let rows = store.usage(&Query {
             from: Timestamp(0),
             to: Timestamp(i64::MAX),
@@ -624,7 +598,6 @@ fn usage_totals_count_each_remaining_record_once() {
     });
 }
 
-/// Text made of what FTS5 gives a meaning, and of anything else.
 fn hostile_text() -> impl Strategy<Value = String> {
     let syntax = select(vec![
         "\"", "\"\"", "'", "*", "^", "+", "-", ":", ",", "(", ")", "{", "}", "NEAR(", "2)", "AND",
@@ -641,11 +614,9 @@ fn search_takes_any_text_literally() {
         let mut store = Store::in_memory().unwrap();
         store.commit(w.setup()).unwrap();
         store.commit(vec![w.prompt(&format!("{stored} needle"))]).unwrap();
-        // Any text finds itself.
         let hits = store.search(&format!("{stored} needle"), 9).unwrap();
         prop_assert_eq!(hits.len(), 1);
         prop_assert_eq!(hits[0].thread, w.thread);
-        // Every word is required, so nothing around a missing one can make a match.
         let missing = format!("{query} zzqqzz {after}");
         prop_assert_eq!(store.search(&missing, 9).unwrap(), vec![]);
         store.search(&query, 9).unwrap();
@@ -678,7 +649,6 @@ fn search_finds_finished_text_as_people_type_it() {
     let snippet = &store.search("parser", 1).unwrap()[0].snippet;
     assert!(snippet.contains("café parser stop"), "{snippet}");
 
-    // Streaming text appears when it is finished, and edits replace what was there.
     assert_eq!(hits(&store, "partial"), 0);
     store
         .commit(vec![w.text(streamed, false, "finished")])
@@ -730,7 +700,7 @@ fn usage_groups_by_local_day_and_anything_else() {
             add(&a, "1", 1, "opus", day + HOUR),
             add(&a, "2", 10, "opus", day + 23 * HOUR),
             add(&b, "1", 100, "haiku", day + 23 * HOUR),
-            add(&b, "2", 1000, "opus", day + 48 * HOUR), // at `to`, so outside
+            add(&b, "2", 1000, "opus", day + 48 * HOUR),
         ])
         .unwrap();
     let ask = |by: &[Group], hours: i32, thread| -> Vec<Row> {
@@ -751,7 +721,6 @@ fn usage_groups_by_local_day_and_anything_else() {
 
     assert_eq!(outputs(&query(&[], 0)), [111]);
     assert_eq!(outputs(&query(&[Group::Day], 0)), [111]);
-    // Two hours east, 23:00 is already the next day; two west, 01:00 is the last.
     let east = query(&[Group::Day], 2);
     assert_eq!(outputs(&east), [1, 110]);
     assert_eq!(east[1].day.as_deref(), Some("2024-10-05"));
@@ -786,7 +755,6 @@ fn the_log_is_bounded_and_says_when_it_falls_short() {
     for _ in 0..(LOG_KEEP + extra) / 100 {
         let batch = (0..100).map(|i| w.limits(None, i)).collect();
         store.commit(batch).unwrap();
-        // One that keeps up is never cut off.
         let missed = store.events_since(client.0).unwrap().unwrap();
         client.0 = missed.last().unwrap().seq;
         client.1 = fold(client.1, missed);
@@ -828,7 +796,6 @@ fn deltas_do_not_use_up_the_log() {
     assert_eq!(missed[3].seq, 4);
     assert_eq!(texts(&store, w.thread), ["x".repeat(n)]);
 
-    // Many changed items do mean a snapshot is cheaper.
     let many = (0..CATCH_UP_ITEMS).map(|_| w.prompt("p")).collect();
     store.commit(many).unwrap();
     assert_eq!(store.events_since(0).unwrap(), None);
@@ -1033,7 +1000,6 @@ fn recovery_ends_whatever_was_running() {
     assert_eq!(store.recover().unwrap().changes, []);
 }
 
-/// Run `child_process` below in a process of its own.
 fn spawn_child(mode: &str, path: &Path) -> std::process::Child {
     Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "child_process", "--ignored", "--nocapture"])
@@ -1044,7 +1010,6 @@ fn spawn_child(mode: &str, path: &Path) -> std::process::Child {
         .unwrap()
 }
 
-/// The nth streamed word. Lengths vary, and one is not ASCII.
 fn word(n: usize) -> String {
     format!("{} ", ["a", "bé", "ccc"][n % 3].repeat(n % 7 + 1))
 }
@@ -1087,13 +1052,11 @@ fn killed_mid_stream_loses_nothing_acknowledged() {
     let mut thread = None;
     let mut acknowledged = 0;
     let mut killed = false;
-    // Read to the end of the pipe, so that every acknowledgement counts.
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         if let Some(id) = line.strip_prefix("thread ") {
             thread = Some(id.parse::<ThreadId>().unwrap());
         } else if let Some(len) = line.strip_prefix("stored ") {
-            // The last line may have been cut short by the kill.
             acknowledged = acknowledged.max(len.parse::<usize>().unwrap_or(0));
         }
         if acknowledged > 5_000 && !killed {
@@ -1126,7 +1089,6 @@ fn a_second_daemon_fails_fast() {
     };
     let w = World::new();
     let mut store = Store::open(&path).unwrap();
-    // Even before the first write, and again once there is a log to share.
     assert!(child_says().contains("already running"));
     store.commit(w.setup()).unwrap();
     let start = Instant::now();
@@ -1144,7 +1106,6 @@ fn a_second_daemon_fails_fast() {
     assert_eq!(child_says(), "opened");
 }
 
-/// `cargo test -p hush-store --release -- --ignored --nocapture speed`
 #[test]
 #[ignore = "a benchmark"]
 fn speed() {

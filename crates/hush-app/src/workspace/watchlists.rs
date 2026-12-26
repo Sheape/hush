@@ -1,5 +1,3 @@
-//! Recurring checks: each is kept by the agent of one conversation, on its daemon.
-
 mod detail;
 mod form;
 mod picture;
@@ -29,7 +27,6 @@ pub(crate) use picture::Picture;
 use std::collections::BTreeSet;
 use words::State;
 
-/// Narrower than this, the list and what is open take turns.
 const SIDE_BY_SIDE: Pixels = px(860.);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,13 +38,11 @@ enum Open {
 
 pub(crate) struct Watchlists {
     open: Open,
-    /// Kept while the user looks at something else, so that nothing typed is lost.
     form: Option<(Entity<Form>, Subscription)>,
     only_news: bool,
     _subscriptions: [Subscription; 2],
 }
 
-/// What a row shows, in the order of the list.
 struct Row {
     thread: ThreadId,
     name: SharedString,
@@ -71,7 +66,6 @@ pub(crate) fn state(thread: &Of<Thread>, watch: &Watch, fleet: &Fleet) -> State 
     State::of(watch, thread.online, asks)
 }
 
-/// Its agents have something to do. The daemon starts no check until they are done.
 fn is_busy(thread: ThreadId, fleet: &Fleet) -> bool {
     let mut agents = fleet.thread_agents(thread);
     agents.any(|agent| agent.status.is_active() || !agent.queued.is_empty())
@@ -151,7 +145,6 @@ impl Watchlists {
         cx.notify();
     }
 
-    /// Opens the form for a new watch, or to change that of `thread`.
     fn write(&mut self, thread: Option<ThreadId>, window: &mut Window, cx: &mut Context<Self>) {
         let kept = self.form.as_ref();
         if kept.is_none_or(|(form, _)| form.read(cx).changes() != thread) {
@@ -340,7 +333,6 @@ impl Render for Watchlists {
         let wide = window.viewport_size().width >= SIDE_BY_SIDE;
         let form = self.form.as_ref().map(|(form, _)| form.clone());
         let form = form.filter(|_| self.open == Open::Form);
-        // The watch that was open may be gone.
         let shown = match self.open {
             Open::Watch(thread) if rows.iter().any(|row| row.thread == thread) => Some(thread),
             _ if form.is_none() && wide => rows.first().map(|row| row.thread),

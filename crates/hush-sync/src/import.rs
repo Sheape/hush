@@ -1,5 +1,3 @@
-//! A first manifest from what a machine already has.
-
 use crate::{
     manifest::{Manifest, Name, Transport, Value},
     mcp,
@@ -21,14 +19,11 @@ use std::{
 };
 
 pub struct Import {
-    /// The text of `fleet.toml`.
     pub manifest: String,
-    /// What was left out and why, and what the user has to do.
     pub notes: Vec<String>,
     skills: BTreeMap<Name, Tree>,
 }
 
-/// Read a machine's setup. Writes nothing.
 pub async fn import(target: &Target, name: &str) -> Result<Import, String> {
     let mut machine = Machine::new(target.probe(&BTreeSet::new()).await?)?;
     let kinds: Vec<_> = machine.probe.binaries.keys().copied().collect();
@@ -73,7 +68,6 @@ pub async fn import(target: &Target, name: &str) -> Result<Import, String> {
         out += "\n[skills]\ninclude = [\"*\"]\n";
     }
 
-    // The first harness's spelling of a server wins; others join it if they agree.
     let mut servers: BTreeMap<Name, (Transport, Vec<HarnessKind>)> = BTreeMap::new();
     for (kind, path, _) in &files {
         let shown = machine.places.show(path);
@@ -100,7 +94,6 @@ pub async fn import(target: &Target, name: &str) -> Result<Import, String> {
                 let import = mcp::import(*kind, &name, &entry)?;
                 let mut text = String::new();
                 write_server(&mut text, &name, &import.server, &[*kind], None);
-                // The manifest may refuse what a harness accepts.
                 Manifest::parse(&format!("version = 1\n{text}")).ok()?;
                 Some((name, import))
             });
@@ -138,7 +131,6 @@ pub async fn import(target: &Target, name: &str) -> Result<Import, String> {
     }
     for (server, (transport, kinds)) in &servers {
         if !kinds.is_empty() {
-            // Other machines may not have the program in the same place.
             let local =
                 matches!(transport, Transport::Stdio { command, .. } if command.contains('/'));
             write_server(&mut out, server, transport, kinds, local.then_some(name));
@@ -163,7 +155,6 @@ version = 1
 
 ";
 
-/// Names and paths of the folders in some folders, first ones first.
 async fn list(target: &Target, folders: &[String]) -> Result<Vec<(Name, String)>, String> {
     let mut found = vec![];
     for folder in folders {
@@ -262,13 +253,10 @@ fn write_server(
 }
 
 impl Import {
-    /// Names of the skills that [`Self::save`] writes.
     pub fn skills(&self) -> impl Iterator<Item = &str> {
         self.skills.keys().map(Name::as_str)
     }
 
-    /// Write the manifest and the skills to hush's configuration folder. Fails if either
-    /// is there already.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
         if fs::exists(dir.join(MANIFEST))? {
@@ -291,7 +279,6 @@ impl Import {
                 }
             }
         }
-        // Last, so that a save cut short can be repeated after a look.
         fs::write(dir.join(MANIFEST), &self.manifest)
     }
 }

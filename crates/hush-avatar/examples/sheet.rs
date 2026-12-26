@@ -1,8 +1,3 @@
-//! Renders a contact sheet, to judge the drawings by eye: portraits as the app
-//! crops them, the same ones at list size on dark and on light, and the mascots.
-//!
-//!     cargo run -p hush-avatar --example sheet -- out.png [first-seed] [columns] [rows] [size]
-
 use hush_avatar::{Mascot, Mood};
 use resvg::{
     tiny_skia::{Color, FillRule, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Transform},
@@ -37,7 +32,7 @@ fn main() {
     let mascot_rows = 15_u32.div_ceil(mascot_columns);
     let height = cell(rows) + 2 * strip + mascot_rows * (size + GAP) + GAP;
     let mut sheet = Pixmap::new(width, height).expect("a non-empty sheet");
-    sheet.fill(Color::from_rgba8(0x1E, 0x1E, 0x2E, 0xFF)); // Catppuccin Mocha base
+    sheet.fill(Color::from_rgba8(0x1E, 0x1E, 0x2E, 0xFF));
 
     for i in 0..columns * rows {
         let svg = hush_avatar::svg(first + u64::from(i));
@@ -86,7 +81,6 @@ fn mascot(i: u32) -> String {
     hush_avatar::mascot(MASCOTS[i as usize / 5], MOODS[i as usize % 5])
 }
 
-/// Draw one picture clipped to a circle, as the app does.
 fn stamp(sheet: &mut Pixmap, svg: &str, size: u32, x: u32, y: u32) {
     let tree = Tree::from_str(svg, &Options::default(), &Resolvers::default()).expect("valid SVG");
     let mut face = Pixmap::new(size, size).expect("a non-empty face");

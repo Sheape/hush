@@ -1,11 +1,3 @@
-//! A whole daemon on loopback whose agents do what the message says, so that no real
-//! harness, account or token is needed:
-//!
-//! - `run <command>` asks to run that command. The rest of the message is its detail.
-//! - `ask <question>` asks the user.
-//! - `talk` writes a long answer, slowly.
-//! - Anything else is repeated.
-
 use async_trait::async_trait;
 use hush_core::{
     harness::{AuthState, Capabilities, HarnessKind, HarnessStatus},
@@ -20,8 +12,6 @@ use hush_harness::{
 use std::{future::Future, net::SocketAddr, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 
-/// The daemon looks for harnesses by their names before it asks [`Obedient`] about them.
-/// These files are never run.
 pub fn pretend_installed(bin: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::create_dir_all(bin).unwrap();
@@ -32,7 +22,6 @@ pub fn pretend_installed(bin: &Path) {
     }
 }
 
-/// Keeps everything in `dir`, whose path must be short enough for a socket.
 pub async fn serve(
     dir: &Path,
     listen: SocketAddr,

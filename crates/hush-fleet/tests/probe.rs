@@ -1,4 +1,3 @@
-//! The probe script must outlive the processes it looks at, whichever awk runs it.
 #![cfg(target_os = "linux")]
 
 use std::{

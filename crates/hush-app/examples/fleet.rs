@@ -1,8 +1,3 @@
-//! The fleet page in the states that are hard to get by hand, and what it costs:
-//!
-//!     cargo run -p hush-app --features shots --example fleet -- <folder> [scene]
-//!     cargo run -p hush-app --features shots --example fleet -- frames
-
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{
     demo,
@@ -75,7 +70,6 @@ fn open(size: (f32, f32), appearance: Appearance, views: Vec<View>) -> Stage {
         demo::install_views(views, cx);
         cx.new(|cx| Shell::new(window, cx))
     });
-    // Two minutes, so that there is a history. On a page that costs little to draw.
     stage.act(|_, cx| {
         nav::go(Route::Usage, cx);
         demo::play(cx);
@@ -98,7 +92,6 @@ fn shoot(name: &str, size: (f32, f32), appearance: Appearance, folder: &std::pat
         views
     } else if name.contains("lost") {
         let mut views = demo::views();
-        // Only its own daemon knows basalt.
         views[0].state.machines.retain(|_, m| m.name != "basalt");
         views
     } else {
@@ -130,12 +123,10 @@ fn shoot(name: &str, size: (f32, f32), appearance: Appearance, folder: &std::pat
             let id = grid(&mut stage, "basalt");
             stage.act(|window, cx| {
                 let area = window.find(id).bounds();
-                // The first free cores are the last efficiency cores.
                 let at = |x: f32| area.origin + point(px(x), px(40.));
                 window.drag(at(450.), at(640.), cx);
             });
             if name.ends_with("refused") {
-                // Somebody else is quicker.
                 stage.act(|_, cx| {
                     let claim = {
                         let fleet = cx.fleet();
@@ -209,7 +200,6 @@ fn shoot(name: &str, size: (f32, f32), appearance: Appearance, folder: &std::pat
     println!("{}", out.display());
 }
 
-/// A single Mac, as on the first day.
 fn one() -> Vec<View> {
     let mut views = demo::views();
     views.truncate(1);
@@ -221,8 +211,6 @@ fn one() -> Vec<View> {
     views
 }
 
-/// CPU time of the thread for each frame while every machine reports once a second and
-/// levels ease. A real window does the same at 120 Hz, only while something moves.
 fn measure(what: &str, views: Vec<View>) {
     let mut stage = open(WIDE, Appearance::Dark, views);
     stage.act(|_, cx| {

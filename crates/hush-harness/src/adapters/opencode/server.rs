@@ -1,26 +1,19 @@
-//! One private `opencode serve`: how it is started, addressed and stopped.
-
 use super::http::Client;
 use crate::{HarnessError, Launch, process::JsonProcess};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{sync::mpsc, time::Instant};
 
-/// A busy machine can take this long to start it.
 const START: Duration = Duration::from_secs(60);
-/// How long the server gets to exit by itself. It needs well under a second.
 const GRACE: Duration = Duration::from_secs(5);
 
 pub struct Server {
     pub process: JsonProcess,
     password: String,
-    /// It ends when its input closes, so it cannot outlive hush.
     leased: bool,
 }
 
-/// What the event reader hands to the session.
 pub enum Feed {
-    /// Listening. Any time but the first, events may have been missed.
     Connected,
     Event(Value),
 }
@@ -30,12 +23,10 @@ pub fn arguments(leased: bool) -> Vec<String> {
     if leased {
         args.push("--stdio");
     }
-    // Without a port OpenCode takes a fixed one.
     args.extend(["--hostname=127.0.0.1", "--port=0"]);
     args.into_iter().map(Into::into).collect()
 }
 
-/// Settings for this server alone, on top of the user's own.
 pub fn config(launch: &Launch, instructions: Option<&str>) -> Value {
     let servers = launch.mcp.iter().map(|server| {
         let mut command = vec![server.command.clone()];
@@ -49,13 +40,11 @@ pub fn config(launch: &Launch, instructions: Option<&str>) -> Value {
             "type": "local",
             "command": command,
             "environment": environment,
-            // Otherwise the model reaches its tools through scripts that hide them.
             "codemode": false,
         });
         (server.name.clone(), entry)
     });
     let mut config = json!({
-        // Jobs it stores would run later, outside any turn hush knows of.
         "automations": false,
         "mcp": {"servers": servers.collect::<serde_json::Map<_, _>>()},
     });
@@ -66,7 +55,6 @@ pub fn config(launch: &Launch, instructions: Option<&str>) -> Value {
 }
 
 impl Server {
-    /// Start the server. `launch.env` must hold what [`prepare`] adds.
     pub fn spawn(launch: &Launch) -> Result<Self, HarnessError> {
         let password = launch.env.iter().rev().find(|(name, _)| name == PASSWORD);
         Ok(Self {
@@ -76,14 +64,11 @@ impl Server {
         })
     }
 
-    /// Wait until it listens. A version without `--stdio` is started again without it,
-    /// which changes `process`.
     pub async fn connect(&mut self, launch: &Launch) -> Result<Client, HarnessError> {
         let (code, said) = match self.address().await? {
             Ok(url) => return Ok(Client::new(&url, &self.password)),
             Err(exit) => exit,
         };
-        // Its help lists the option if it exists, but is printed only for bad arguments.
         if code == Some(0) || !said.contains("flag: --stdio") {
             return Err(HarnessError::Protocol(exit_message(code, &said)));
         }
@@ -95,7 +80,6 @@ impl Server {
         }
     }
 
-    /// The address it prints, or how it exited and what it said.
     async fn address(&mut self) -> Result<Result<String, (Option<i32>, String)>, HarnessError> {
         let deadline = Instant::now() + START;
         let mut said = String::new();
@@ -121,7 +105,6 @@ impl Server {
     }
 
     pub async fn stop(&mut self) {
-        // An unleased one does not notice its input closing.
         let grace = if self.leased { GRACE } else { Duration::ZERO };
         self.process.shutdown(grace).await;
     }
@@ -132,7 +115,6 @@ pub fn exit_message(code: Option<i32>, said: &str) -> String {
         Some(code) => format!("OpenCode exited with code {code}"),
         None => "OpenCode was killed".into(),
     };
-    // Its help comes first when it rejects its arguments.
     let said = said.rsplit("ERROR").next().unwrap_or_default().trim();
     match crate::prompt::one_line(said, 400) {
         said if said.is_empty() => format!("{how}."),
@@ -142,7 +124,6 @@ pub fn exit_message(code: Option<i32>, said: &str) -> String {
 
 const PASSWORD: &str = "OPENCODE_PASSWORD";
 
-/// Add what the server reads from its environment.
 pub fn prepare(launch: &mut Launch) -> Result<(), HarnessError> {
     let mut random = [0u8; 24];
     getrandom::fill(&mut random).map_err(std::io::Error::other)?;
@@ -162,14 +143,11 @@ pub fn prepare(launch: &mut Launch) -> Result<(), HarnessError> {
     launch.env.extend([
         (PASSWORD.into(), password),
         ("OPENCODE_CONFIG_CONTENT".into(), config),
-        // What OpenCode tells providers when they ask which client this is.
         ("OPENCODE_CLIENT".into(), "hush".into()),
     ]);
     Ok(())
 }
 
-/// Read events for as long as the receiver lives. The queue has no limit because the
-/// server drops a reader that falls behind; what goes in is only what models write.
 pub fn listen(client: Client) -> mpsc::UnboundedReceiver<Feed> {
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
@@ -186,7 +164,6 @@ pub fn listen(client: Client) -> mpsc::UnboundedReceiver<Feed> {
                     let kind = event["type"].as_str().unwrap_or_default();
                     let next = match kind {
                         "server.connected" => Feed::Connected,
-                        // The parsed input follows in one piece.
                         "session.tool.input.delta" => continue,
                         _ if ["session.", "permission.", "form."]
                             .iter()

@@ -1,5 +1,3 @@
-//! Turns the output of one `freehand -p - --json` run, which is one turn, into events.
-
 use crate::{Event, TurnOutcome, prompt::one_line};
 use hush_core::{
     transcript::{ItemBody, NoticeLevel, ToolCall, ToolClass, ToolStatus},
@@ -8,7 +6,6 @@ use hush_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// Counters since the session began, which is all Freehand reports.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Totals {
@@ -44,7 +41,6 @@ impl Totals {
 
     fn tokens(self) -> Tokens {
         Tokens {
-            // Freehand counts cached tokens as input too.
             input: self.input.saturating_sub(self.cached + self.cache_write),
             cache_read: self.cached,
             cache_write: self.cache_write,
@@ -54,18 +50,14 @@ impl Totals {
     }
 }
 
-/// How the line starts that says the project's instructions were left out.
 const UNTRUSTED: &str = "This folder is not trusted";
 
-/// How the process ended.
 pub(super) struct Exit {
     pub code: Option<i32>,
     pub stderr: String,
-    /// hush asked it to stop.
     pub stopped: bool,
 }
 
-/// Text streamed during the current model call.
 struct Stream {
     key: String,
     reasoning: bool,
@@ -89,27 +81,20 @@ impl Stream {
 }
 
 pub(super) struct Decoder {
-    /// Which of the session's turns this is. Part of every key, so that keys stay
-    /// unique when a later process continues the session.
     turn: u64,
     model: Option<String>,
     on_plan: Option<bool>,
-    /// The session's id, once the harness named it.
     pub session: Option<String>,
-    /// The model has been asked, so the prompt is part of the conversation.
     pub delivered: bool,
-    /// The latest known totals. `None` for a session that began outside hush.
     pub totals: Option<Totals>,
     outcome: Option<TurnOutcome>,
     items: u32,
     streams: Vec<Stream>,
-    /// Freehand gives calls no id, but runs them one at a time.
     tool: Option<ToolCall>,
     retry: Option<String>,
 }
 
 impl Decoder {
-    /// `earlier` is what the session had used before this turn, if known.
     pub fn new(
         turn: u64,
         model: Option<String>,
@@ -131,7 +116,6 @@ impl Decoder {
         }
     }
 
-    /// The turn's result has arrived; only the exit is outstanding.
     pub fn finished(&self) -> bool {
         self.outcome.is_some()
     }
@@ -153,7 +137,6 @@ impl Decoder {
             "model_call" => {
                 self.delivered = true;
                 self.close_streams(&mut out);
-                // Text dropped by a retry is about to be sent again: reuse its place.
                 self.streams.retain(|s| s.text.is_empty());
             }
             kind @ ("text" | "reasoning") => {
@@ -193,14 +176,11 @@ impl Decoder {
                 out.push(notice(key, NoticeLevel::Warning, text));
             }
             "result" => self.result(line, &mut out),
-            // `context_edit` is Freehand's model tidying its own transcript, which it
-            // does all the time.
             other => tracing::debug!(kind = other, "skipped a Freehand event"),
         }
         out
     }
 
-    /// The process is gone: close what is open and end the turn.
     pub fn end(&mut self, exit: Exit) -> Vec<Event> {
         let mut out = vec![];
         self.close_streams(&mut out);
@@ -215,7 +195,6 @@ impl Decoder {
         let outcome = match self.outcome.take() {
             _ if exit.stopped => TurnOutcome::Interrupted,
             Some(outcome) => outcome,
-            // Someone else sent it the SIGINT.
             None if exit.code == Some(130) => TurnOutcome::Interrupted,
             None => TurnOutcome::Failed {
                 message: crash_message(&exit),
@@ -277,7 +256,6 @@ impl Decoder {
     }
 
     fn retry(&mut self, line: &Value, out: &mut Vec<Event>) {
-        // The request is repeated from the start, so its text will come again.
         for stream in self.streams.iter_mut().filter(|s| !s.text.is_empty()) {
             stream.text.clear();
             stream.open = false;
@@ -297,7 +275,6 @@ impl Decoder {
                 line["attempt"].as_u64().unwrap_or(1),
             )
         };
-        // One row that changes, however many attempts it takes.
         let key = self.retry.take().unwrap_or_else(|| self.key());
         self.retry = Some(key.clone());
         out.push(notice(key, NoticeLevel::Warning, text));
@@ -330,7 +307,6 @@ impl Decoder {
             out.push(notice(key, NoticeLevel::Info, text.into()));
             return;
         };
-        // An interrupted turn reports nothing, so this includes any just before.
         let used = now.since(earlier);
         if used.tokens().total() == 0 {
             return;
@@ -343,7 +319,6 @@ impl Decoder {
             agent: None,
             model,
             tokens: used.tokens(),
-            // Freehand reports 0 for a model whose price it does not know.
             cost: (used.micro_usd > 0).then_some(Cost {
                 micro_usd: used.micro_usd,
                 basis: CostBasis::Reported,
@@ -408,8 +383,6 @@ fn tool_call(call_id: String, name: &str, args: &Value) -> ToolCall {
     }
 }
 
-/// Split a result into output, exit code and status. Freehand has no success flag:
-/// it ends the text with a line such as `[exit 0, 0.1s]`.
 fn tool_result(bash: bool, result: &str) -> (String, Option<i32>, ToolStatus) {
     let (output, last) = result.rsplit_once('\n').unwrap_or(("", result));
     let code = last
@@ -422,7 +395,6 @@ fn tool_result(bash: bool, result: &str) -> (String, Option<i32>, ToolStatus) {
         None if result.starts_with("bash: blocked by hook") => {
             (result.into(), None, ToolStatus::Declined)
         }
-        // Timed out, or refused before it ran.
         None if bash => (result.into(), None, ToolStatus::Failed),
         None => (result.into(), None, ToolStatus::Ok),
     }
@@ -432,7 +404,6 @@ fn crash_message(exit: &Exit) -> String {
     let lines = exit.stderr.lines().filter(|l| !l.starts_with(UNTRUSTED));
     let mut message = lines.collect::<Vec<_>>().join("\n").trim().to_string();
     if message.contains("Traceback (most recent call last)") {
-        // Only the last line of a Python traceback means anything to the user.
         let last = message.lines().last().unwrap_or_default();
         message = match last.split_once(": ") {
             Some((class, text)) if !class.contains(' ') => text.into(),
@@ -449,16 +420,10 @@ fn crash_message(exit: &Exit) -> String {
 #[derive(Debug, PartialEq)]
 pub(super) struct McpCall {
     pub server: String,
-    /// The tool, or what else was asked of the server.
     pub tool: String,
     pub arguments: Value,
 }
 
-/// Recognise `freehand mcp call SERVER TOOL JSON` and `freehand mcp tools SERVER`,
-/// which is how Freehand's model reaches MCP servers.
-///
-/// Only a command that does nothing else counts. Anything joined to it would
-/// otherwise run without the user seeing it.
 pub(super) fn mcp_call(command: &str) -> Option<McpCall> {
     let (command, stdin) = split_heredoc(command.trim())?;
     let words = simple_command(command)?;
@@ -488,7 +453,6 @@ pub(super) fn mcp_call(command: &str) -> Option<McpCall> {
                 ("-", Some(stdin)) => stdin,
                 (text, _) => text,
             };
-            // Freehand rejects bad JSON itself; show what the model wrote.
             let value = serde_json::from_str(text).unwrap_or_else(|_| json!(text));
             (server, tool.to_string(), value)
         }
@@ -501,14 +465,11 @@ pub(super) fn mcp_call(command: &str) -> Option<McpCall> {
     })
 }
 
-/// Separate `command <<'END' … END` into the command and its input. `None` if
-/// anything follows, or if the shell would expand the input.
 fn split_heredoc(command: &str) -> Option<(&str, Option<&str>)> {
     let Some((head, body)) = command.split_once('\n') else {
         return Some((command, None));
     };
     let Some((head, mark)) = head.split_once("<<") else {
-        // A line break inside quotes is fine; `simple_command` refuses others.
         return Some((command, None));
     };
     let end = mark.trim().trim_matches(['\'', '"']);
@@ -525,8 +486,6 @@ fn split_heredoc(command: &str) -> Option<(&str, Option<&str>)> {
     after.is_empty().then_some((head, Some(input)))
 }
 
-/// The words of a shell command, or `None` if it is more than one plain command:
-/// lists, pipes, redirections and expansions.
 fn simple_command(command: &str) -> Option<Vec<String>> {
     let mut words = vec![];
     let mut word: Option<String> = None;

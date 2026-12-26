@@ -1,6 +1,3 @@
-//! Tokens of paired daemons. Reading the keychain may ask the user and so may take
-//! any amount of time: never call this on the UI thread.
-
 use hush_core::ids::MachineId;
 use hush_net::client::{Connection, Options};
 use std::{
@@ -16,22 +13,15 @@ use std::{
 pub enum Secrets {
     #[cfg(target_os = "macos")]
     Keychain,
-    /// One file only its owner can read.
     File(PathBuf),
-    /// The program around these views keeps them, and the connections too.
     Kept(Arc<dyn Keeper>),
 }
 
-/// A program whose connections outlive its window, such as the phone's: a service goes
-/// on listening there. It may open its connections before the app asks for them.
 pub trait Keeper: std::fmt::Debug + Send + Sync {
-    /// How daemons list this device.
     fn device(&self) -> String;
     fn token(&self, machine: MachineId) -> Result<String, String>;
     fn keep(&self, machine: MachineId, token: &str) -> Result<(), String>;
-    /// Delete the token and close the connection.
     fn forget(&self, machine: MachineId) -> Result<(), String>;
-    /// Called inside a Tokio runtime.
     fn open(&self, machine: MachineId, options: Options) -> Connection;
 }
 
@@ -39,7 +29,6 @@ pub trait Keeper: std::fmt::Debug + Send + Sync {
 const SERVICE: &str = "hush device token";
 
 impl Secrets {
-    /// Where this system keeps secrets.
     pub fn system() -> Self {
         #[cfg(target_os = "macos")]
         return Self::Keychain;
@@ -118,7 +107,7 @@ fn edit(file: &Path, change: impl FnOnce(&mut BTreeMap<String, String>)) -> Resu
             fs::create_dir_all(dir)?;
         }
         let temporary = file.with_extension("new");
-        let _ = fs::remove_file(&temporary); // its mode would survive
+        let _ = fs::remove_file(&temporary);
         let mut out = fs::OpenOptions::new()
             .write(true)
             .create_new(true)

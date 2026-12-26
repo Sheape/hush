@@ -1,5 +1,3 @@
-//! Commands that run on a machine for agents, and what they print.
-
 use super::FleetView;
 use crate::{
     fleet::{self, DaemonId, FleetExt as _, Of, Topic, Watching},
@@ -28,7 +26,6 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// Finished jobs shown before asking for more.
 const RECENT: usize = 3;
 
 pub fn list(
@@ -42,7 +39,6 @@ pub fn list(
     if jobs.is_empty() {
         return None;
     }
-    // Running ones first, then the newest.
     jobs.sort_by_key(|j| (j.state.is_over(), std::cmp::Reverse(j.started_at)));
     let active = jobs.iter().filter(|j| !j.state.is_over()).count();
     let all = view.all_jobs.contains(&machine);
@@ -125,7 +121,6 @@ impl Row {
         let command = SharedString::from(command_line(&job.argv));
         let open = output.is_some();
         let over = job.state.is_over();
-        // Drawn anew with every reading, so this needs no clock of its own.
         let end = job.ended_at.unwrap_or_else(Timestamp::now);
         let time = fmt::duration(end.since(job.started_at));
         let reason = match &job.state {
@@ -225,20 +220,16 @@ fn cancel(daemon: DaemonId, job: JobId, command: SharedString, window: &mut Wind
     });
 }
 
-/// Lines and bytes looked at of a long log. Its end is what matters while it runs.
 const LINES: usize = 2_000;
 const BYTES: usize = 256 << 10;
 const LINE: f32 = 18.;
 const SHOWN: f32 = 11.;
 
-/// What a job prints, as it prints it. Follows the end until the reader scrolls up.
 pub struct Output {
     daemon: DaemonId,
     job: JobId,
     lines: Vec<SharedString>,
-    /// Of the line that says how far there is to scroll sideways.
     longest: usize,
-    /// Something came before the first line.
     cut: bool,
     scroll: UniformListScrollHandle,
     _watch: Watching,

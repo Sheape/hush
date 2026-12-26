@@ -1,6 +1,3 @@
-//! The rail: projects, the threads of the open one, and the way to every page. A phone
-//! shows the threads of all projects under each other instead.
-
 mod manage;
 mod offers;
 pub mod outline;
@@ -67,10 +64,7 @@ actions!(
     ]
 );
 
-/// Changes of agents come in bursts. One look at all of them is enough.
 const PACE: Duration = Duration::from_millis(100);
-/// How long rows stay put after the pointer last moved over them. A pointer that was
-/// left there must not stop the list for good.
 const HOLD: Duration = Duration::from_secs(8);
 
 pub fn is_large_text(window: &Window, cx: &App) -> bool {
@@ -133,20 +127,15 @@ pub(crate) fn init(cx: &mut App) {
     });
 }
 
-/// Stored under the preference `sidebar`.
 #[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Folded {
     projects: Vec<ProjectId>,
-    /// The archive is shut unless opened.
     archive_open: bool,
-    /// The project whose threads the rail lists. The first one, unless chosen.
     open: Option<ProjectId>,
-    /// Its threads are folded away.
     shut: bool,
 }
 
-/// Something in the list, whatever row it is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Key {
     Project(ProjectId),
@@ -161,29 +150,21 @@ pub struct Sidebar {
     heights: Rc<Vec<Size<Pixels>>>,
     measured_for: Option<(Pixels, Pixels)>,
     folded: Folded,
-    /// Daemons that went away or never came, until they are back.
     lost: Vec<DaemonId>,
     scroll: VirtualListScrollHandle,
 
     field: Entity<InputState>,
-    /// What is searched for, in lower case. Empty shows everything.
     words: Vec<String>,
     search: Search,
-    /// The field is there only while it is used, except on a phone.
     searching: bool,
 
-    /// The thread last looked at in each project, to come back to.
     seen: HashMap<ProjectId, ThreadId>,
 
     list: FocusHandle,
-    /// Where the keyboard is in the list.
     cursor: Option<Key>,
-    /// When the pointer last moved over the list, while it is there.
     pointer: Option<Instant>,
 
-    /// Looks at the agents again soon.
     refresh: Option<Task<()>>,
-    /// Puts the rows in order once the pointer is gone or rests.
     release: Option<Task<()>>,
     _minute: time::Tick,
     _subscriptions: Vec<Subscription>,
@@ -246,25 +227,20 @@ impl Sidebar {
         this
     }
 
-    // What is in the list.
-
     pub fn outline(&self) -> &Outline {
         &self.outline
     }
 
-    /// How many threads need the user.
     pub fn waiting(&self) -> usize {
         self.outline.projects.iter().map(Group::waiting).sum()
     }
 
-    /// The project whose threads are listed.
     pub fn current_project(&self) -> Option<&Group> {
         let chosen = |group: &&Group| Some(group.id) == self.folded.open;
         let folders = || self.outline.folders();
         folders().find(chosen).or(folders().next())
     }
 
-    /// Where going to a project leads: the thread one was in, else its first.
     pub fn way_to(&self, group: &Group) -> Route {
         let seen = self.seen.get(&group.id);
         let seen = seen.filter(|id| group.threads.iter().any(|line| line.id == **id));
@@ -274,7 +250,6 @@ impl Sidebar {
         }
     }
 
-    /// Open the project of what is on screen.
     fn follow(&mut self, cx: &mut Context<Self>) {
         let route = nav::current(cx);
         let project = match route {
@@ -305,7 +280,6 @@ impl Sidebar {
         self.folded_changed(cx);
     }
 
-    /// Bring the outline up to date. Repaints only if it looks different.
     fn look(&mut self, cx: &mut Context<Self>) {
         self.refresh = None;
         let held = self.held_for(cx);
@@ -324,7 +298,6 @@ impl Sidebar {
             self.find_lost();
             self.lay_out(cx);
         }
-        // In the end the order must be right, even if nothing changes any more.
         self.release = held.map(|left| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(left).await;
@@ -333,14 +306,11 @@ impl Sidebar {
         });
     }
 
-    /// Each new attempt to connect would make the note about it come and go, so one
-    /// that is lost stays so until it answers.
     fn find_lost(&mut self) {
         let places = &self.outline.places;
         let lost = places.iter().filter(|place| match place.reach {
             Reach::Online => false,
             Reach::Connecting => self.lost.contains(&place.daemon),
-            // Who only looks at other machines need not run a daemon here.
             _ => place.daemon != DaemonId::LOCAL || place.os.is_some() || places.len() == 1,
         });
         self.lost = lost.map(|place| place.daemon).collect();
@@ -355,7 +325,6 @@ impl Sidebar {
         }
     }
 
-    /// How much longer the rows stay where they are, because the pointer is on them.
     fn held_for(&self, cx: &App) -> Option<Duration> {
         let resting = cx.background_executor().now().duration_since(self.pointer?);
         HOLD.checked_sub(resting).filter(|left| !left.is_zero())
@@ -371,7 +340,6 @@ impl Sidebar {
         }
     }
 
-    /// Work out the rows from the outline, what is folded and what is searched for.
     fn lay_out(&mut self, cx: &mut Context<Self>) {
         let touch = is_touch(cx);
         self.rows = row::rows(
@@ -425,8 +393,6 @@ impl Sidebar {
         self.lay_out(cx);
     }
 
-    // Finding.
-
     fn search_for(&mut self, text: &str, cx: &mut Context<Self>) {
         self.words = text
             .to_lowercase()
@@ -448,7 +414,6 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// Search for `text`, as if it was typed into the field.
     pub fn look_up(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| {
             field.set_value(text.to_string(), window, cx)
@@ -472,8 +437,6 @@ impl Sidebar {
         }
     }
 
-    // Moving about.
-
     pub fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list.focus(window, cx);
         let current = match nav::current(cx) {
@@ -494,7 +457,6 @@ impl Sidebar {
         self.rows.iter().position(|row| row.key(self) == Some(key))
     }
 
-    /// Scroll as little as needed for a row to be in view.
     fn reveal(&self, key: Key) {
         if let Some(at) = self.row_of(key) {
             self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
@@ -503,7 +465,7 @@ impl Sidebar {
 
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.list.is_focused(window) {
-            self.cursor = None; // from the search field, down leads to the first row
+            self.cursor = None;
             self.list.focus(window, cx);
         }
         let stops: Vec<Key> = self.rows.iter().filter_map(|row| row.key(self)).collect();
@@ -560,7 +522,6 @@ impl Sidebar {
                     .is_some_and(|open| open.id == project);
                 match open {
                     true if !listed || self.folded.shut => self.show_threads_of(project, cx),
-                    // Right of an open project is its first thread.
                     true => {
                         let first = self.current_project().and_then(|open| open.threads.first());
                         if let Some(first) = first.map(|line| Key::Thread(line.id)) {
@@ -577,7 +538,6 @@ impl Sidebar {
                 }
             }
             Some(Key::Archive) => self.open_archive(open, cx),
-            // Left of a thread is its project, or the archive.
             Some(Key::Thread(thread)) if !open => {
                 let has = |group: &&Group| group.threads.iter().any(|t| t.id == thread);
                 self.cursor = Some(match self.outline.projects.iter().find(has) {
@@ -590,8 +550,6 @@ impl Sidebar {
         }
     }
 
-    /// The thread an action is about, its title and whether it is archived: the one
-    /// under the keyboard's cursor, or else the one on screen.
     pub fn subject(&self, window: &Window, cx: &App) -> Option<(ThreadId, SharedString, bool)> {
         let id = match (self.cursor, nav::current(cx)) {
             (Some(Key::Thread(thread)), _) if self.list.is_focused(window) => thread,
@@ -602,7 +560,6 @@ impl Sidebar {
         Some((id, line.title.clone(), line.archived))
     }
 
-    /// Go to the thread `by` places further down the list, folded projects included.
     pub fn go_along(&mut self, by: isize, cx: &mut Context<Self>) {
         let threads: Vec<ThreadId> = self
             .outline
@@ -623,7 +580,6 @@ impl Sidebar {
         }
     }
 
-    /// Go to the next thread that waits for the user, the first after the one on screen.
     pub fn go_to_waiting(&mut self, cx: &mut Context<Self>) {
         let threads = || self.outline.projects.iter().flat_map(|g| &g.threads);
         let here = threads().position(|t| nav::current(cx) == Route::Thread(t.id));
@@ -634,7 +590,6 @@ impl Sidebar {
         }
     }
 
-    /// The way to the pages that are about no project.
     fn pages(cx: &App) -> impl IntoElement {
         let page = |label: &'static str, icon, route| {
             let here = nav::current(cx) == route;
@@ -760,7 +715,6 @@ impl Render for Sidebar {
             .id("sidebar")
             .test_support()
             .size_full()
-            // The rail is on glass.
             .when(is_touch(cx), |this| this.bg(cx.theme().sidebar))
             .on_action(cx.listener(|this, _: &Up, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &Down, window, cx| this.step(1, window, cx)))
@@ -784,7 +738,6 @@ impl Render for Sidebar {
             })
             .child(self.list(cx))
             .children(self.trouble(window, cx))
-            // A small screen has its own way to them.
             .when(!is_touch(cx), |this| {
                 this.child(hairline(cx)).child(Self::pages(cx))
             })

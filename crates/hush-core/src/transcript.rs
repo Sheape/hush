@@ -1,5 +1,3 @@
-//! What an agent said and did, normalised across harnesses.
-
 use crate::{ids::*, time::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -10,21 +8,14 @@ pub struct Item {
     pub thread: ThreadId,
     pub turn: Option<TurnId>,
     pub at: Timestamp,
-    /// When a tool call that had to wait for the user was allowed, the last time if it asked
-    /// more than once. `None` if it did not wait, or the harness did not say what it asked for.
     #[serde(default)]
     pub started_at: Option<Timestamp>,
-    /// When a tool call was over, so it took from `started_at`, or else `at`, until then.
-    /// `None` for other items, for a call that was denied, and when nobody saw it: hush
-    /// restarted, or the harness only reported the outcome.
     #[serde(default)]
     pub ended_at: Option<Timestamp>,
-    /// Still being written.
     #[serde(default)]
     pub streaming: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<Reaction>,
-    /// The top-level message this turn replies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ItemId>,
     pub body: ItemBody,
@@ -99,7 +90,6 @@ impl Reaction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ItemBody {
-    /// A prompt. `from` is set when another agent, not the user, sent it.
     Prompt {
         text: String,
         from: Option<AgentId>,
@@ -116,11 +106,9 @@ pub enum ItemBody {
     Plan {
         steps: Vec<PlanStep>,
     },
-    /// A native or delegated agent was started here.
     AgentStarted {
         agent: AgentId,
     },
-    /// Something the user should know that is not the model talking.
     Notice {
         level: NoticeLevel,
         text: String,
@@ -128,7 +116,6 @@ pub enum ItemBody {
 }
 
 impl ItemBody {
-    /// The text a streaming delta appends to, if this kind streams.
     pub fn stream_text_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Text { text } | Self::Reasoning { text } => Some(text),
@@ -148,18 +135,14 @@ pub enum NoticeLevel {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
-    /// The harness's id for the call.
     pub call_id: String,
-    /// The harness's name for the tool.
     pub name: String,
     pub class: ToolClass,
-    /// One line for the collapsed row: the command, path or query.
     pub title: String,
     #[serde(default)]
     pub input: serde_json::Value,
     #[serde(default)]
     pub output: String,
-    /// Unified diff, for edits whose harness reports one.
     #[serde(default)]
     pub diff: Option<String>,
     pub status: ToolStatus,
@@ -167,8 +150,6 @@ pub struct ToolCall {
     pub exit_code: Option<i32>,
 }
 
-/// Decides the icon and how the row renders. Unknown tools are `Other`, never an
-/// error: harnesses add tools without telling anyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolClass {
@@ -189,7 +170,6 @@ pub enum ToolStatus {
     Ok,
     Failed,
     Declined,
-    /// The turn ended before the call did.
     Cancelled,
 }
 

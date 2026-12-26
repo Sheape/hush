@@ -1,5 +1,3 @@
-//! A first manifest from an existing setup.
-
 mod support;
 
 use hush_core::harness::HarnessKind;
@@ -64,7 +62,6 @@ async fn an_import_describes_the_machine_without_its_secrets() {
         import.save(&lab.config).unwrap();
         assert!(import.save(&lab.config).is_err(), "overwrote a manifest");
 
-        // Nothing that is there conflicts, except where a secret was taken out.
         let changes = lab.changes().await;
         let conflicts = changes.iter().filter(|c| c.conflict.is_some());
         let conflicts: Vec<_> = conflicts.map(|c| c.id.as_str()).collect();
@@ -76,7 +73,6 @@ async fn an_import_describes_the_machine_without_its_secrets() {
         );
         assert_eq!(errors(&lab.sync(true).await), [""; 0]);
         assert!(lab.changes().await.is_empty());
-        // The server with the secret in it now names a variable.
         assert!(lab.read(".pi/agent/mcp.json").contains("${DB_PASSWORD}"));
     }
 }

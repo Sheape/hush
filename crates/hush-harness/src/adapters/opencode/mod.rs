@@ -1,9 +1,3 @@
-//! OpenCode, driven through a private `opencode serve` per session: requests over
-//! HTTP, events over a stream. See `docs/research/opencode.md`.
-//!
-//! OpenCode takes any model name and fails the next turn if it does not know it, so
-//! hush can report such a model only as a failed turn, not as refused.
-
 mod catalog;
 mod decode;
 mod http;
@@ -29,7 +23,6 @@ use std::{
 };
 
 pub struct OpenCode {
-    /// How long an interrupted turn may take to end.
     patience: Duration,
 }
 
@@ -86,8 +79,6 @@ impl Harness for OpenCode {
             return status;
         };
         if major(version).is_some_and(|v| v < 2) {
-            // Starting version 2 would convert the user's sessions for good, so that
-            // step stays with the user.
             status.problem =
                 Some("hush needs OpenCode 2 or newer; update it with `opencode upgrade`.".into());
             return status;
@@ -114,7 +105,6 @@ impl Harness for OpenCode {
     }
 
     async fn open(&self, mut launch: Launch) -> Result<Session, HarnessError> {
-        // OpenCode refuses relative folders.
         launch.cwd = std::path::absolute(&launch.cwd)?;
         server::prepare(&mut launch)?;
         let server = Server::spawn(&launch)?;
@@ -124,7 +114,6 @@ impl Harness for OpenCode {
     }
 }
 
-/// Ask a server started only for this, outside any project.
 async fn ask<T>(
     program: &Path,
     question: impl AsyncFnOnce(Client, PathBuf) -> Result<T, HarnessError>,

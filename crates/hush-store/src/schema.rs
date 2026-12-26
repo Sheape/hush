@@ -1,14 +1,7 @@
-//! The database schema, as a list of steps that only ever grows.
-//!
-//! To change the schema, append a step. Never edit one that has shipped: databases
-//! that already ran it will not run it again. SQLite's `user_version` holds the
-//! number of steps a database has had.
-
 use crate::{Error, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
 const MIGRATIONS: &[&str] = &[
-    // 1
     "
     -- One row: this database's own id, the last seq handed out, and the newest seq
     -- missing from `log`.
@@ -84,8 +77,6 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT, WITHOUT ROWID;
     CREATE INDEX usage_by_time ON usage (at);
     ",
-    // 2: messages in an agent's queue have an id, by which they can be taken back. The log
-    // still has them without, so clients that would catch up from it start afresh.
     "
     CREATE TEMP TABLE nameless AS
         SELECT DISTINCT e.id FROM entities e, json_each(e.event, '$.agent.queued') m
@@ -98,7 +89,6 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM log WHERE EXISTS (SELECT 1 FROM nameless);
     DROP TABLE nameless;
     ",
-    // 3
     "
     CREATE TABLE pages (
         thread     TEXT NOT NULL,
@@ -109,7 +99,6 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (thread, revision)
     ) STRICT;
     ",
-    // 4: a NULL attachment is an unfinished upload, an expiry of zero awaits unlinking.
     "
     CREATE TABLE page_media (
         id         TEXT PRIMARY KEY,
@@ -151,13 +140,10 @@ mod tests {
     use crate::Store;
     use hush_core::event::Event;
 
-    /// As version 1 wrote it, with only the fields every project has.
     const PROJECT: &str = r#"{"type":"project","project":{
         "id":"019b5000-0000-7000-8000-000000000001","name":"hush","path":"/src/hush",
         "created_at":1}}"#;
 
-    /// Writes with version 1's SQL alone, so this keeps testing real version 1
-    /// files after later steps are added.
     #[test]
     fn a_version_1_file_opens_with_its_data() {
         let dir = tempfile::tempdir().unwrap();
@@ -186,7 +172,6 @@ mod tests {
         assert_eq!(store.events_since(0).unwrap().unwrap()[0].event, event);
     }
 
-    /// Without ids of their own, they would get another one each time they are read.
     #[test]
     fn messages_queued_in_a_version_1_file_get_ids_that_stay() {
         const AGENT: &str = r#"{"type":"agent","agent":{

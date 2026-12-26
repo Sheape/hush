@@ -1,25 +1,19 @@
-//! Reads what `assets/probe.sh` prints. The format is described at its top.
-
 use super::{
     SampleError,
     tracker::{Born, CoreTime, Placed, Tick, Used},
 };
 use hush_core::fleet::{Core, CoreClass, CoreSet, MachineInfo, Os};
 
-/// A first sample is about 60 bytes per process, a later one far less.
 const MAX_SAMPLE: usize = 16 << 20;
 
-/// Prints the one thing the probe leaves out, as a record it has no letter for.
 pub const CPU_MODEL: &str = "{ sed -n 's/^model name[^:]*: *//p' /proc/cpuinfo || \
     /usr/sbin/sysctl -n machdep.cpu.brand_string; } </dev/null 2>/dev/null | sed -n '1s/^/M /p'\n";
 
 pub struct Wire {
     buffer: Vec<u8>,
-    /// Bytes since the last complete sample.
     size: usize,
     pub info: MachineInfo,
     pub tick: Tick,
-    /// `C` records since the last complete sample. All of them come again when one changes.
     cores: Vec<Core>,
     times: Vec<CoreTime>,
     first: bool,
@@ -49,7 +43,6 @@ impl Wire {
         }
     }
 
-    /// Expect a new probe, which starts over with everything it knows.
     pub fn restart(&mut self) {
         self.buffer.clear();
         self.size = 0;
@@ -64,7 +57,6 @@ impl Wire {
         self.buffer.extend_from_slice(bytes);
     }
 
-    /// True when `tick` and `info` hold the next complete sample.
     pub fn advance(&mut self) -> Result<bool, SampleError> {
         let buffer = std::mem::take(&mut self.buffer);
         let mut rest = &buffer[..];
@@ -85,7 +77,6 @@ impl Wire {
         done
     }
 
-    /// Lines that make no sense are skipped, as are records from newer probes.
     fn line(&mut self, line: &str) -> Result<bool, SampleError> {
         let (letter, rest) = line.split_once(' ').unwrap_or((line, ""));
         let fields: Vec<&str> = rest.split(' ').collect();
@@ -192,7 +183,6 @@ impl Wire {
             memory: number::<u64>(fields, 3).unwrap_or(0).saturating_mul(1024),
         });
         for part in fields.get(4)?.split(',') {
-            // A Mac says P or E here, which is no core.
             let (core, time) = part.split_once(':')?;
             if let (Ok(core), Ok(time)) = (core.parse(), time.parse()) {
                 self.tick.placed.push(Placed { pid, core, time });
@@ -206,7 +196,6 @@ fn number<T: std::str::FromStr>(fields: &[&str], at: usize) -> Option<T> {
     fields.get(at)?.parse().ok()
 }
 
-/// `None` for a core that is switched off.
 fn core(fields: &[&str]) -> Option<Core> {
     let index = number(fields, 0)?;
     if fields.get(1) != Some(&"1") {
@@ -273,7 +262,6 @@ fn decode(text: &str) -> String {
     printable(&String::from_utf8_lossy(&bytes))
 }
 
-/// Without line breaks and terminal escapes, for showing to people.
 pub fn printable(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }

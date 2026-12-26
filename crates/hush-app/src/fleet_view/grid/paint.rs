@@ -1,5 +1,3 @@
-//! The grid as one element: hundreds of cells cost layout as much as one box.
-
 use super::{CoreGrid, Holder, layout::Layout, load};
 use crate::fleet_view::charts;
 use crate::theme::ActiveHush as _;
@@ -11,7 +9,6 @@ use std::{rc::Rc, sync::Arc};
 pub(super) struct GridElement {
     pub grid: Entity<CoreGrid>,
     pub faces: Vec<(LeaseId, Option<Arc<RenderImage>>)>,
-    /// How far the levels are on their way to the newest reading, 0 to 1.
     pub progress: f32,
 }
 
@@ -61,7 +58,6 @@ impl Element for GridElement {
     ) -> Self::PrepaintState {
         let width = bounds.size.width;
         let layout = self.grid.update(cx, |grid, _| grid.layout_for(width));
-        // Only as wide as the cells: a click beside them means nothing.
         let cells = Bounds::new(bounds.origin, layout.size);
         (layout, window.insert_hitbox(cells, HitboxBehavior::Normal))
     }
@@ -146,7 +142,6 @@ impl GridElement {
             };
             window.paint_quad(fill(area, empty).corner_radii(corners));
 
-            // From the bottom up, one part on the other.
             let (now, before) = (grid.now.get(cell.core), grid.before.get(cell.core));
             let level = |whose| {
                 let (from, to) = (load::part(before, whose), load::part(now, whose));
@@ -171,7 +166,6 @@ impl GridElement {
                     size(area.size.width, height),
                 );
                 if below == px(0.) && height < radius {
-                    // Lower than the rounding: as wide as the cell is at that height.
                     let (r, up) = (f32::from(radius), f32::from(radius - height));
                     let inset = px(r - (r * r - up * up).sqrt());
                     if !cell.joined.0 {
@@ -182,7 +176,6 @@ impl GridElement {
                         part.size.width -= inset;
                     }
                 }
-                // Round only where it touches the rounded ends of the cell.
                 let corners = Corners {
                     bottom_left: if below > px(0.) {
                         px(0.)
@@ -224,7 +217,6 @@ impl GridElement {
                 None
             };
             if let Some(color) = outline {
-                // Around the cell, so that it does not cover the claim's own border.
                 let around = area.dilate(px(1.5));
                 window.paint_quad(quad(
                     around,
@@ -238,7 +230,6 @@ impl GridElement {
         }
     }
 
-    /// The border and face of the agent that claimed a core.
     fn paint_holder(
         &self,
         holder: &Holder,
@@ -263,7 +254,6 @@ impl GridElement {
             area.top() + (area.size.height - side) * 0.4,
         );
         let spot = Bounds::new(at, size(side, side));
-        // Cut out of the level behind it.
         let rim = spot.dilate(px(1.5));
         window.paint_quad(fill(rim, cx.theme().sidebar).corner_radii(rim.size.width / 2.));
         let _ = window.paint_image(spot, spot, Corners::all(side / 2.), face.clone(), 0, false);
@@ -281,7 +271,6 @@ impl GridElement {
             grid.update(cx, |grid, cx| {
                 if grid.dragging {
                     match grid.layout.nearest(at) {
-                        // The button was let go outside the window.
                         _ if event.pressed_button.is_none() => grid.shut(cx),
                         Some(place) => grid.drag(place, cx),
                         None => {}
@@ -301,7 +290,6 @@ impl GridElement {
             grid.update(cx, |grid, cx| {
                 if let Some(place) = grid.layout.hit(event.position - origin) {
                     grid.press(place, window, cx);
-                    // Pressing on something focuses it, and the grid did that itself.
                     window.prevent_default();
                     cx.stop_propagation();
                 }

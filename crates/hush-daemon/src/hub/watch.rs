@@ -1,5 +1,3 @@
-//! Only the next deadline is needed between ticks. Never queue a missed check.
-
 use super::{Hub, client_requests::not_found, turns::Turn};
 use hush_core::{
     agent::{AgentOrigin, AgentStatus, Message},

@@ -17,7 +17,6 @@ use proptest::prelude::*;
 
 const LUNA: &str = "openai-codex/gpt-6-luna";
 
-/// Feed a recording through the decoder, both directions, as a whole session.
 fn replay(name: &str) -> Vec<Event> {
     let mut decoder = Decoder::new(Path::new("/Users/dev/demo"));
     decoder.signed_in("openai-codex", Some(true));
@@ -68,7 +67,6 @@ fn outcomes(events: &[Event]) -> Vec<TurnOutcome> {
     ends.collect()
 }
 
-/// The last version of every tool call.
 fn tools(events: &[Event]) -> Vec<ToolCall> {
     let mut calls: Vec<ToolCall> = vec![];
     for event in events {
@@ -163,7 +161,6 @@ fn text_turn() {
 fn two_turns_add_up_to_what_pi_says() {
     let events = replay("two-turns");
     assert_eq!(texts(&events), ["ok", "42"]);
-    // As in the recording's last `get_session_stats`.
     assert_eq!(total(&events).0, tokens(1319, 1289, 10));
     let context = events.iter().rev().find_map(|e| match e {
         Event::Context { context, .. } => Some(context.used),
@@ -316,7 +313,6 @@ fn switching_sessions_is_announced() {
     assert!(ids.iter().all(|(id, model)| id.is_some() && model == LUNA));
 }
 
-/// A decoder inside a turn, and the dialog `extension.ts` would raise.
 fn asking(tool: &str, input: Value) -> (Decoder, Value) {
     let mut decoder = Decoder::new(Path::new("/repo"));
     decoder.start_turn();
@@ -428,7 +424,6 @@ fn launch(dir: &Path, edit: impl FnOnce(&mut Launch)) -> Launch {
     launch
 }
 
-/// The arguments after the ones every session has, and the extension's settings.
 fn prepared(edit: impl FnOnce(&mut Launch)) -> (Vec<String>, Value, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let mut launch = launch(dir.path(), edit);
@@ -535,7 +530,6 @@ fn versions_before_the_login_fix_are_too_old() {
     assert!(!is_too_old("nightly"));
 }
 
-/// Stands in for pi. What it does depends on the prompt.
 const FAKE: &str = r#"#!/usr/bin/env python3
 import json, os, sys, time
 if sys.argv[1] == "auth":
@@ -630,7 +624,6 @@ fn is_closed(event: &Event) -> bool {
     matches!(event, Event::Closed { .. })
 }
 
-/// Close the session and return all its events, checked.
 async fn close(mut session: Session, mut events: Vec<Event>) -> Vec<Event> {
     session.commands.send(Command::Close).await.unwrap();
     events.extend(collect(&mut session, is_closed).await);
@@ -695,7 +688,6 @@ async fn a_late_answer_to_an_interrupt_does_not_stop_the_next_turn() {
     let mut events = collect(&mut session, |e| matches!(e, Event::Item { .. })).await;
     session.commands.send(Command::Interrupt).await.unwrap();
     events.extend(collect(&mut session, is_turn_end).await);
-    // pi answers while hush still sets up the turn.
     let model = Command::SetModel {
         model: Some("openai/b".into()),
         effort: None,
@@ -743,7 +735,6 @@ async fn text_that_was_not_streamed_and_a_handled_command() {
     );
 }
 
-/// The outcome of one prompt and the notices around it.
 async fn try_prompt(env: &[(&str, &str)], edit: impl FnOnce(&mut Launch)) -> (TurnOutcome, String) {
     let (mut session, _dir) = fake(env, edit).await;
     prompt(&session, "hi").await;
@@ -821,7 +812,6 @@ async fn a_choice_pi_does_not_take_is_reported_with_what_stays() {
         Some(nope.clone()),
         Some(b(high)),
         Some(nope.clone()),
-        // The user has seen by now that `b` stays, so it gets the next prompt.
         None,
         Some(b(max)),
         Some(choice(None, None)),
@@ -848,7 +838,6 @@ async fn a_choice_pi_does_not_take_is_reported_with_what_stays() {
     assert_eq!(notices(&events).len(), 2);
 }
 
-/// Runs `extension.ts` outside pi and prints what its gate decides.
 const GATE_CHECK: &str = r#"
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 const [extension, root] = process.argv.slice(2);
@@ -924,8 +913,6 @@ async fn the_gate_fails_closed() {
     assert_eq!(verdicts, expected);
 }
 
-/// Without the user's extensions, whose tools and prompts would change the outcome
-/// and which may keep a memory of these conversations.
 fn cheap(launch: &mut Launch) {
     let script = r#"case $1 in auth) ;; *) set -- "$@" --no-extensions ;; esac; exec "$0" "$@""#;
     launch.wrapper = ["sh", "-c", script].map(Into::into).into();

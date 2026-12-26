@@ -1,5 +1,3 @@
-//! Choosing a character from a seed, and drawing it.
-
 use crate::{
     curve::v,
     palette::{HAIR_COLOURS, Palette, SCHEMES, SKINS},
@@ -36,18 +34,14 @@ pub struct Portrait {
     headphones: bool,
     garment: &'static Garment,
     facing_left: bool,
-    /// Tenths of a degree.
     tilt: i32,
 }
 
-/// `weight` if the part is allowed here, otherwise never.
 fn when(allowed: bool, weight: u32) -> u32 {
     if allowed { weight } else { 0 }
 }
 
 impl Portrait {
-    /// Every rule about what goes with what lives here. Later features give way
-    /// to earlier ones.
     pub fn new(seed: u64) -> Self {
         let rng = |stream| Rng::new(seed, stream);
 
@@ -201,7 +195,6 @@ impl Portrait {
             pen.draw_at(eyes.far.unwrap_or(eyes.near), far, eyes.mirror);
         }
         if let Some(brows) = self.brows {
-            // Lifted clear of a frame.
             let up = v(0.0, if self.glasses.is_some() { -23.0 } else { -21.0 });
             pen.draw_at(brows.near, near + up, false);
             pen.draw_at(brows.far, far + up, false);

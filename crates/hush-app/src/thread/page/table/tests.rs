@@ -81,7 +81,6 @@ proptest! {
         let again = Grid::read(&written).unwrap();
         prop_assert_eq!(again.shown().len(), cells.len());
         prop_assert!(again.shown().iter().all(|row| row.len() == 3));
-        // Tags that were typed are line breaks from then on, and stay so.
         let mut second = again.clone();
         second.put(0, 0, again.shown());
         prop_assert_eq!(Grid::read(&second.write()).unwrap().shown(), again.shown());
@@ -133,7 +132,6 @@ fn a_table_ends_where_something_else_starts() {
 
 const SMALL: &str = "| a | b |\n| --- | --- |\n| 1 | 2 |";
 
-/// A table with nothing around it, and what it told the page.
 struct Stand {
     table: Entity<Table>,
     said: Vec<&'static str>,
@@ -477,7 +475,6 @@ fn only_rows_near_the_window_are_drawn(cx: &mut TestAppContext) {
     assert!(desk.table(|table, _, _| fields(table)) < 60);
 }
 
-/// Whatever is done to it, every line keeps as many cells as there are columns.
 #[gpui_kit::test]
 fn it_stays_a_table(cx: &mut TestAppContext) {
     let keys = vec![
@@ -507,7 +504,7 @@ fn it_stays_a_table(cx: &mut TestAppContext) {
             Err(words) => desk.write(words),
         }
         if desk.said().contains(&"below") {
-            desk.go(0, 0); // the page has the caret now
+            desk.go(0, 0);
         }
         desk.here();
         let text = desk.markdown();

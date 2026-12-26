@@ -1,10 +1,3 @@
-//! Lets a harness hook ask hush a question.
-//!
-//! Some harnesses ask for approval by running a command with the question on stdin
-//! and reading the decision from stdout. That command is `hush relay <socket>`: it
-//! passes stdin to the adapter over a Unix socket and prints what comes back. The
-//! adapter holds the connection open while the user decides.
-
 use std::{io, os::unix::net::UnixStream, path::Path, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, Interest},
@@ -12,20 +5,16 @@ use tokio::{
     sync::mpsc,
 };
 
-/// The hook's side. Blocks until the adapter answers.
 pub fn run(socket: &Path, mut input: impl io::Read, mut output: impl io::Write) -> io::Result<()> {
     let mut stream = UnixStream::connect(socket)?;
     io::copy(&mut input, &mut stream)?;
     stream.shutdown(std::net::Shutdown::Write)?;
-    // An empty answer means the adapter went away. Reporting an error lets the hook's
-    // own failure handling apply rather than passing silence off as consent.
     if io::copy(&mut stream, &mut output)? == 0 {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     output.flush()
 }
 
-/// A question from a hook. Dropping it unanswered makes the hook fail.
 pub struct Asked {
     pub input: Vec<u8>,
     stream: tokio::net::UnixStream,
@@ -37,10 +26,7 @@ impl Asked {
         self.stream.shutdown().await
     }
 
-    /// Wait until the hook is gone, for example because the harness ended it. Nobody
-    /// reads an answer after that.
     pub async fn gone(&self) {
-        // The socket stays writable, so its closing cannot be awaited, only noticed.
         while let Ok(ready) = self.stream.ready(Interest::WRITABLE).await {
             if ready.is_write_closed() {
                 return;
@@ -50,7 +36,6 @@ impl Asked {
     }
 }
 
-/// The adapter's side: listen until the receiver is dropped.
 pub fn listen(socket: &Path) -> io::Result<mpsc::Receiver<Asked>> {
     const MAX_INPUT: u64 = 16 * 1024 * 1024;
     let _ = std::fs::remove_file(socket);

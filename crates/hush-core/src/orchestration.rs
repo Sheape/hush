@@ -1,33 +1,27 @@
-//! Orchestration modes: how the agents of a thread divide work.
-//!
-//! A mode is data. The daemon's orchestrator reads it to decide which agents to
-//! start and which hush tools each one is given; harness adapters never see it.
-
 use crate::{agent::AgentSpec, ids::*, time::Timestamp};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Orchestration {
-    /// One agent. It may still use its harness's own subagents.
-    Solo { agent: AgentSpec },
-    /// A lead that delegates to workers it chooses from `workers`.
+    Solo {
+        agent: AgentSpec,
+    },
     Orchestrator {
         lead: AgentSpec,
         workers: Vec<AgentSpec>,
         limits: SpawnLimits,
     },
-    /// The same prompt to every lane, each in its own worktree, no contact between
-    /// them. The user compares results and keeps one.
-    Lanes { lanes: Vec<AgentSpec> },
-    /// Peers with a shared task board and direct messages.
+    Lanes {
+        lanes: Vec<AgentSpec>,
+    },
     Team {
         members: Vec<Member>,
         limits: SpawnLimits,
     },
-    /// Fixed stages, each handing its result to the next.
-    Pipeline { stages: Vec<Stage> },
-    /// One agent works, another reviews, repeating until the reviewer accepts.
+    Pipeline {
+        stages: Vec<Stage>,
+    },
     ReviewLoop {
         author: AgentSpec,
         reviewer: AgentSpec,
@@ -49,12 +43,10 @@ pub struct Stage {
     pub agent: AgentSpec,
 }
 
-/// Guards against runaway spawning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnLimits {
     pub max_running: u16,
     pub max_total: u16,
-    /// 1 means workers cannot delegate further.
     pub max_depth: u8,
 }
 
@@ -80,7 +72,6 @@ impl Orchestration {
         }
     }
 
-    /// Specs of the agents that exist from the thread's first turn, with roles.
     pub fn initial_agents(&self) -> Vec<(String, &AgentSpec)> {
         match self {
             Self::Solo { agent } => vec![("Lead".into(), agent)],
@@ -150,7 +141,6 @@ impl SpawnLimits {
 #[error("{0}")]
 pub struct InvalidMode(pub String);
 
-/// A card on a team's shared board.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
     pub id: TaskId,

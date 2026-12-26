@@ -1,6 +1,3 @@
-//! The Cost and Tokens tabs: asks every daemon for the period, once, and keeps the
-//! bars, the totals and the table made from the answers.
-
 use super::{
     chart::{Bars, Picked},
     choice::{Choice, Tab},
@@ -26,28 +23,20 @@ use hush_protocol::Response;
 use jiff::{civil::Date, tz::TimeZone};
 use std::{collections::HashSet, time::Duration};
 
-/// Agents report usage many times a minute; the history is asked for less often.
 const PACE: Duration = Duration::from_secs(5);
-/// What comes before the table's lines in the list: the summary and the table's head.
 const ABOVE: usize = 2;
 
 pub struct SpendingTab {
     pub(super) choice: Choice,
     pub(super) ledger: Option<Ledger>,
-    /// Everything the choice lets through.
     pub(super) whole: Table,
-    /// The same for the picked day.
     pub(super) shown: Table,
     pub(super) day: Option<Date>,
     pub(super) bars: Entity<Bars>,
-    /// What a screen reader says about the picked day. Only set when it is picked, or it
-    /// would speak up whenever an agent spends something.
     pub(super) spoken: SharedString,
-    /// Daemons whose usage is not in the sums, and why.
     absent: Vec<String>,
     list: ListState,
     active: bool,
-    /// There is something newer than the ledger.
     stale: bool,
     asking: Option<Task<()>>,
     _midnight: Task<()>,
@@ -82,7 +71,6 @@ impl SpendingTab {
                     let soon = changed.changes.touches(Topic::Status);
                     this.ask(if soon { Duration::ZERO } else { PACE }, cx);
                 }),
-                // Names.
                 fleet::on_change([Topic::Projects, Topic::Threads], cx, |this, _, cx| {
                     if this.active {
                         cx.notify();
@@ -93,7 +81,6 @@ impl SpendingTab {
         }
     }
 
-    /// Whether it is on screen. Nothing is asked for while it is not.
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if active && !self.active {
             self.active = true;
@@ -128,7 +115,6 @@ impl SpendingTab {
         self.ledger.as_ref().map_or(&[], |ledger| &ledger.days)
     }
 
-    /// Show one day, or all of them.
     pub fn pick(&mut self, day: Option<Date>, cx: &mut Context<Self>) {
         if self.day != day {
             self.day = day;
@@ -138,7 +124,6 @@ impl SpendingTab {
         }
     }
 
-    /// Move the picked day; from none, start at the end that is nearest to go.
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let days = self.days();
         let Some(last) = days.len().checked_sub(1) else {
@@ -194,7 +179,6 @@ impl SpendingTab {
         cx.notify();
     }
 
-    /// The same questions to every daemon that can answer.
     fn calls(&self, cx: &mut Context<Self>) -> (Vec<Date>, Vec<(String, Vec<Call>)>) {
         let zone = TimeZone::system();
         let days = self.choice.period.ending(Timestamp::now(), &zone);
@@ -237,11 +221,9 @@ impl SpendingTab {
         }
         self.ledger = Some(ledger);
         self.add_up(cx);
-        // Something may have happened meanwhile.
         self.ask(PACE, cx);
     }
 
-    /// Bring the sums in line with the ledger and the choice.
     fn add_up(&mut self, cx: &mut Context<Self>) {
         let (measure, choice) = (self.measure(), &self.choice);
         let Some(ledger) = &self.ledger else {
@@ -250,7 +232,7 @@ impl SpendingTab {
         let at = |day: Date| ledger.days.iter().position(|d| *d == day);
         let day = self.day.and_then(at);
         if day.is_none() {
-            self.day = None; // it has left the period
+            self.day = None;
         }
         let (group, filter) = (choice.group, choice.filter());
         self.whole = ledger.table(group, measure, filter, None);
@@ -284,7 +266,6 @@ impl SpendingTab {
             .into_any_element()
     }
 
-    /// Why sums may be too small.
     pub(super) fn notes(&self, cx: &App) -> Vec<AnyElement> {
         let mut notes: Vec<String> = Vec::new();
         for name in super::unreachable(cx) {
@@ -304,7 +285,6 @@ impl SpendingTab {
 
 type Call = Task<Result<Response, hush_protocol::Failure>>;
 
-/// All the rows of one daemon, or none of them.
 async fn rows(calls: Vec<Call>) -> Result<Vec<hush_protocol::usage::Row>, String> {
     let mut all = Vec::new();
     for call in calls {
@@ -361,7 +341,6 @@ impl Render for SpendingTab {
     }
 }
 
-/// Words for a machine that takes its time; most answer before they appear.
 fn waiting(cx: &App) -> impl IntoElement {
     let delayed = Animation::new(Duration::from_millis(800));
     div()
@@ -374,13 +353,11 @@ fn waiting(cx: &App) -> impl IntoElement {
         })
 }
 
-/// Daemons to ask, each machine once however often it is paired.
 pub(super) fn distinct(cx: &App, online: bool) -> Vec<(fleet::DaemonId, Option<String>)> {
     let fleet = cx.fleet();
     let daemons = cx.daemons();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
-    // Connected ones first, so that a machine reached one way is not missing the other.
     for wanted in [true, false] {
         for daemon in daemons.read(cx).list() {
             if daemon.is_online() != wanted {

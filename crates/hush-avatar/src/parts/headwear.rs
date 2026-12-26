@@ -1,5 +1,3 @@
-//! Hats and wraps. Each covers the skull above the brow line completely.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -10,7 +8,6 @@ pub struct Headwear {
     pub weight: u32,
     pub mid: &'static [Mark],
     pub front: &'static [Mark],
-    /// Hair may show below it. If not, neither do the ears.
     pub hair: bool,
     pub ear: bool,
     pub beard: bool,
@@ -26,7 +23,6 @@ const HAT: Headwear = Headwear {
 };
 
 pub static HEADWEAR: &[Headwear] = &[
-    // beanie
     Headwear {
         weight: 5,
         front: &[
@@ -44,7 +40,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // bobble
     Headwear {
         weight: 3,
         front: &[
@@ -73,7 +68,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // cap
     Headwear {
         weight: 5,
         front: &[
@@ -90,7 +84,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // cap-back
     Headwear {
         weight: 3,
         front: &[
@@ -110,7 +103,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // straw
     Headwear {
         weight: 3,
         front: &[
@@ -129,7 +121,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // bucket
     Headwear {
         weight: 3,
         front: &[
@@ -149,7 +140,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // beret
     Headwear {
         weight: 3,
         front: &[
@@ -162,7 +152,6 @@ pub static HEADWEAR: &[Headwear] = &[
         ],
         ..HAT
     },
-    // turban
     Headwear {
         weight: 3,
         front: &[
@@ -180,7 +169,6 @@ pub static HEADWEAR: &[Headwear] = &[
         hair: false,
         ..HAT
     },
-    // headwrap
     Headwear {
         weight: 3,
         front: &[
@@ -201,7 +189,6 @@ pub static HEADWEAR: &[Headwear] = &[
         beard: false,
         ..HAT
     },
-    // hijab
     Headwear {
         weight: 8,
         mid: &[

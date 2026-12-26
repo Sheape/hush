@@ -1,11 +1,3 @@
-//! Claude Code, driven through `claude -p` with JSON on both streams.
-//!
-//! One process holds one conversation and stays up between turns. The login is
-//! whatever the installed program already has; hush never sees it.
-//!
-//! Claude Code refuses a model it does not know, but accepts any effort. It does not
-//! say when the model has no such level, so hush cannot either.
-
 mod decode;
 mod limits;
 #[cfg(test)]
@@ -35,10 +27,7 @@ use std::{
 use tokio::time::{Instant, timeout};
 
 const LOGIN: &str = "claude auth login";
-/// How long an interrupt may go unanswered.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// How long the process may take to exit once its input is closed. With background
-/// work it would wait for minutes.
 const GRACE: Duration = Duration::from_secs(3);
 
 pub struct ClaudeCode;
@@ -58,7 +47,6 @@ impl Harness for ClaudeCode {
             native_subagents: true,
             mcp: true,
             resume: true,
-            // The program can, but a `Launch` cannot ask for it.
             fork: false,
             images: true,
             reports_cost: true,
@@ -120,8 +108,6 @@ impl Harness for ClaudeCode {
     }
 }
 
-// --- Starting --------------------------------------------------------------------
-
 fn open(mut launch: Launch, patience: Duration) -> Result<Session, HarnessError> {
     let mcp = write_mcp_config(&launch)?;
     let args = arguments(&launch, mcp.as_deref());
@@ -134,8 +120,6 @@ fn open(mut launch: Launch, patience: Duration) -> Result<Session, HarnessError>
     Ok(session)
 }
 
-/// Documented variables only: the first names hush in the User-Agent, the second
-/// has startup errors reported as a result instead of only on stderr.
 fn identify(env: &mut Vec<(String, String)>) {
     let client = format!("hush/{}", env!("CARGO_PKG_VERSION"));
     env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), client));
@@ -162,7 +146,6 @@ fn arguments(launch: &Launch, mcp: Option<&Path>) -> Vec<String> {
         permission,
         ..
     } = &launch.spec;
-    // Always given: the user's settings may choose a freer default.
     flag("permission-mode", permission_mode(*permission));
     if let Some(model) = model {
         flag("model", model);
@@ -201,7 +184,6 @@ fn permission_mode(permission: Permission) -> &'static str {
 
 fn effort_level(effort: Effort) -> &'static str {
     match effort {
-        // Its lowest. `probe` offers neither of the first two.
         Effort::None | Effort::Minimal | Effort::Low => "low",
         Effort::Medium => "medium",
         Effort::High => "high",
@@ -210,8 +192,6 @@ fn effort_level(effort: Effort) -> &'static str {
     }
 }
 
-/// Servers go into a private file, because their environment may hold secrets and
-/// arguments are visible to every process.
 fn write_mcp_config(launch: &Launch) -> std::io::Result<Option<PathBuf>> {
     use std::os::unix::fs::OpenOptionsExt;
     if launch.mcp.is_empty() {
@@ -219,7 +199,6 @@ fn write_mcp_config(launch: &Launch) -> std::io::Result<Option<PathBuf>> {
     }
     std::fs::create_dir_all(&launch.scratch)?;
     let path = launch.scratch.join("claude-mcp.json");
-    // The mode applies only to a new file.
     let _ = std::fs::remove_file(&path);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -240,7 +219,6 @@ fn mcp_config(servers: &[McpServer]) -> Value {
             "env": Value::Object(env.collect()),
         });
         if s.trusted {
-            // Otherwise the model has to search for the tools before it can use them.
             server["alwaysLoad"] = true.into();
         }
         (s.name.clone(), server)
@@ -248,10 +226,7 @@ fn mcp_config(servers: &[McpServer]) -> Value {
     json!({ "mcpServers": Value::Object(servers.iter().map(entry).collect()) })
 }
 
-// --- The session ---------------------------------------------------------------------
-
 enum End {
-    /// hush closed the session, or stopped listening.
     Asked,
     Exited(Option<std::io::Error>),
     Unresponsive,
@@ -269,7 +244,6 @@ async fn run(
     let initialize = link.request(INITIALIZE, json!({"subtype": "initialize"}));
     send(&mut process, &initialize).await;
 
-    // When to give up on an interrupt.
     let mut deadline: Option<Instant> = None;
     let end = loop {
         let mut out = vec![];
@@ -331,7 +305,6 @@ async fn run(
     let error = match end {
         End::Asked => {
             if decoder.in_turn() {
-                // Lets the harness store the conversation in a state it can resume.
                 let request = json!({"subtype": "interrupt", "cancel_queued": true});
                 let request = link.request(INTERRUPT, request);
                 decoder.interrupt(&request);
@@ -350,7 +323,6 @@ async fn run(
             None
         }
         End::Exited(error) => {
-            // Its output can end before it does.
             let (code, stderr) = timeout(GRACE, process.wait()).await.unwrap_or_default();
             process.shutdown(Duration::ZERO).await;
             Some(match (error, last_line(&stderr), code) {
@@ -368,7 +340,6 @@ async fn run(
     forward(&io, decoder.finish(error)).await;
 }
 
-/// False once nobody listens.
 async fn forward(io: &SessionIo, events: Vec<Event>) -> bool {
     for event in events {
         if io.events.send(event).await.is_err() {
@@ -378,15 +349,12 @@ async fn forward(io: &SessionIo, events: Vec<Event>) -> bool {
     true
 }
 
-/// A failed write means the process is going away, which reading reports with a
-/// better reason.
 async fn send(process: &mut JsonProcess, message: &Value) {
     if let Err(error) = process.send(message).await {
         tracing::debug!(%error, "could not write to Claude Code");
     }
 }
 
-/// Numbers our requests and holds a choice of model back until a turn has ended.
 #[derive(Default)]
 struct Link {
     count: u32,
@@ -400,13 +368,11 @@ impl Link {
         json!({"type": "control_request", "request_id": id, "request": request})
     }
 
-    /// The requests that make the last choice, if it has not been sent yet.
     fn settings(&mut self, decoder: &mut Decoder) -> Vec<Value> {
         let Some(choice) = self.choice.take() else {
             return vec![];
         };
         let model = choice.model.as_deref().unwrap_or("default");
-        // Null returns to the user's own setting.
         let effort = json!({"effortLevel": choice.effort.map(effort_level)});
         let model = self.request(SETTING, json!({"subtype": "set_model", "model": model}));
         let effort = json!({"subtype": "apply_flag_settings", "settings": effort});
@@ -417,7 +383,6 @@ impl Link {
     }
 }
 
-/// The message, its id, and notices about images that could not be attached.
 fn user_message(text: &str, images: &[PathBuf]) -> (Value, String, Vec<Event>) {
     let mut problems = vec![];
     let mut blocks = vec![];
@@ -496,20 +461,15 @@ fn last_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).rfind(|l| !l.is_empty())
 }
 
-// --- Asking without a conversation -----------------------------------------------------
-
-/// A process that only answers control requests, which costs no tokens.
 struct Helper {
     process: JsonProcess,
     link: Link,
 }
 
 impl Helper {
-    /// Also returns the reply to `initialize`. It holds an email address: never log it.
     async fn start(program: &Path) -> Result<(Self, Value), HarnessError> {
         let mut launch = Launch {
             program: program.into(),
-            // Not a project, so that no project's settings or servers load.
             cwd: std::env::temp_dir(),
             spec: AgentSpec {
                 harness: HarnessKind::ClaudeCode,
@@ -527,7 +487,6 @@ impl Helper {
         };
         identify(&mut launch.env);
         let mut args = arguments(&launch, None);
-        // The user's settings still load: they may say how to sign in.
         args.push("--setting-sources=user".into());
         args.push("--strict-mcp-config".into());
         args.push(r#"--settings={"disableAllHooks":true}"#.into());
@@ -567,9 +526,7 @@ impl Helper {
         found.map_err(|_| HarnessError::Timeout(limit))?
     }
 
-    /// Plan meters in the shape `get_usage` answers with.
     async fn usage(&mut self) -> Result<Value, HarnessError> {
-        // Without `skip_behaviors` it reads a week of transcripts first.
         let request = json!({"subtype": "get_usage", "skip_behaviors": true});
         let reply = self.ask(request).await?;
         if reply["subtype"] == "success" {
@@ -581,7 +538,6 @@ impl Helper {
                 "could not read limits: {error}"
             )));
         }
-        // The documented way, which takes most of a minute but no tokens.
         let (message, ..) = user_message("/usage", &[]);
         self.process.send(&message).await?;
         let done = |m: &Value| m["usage_report"].is_object() || m["type"] == "result";
@@ -594,7 +550,6 @@ impl Helper {
     }
 }
 
-/// `None` without a plan, as with an API key.
 fn plan_limits(usage: &Value, account: &Value) -> Option<PlanLimits> {
     let limits = &usage["rate_limits"];
     let windows = limits::from_report(limits);
@@ -610,7 +565,6 @@ fn plan_limits(usage: &Value, account: &Value) -> Option<PlanLimits> {
     })
 }
 
-/// The output also names the user and their organisation: keep only what is needed.
 async fn sign_in(program: &Path) -> AuthState {
     let args = ["auth", "status"];
     match process::capture(program, &args, Duration::from_secs(20)).await {
@@ -639,14 +593,11 @@ fn auth_state(status: &Value) -> AuthState {
     }
 }
 
-/// Without the entry `default`, as hush offers a default itself. The model behind it is
-/// marked instead.
 fn models(list: &Value) -> Vec<ModelInfo> {
     let list = list.as_array().map(Vec::as_slice).unwrap_or_default();
     let is_choice = |m: &&Value| m["value"] != "default";
     let default = list.iter().find(|m| !is_choice(m));
     let default = default.and_then(|m| m["resolvedModel"].as_str());
-    // An older name can lead to the same model, so only the first counts.
     let mut choices = list.iter().filter(is_choice);
     let default = default.and_then(|d| choices.find(|m| m["resolvedModel"] == d));
     let effort = |level: &Value| {

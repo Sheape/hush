@@ -1,5 +1,3 @@
-//! Where the user writes what words link to.
-
 use super::{
     ThreadPage,
     inline::Mark,
@@ -41,7 +39,6 @@ impl Link {
 }
 
 impl ThreadPage {
-    /// For what is selected, or the link the caret is in. Returns whether there is one.
     pub(super) fn open_link_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(field) = self.field().filter(|_| self.is_writing(cx)) else {
             return false;
@@ -90,7 +87,6 @@ impl ThreadPage {
         };
         let address = whole(&link.address.read(cx).value());
         link.field.update(cx, |field, cx| {
-            // Someone may have changed the words meanwhile.
             if link.words.end <= field.rich().text.len() {
                 let on = on && !address.is_empty();
                 field.set_mark(link.words.clone(), Mark::Link(address), on, window, cx);
@@ -184,7 +180,6 @@ impl ThreadPage {
     }
 }
 
-/// An address as it goes into Markdown.
 fn whole(address: &str) -> String {
     let address = address.trim();
     let mut whole = String::new();

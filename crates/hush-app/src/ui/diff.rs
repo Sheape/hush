@@ -9,13 +9,9 @@ use gpui_kit::{
 };
 use std::iter::Peekable;
 
-/// What the kit draws, in the size of the text around it: a file's name, and the
-/// line above each hunk. Lines are 1.6 times their font.
 const HEADER: f32 = 2.;
 const HUNK: f32 = 1.5;
 
-/// A unified diff of one or more files, with a header per file. As tall as its
-/// lines up to a limit, then it scrolls. A diff it cannot parse is shown as text.
 #[derive(IntoElement)]
 pub struct DiffView {
     id: ElementId,
@@ -37,12 +33,8 @@ impl DiffView {
     }
 }
 
-/// A longer name may not fit in the line above a file, which cuts it off.
 const NAME: usize = 60;
 
-/// Whether all of a text is a unified diff, and drawing it as one shows all of it. What draws
-/// a diff skips everything else without a word, which must not happen to something the user is
-/// asked to allow.
 pub fn is_only_diff(text: &str) -> bool {
     let mut lines = text.lines().peekable();
     let mut files = 0;
@@ -68,8 +60,6 @@ pub fn is_only_diff(text: &str) -> bool {
     files > 0
 }
 
-/// Whether both names of a file are shown as they are: what follows a tab is dropped, and
-/// quotes and escapes are resolved.
 fn names(from: &str, to: &str) -> bool {
     let plain = |name: &str| !name.trim().is_empty() && !name.contains(['\t', '"', '\\']);
     let shown = if from.strip_prefix("a/") == to.strip_prefix("b/") {
@@ -80,7 +70,6 @@ fn names(from: &str, to: &str) -> bool {
     plain(from) && plain(to) && shown <= NAME
 }
 
-/// The two lengths in `@@ -1,2 +3,4 @@`.
 fn hunk(line: &str) -> Option<(usize, usize)> {
     let ranges = line.strip_prefix("@@ -")?.strip_suffix(" @@")?;
     let (old, new) = ranges.split_once(" +")?;
@@ -92,7 +81,6 @@ fn hunk(line: &str) -> Option<(usize, usize)> {
     Some((length(old)?, length(new)?))
 }
 
-/// Takes the lines a hunk has to have of the old and the new file. False if others are there.
 fn skip_hunk<'a>(
     lines: &mut Peekable<impl Iterator<Item = &'a str>>,
     (mut old, mut new): (usize, usize),
@@ -110,15 +98,12 @@ fn skip_hunk<'a>(
     true
 }
 
-/// How many lines a diff adds and removes.
 pub fn changed_lines(diff: &str) -> (usize, usize) {
     let (mut added, mut removed) = (0, 0);
-    // What the hunk still has of the old and the new file. In there, `--- x` is a line.
     let (mut old, mut new) = (0usize, 0usize);
     let mut lines = diff.lines().peekable();
     while let Some(line) = lines.next() {
         if (old, new) == (0, 0) {
-            // Some harnesses leave out the lengths.
             let ranges = line.find(" @@").and_then(|end| hunk(&line[..end + 3]));
             if let Some(lengths) = ranges {
                 (old, new) = lengths;

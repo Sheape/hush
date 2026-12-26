@@ -1,6 +1,3 @@
-//! What a vendor's terms say about running its program from hush, shown once, the first
-//! time a harness is chosen. It informs and never stands in the way.
-
 use crate::{
     prefs,
     theme::ActiveHush as _,
@@ -18,7 +15,6 @@ use gpui_kit::{
 };
 use hush_core::{harness::HarnessKind, terms};
 
-/// The harnesses whose note the user has seen.
 const SEEN: &str = "terms_seen";
 
 pub fn unseen(kinds: impl IntoIterator<Item = HarnessKind>, cx: &App) -> Vec<HarnessKind> {
@@ -35,7 +31,6 @@ pub fn mark_seen(kinds: &[HarnessKind], cx: &mut App) {
     prefs::set(SEEN, &seen, cx);
 }
 
-/// `on_seen` is called when the user puts it away.
 pub fn note(
     kind: HarnessKind,
     on_seen: impl Fn(&mut Window, &mut App) + 'static,

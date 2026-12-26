@@ -5,8 +5,6 @@ use gpui_kit::{
     *,
 };
 
-/// Fills a pane that has nothing to show, or shows that something went wrong: who,
-/// what, and one or two ways on.
 #[derive(IntoElement)]
 pub struct Empty {
     mascot: (MascotKind, Mood),
@@ -16,7 +14,6 @@ pub struct Empty {
 }
 
 impl Empty {
-    /// The hermit crab, idle, over a short sentence.
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             mascot: (MascotKind::HermitCrab, Mood::Idle),
@@ -25,7 +22,6 @@ impl Empty {
             actions: Vec::new(),
         }
     }
-    /// Something is wrong: a worried crab.
     pub fn problem(title: impl Into<SharedString>) -> Self {
         Self::new(title).mascot(MascotKind::HermitCrab, Mood::Worried)
     }

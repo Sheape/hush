@@ -1,5 +1,3 @@
-//! What came in while the user was elsewhere: questions first, then what happened.
-
 use super::{InboxItem, InboxKind, ReadThrough, inbox_items, mark_read};
 use crate::{
     fleet::{self, FleetExt as _, Topic},
@@ -24,12 +22,10 @@ use hush_core::time::Timestamp;
 use jiff::{ToSpan as _, ZonedDateTime, civil::Date, tz::TimeZone};
 
 const WIDTH: Pixels = px(812.);
-/// Rows at first, and more with every press.
 const SHOWN: usize = 60;
 
 pub(crate) struct Inbox {
     shown: usize,
-    /// It is on screen.
     open: bool,
     _subscriptions: [Subscription; 3],
 }
@@ -50,7 +46,6 @@ impl Inbox {
             _subscriptions: [
                 fleet::repaint_on(topics, cx),
                 cx.observe_global::<ReadThrough>(|_, cx| cx.notify()),
-                // What is new stays marked until the user has turned away from it.
                 cx.observe(&nav::navigator(cx), |this, _, cx| {
                     let open = nav::current(cx) == Route::Inbox;
                     if this.open && !open {

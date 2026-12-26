@@ -1,5 +1,3 @@
-//! The list beside the page: conversations, or experiments by how far they are.
-
 use super::{
     scratch::{self, Change, Scratch, change},
     start::model,
@@ -36,7 +34,6 @@ pub(in crate::workspace) const WIDTH: Pixels = px(300.);
 const ROW: Pixels = px(56.);
 const HEADING: Pixels = px(36.);
 
-/// A row was chosen that has no page of its own to go to.
 pub(in crate::workspace) struct Picked {
     pub project: ProjectId,
     pub daemon: DaemonId,
@@ -44,7 +41,6 @@ pub(in crate::workspace) struct Picked {
 
 enum Line {
     Heading(&'static str, usize),
-    /// Where it is in `all`.
     Row(usize),
 }
 
@@ -56,7 +52,6 @@ pub(in crate::workspace) struct Rail {
     scroll: VirtualListScrollHandle,
     shows_put_away: bool,
     selected: Option<ProjectId>,
-    /// A folder that is being filled.
     hidden: Option<ProjectId>,
     _subscriptions: [Subscription; 2],
 }
@@ -83,7 +78,6 @@ impl Rail {
             hidden: None,
             _subscriptions: [
                 fleet::on_change(topics, cx, |this, _, cx| this.catch_up(cx)),
-                // What was read or renamed elsewhere shows when one comes back.
                 cx.observe(&nav::navigator(cx), |_, _, cx| cx.notify()),
             ],
         };
@@ -137,7 +131,6 @@ impl Rail {
         self.all.iter().find(|it| it.project == project)
     }
 
-    /// The one to show when none was chosen.
     pub fn first(&self) -> Option<ProjectId> {
         self.lines.iter().find_map(|line| match line {
             Line::Row(at) if !self.all[*at].archived => Some(self.all[*at].project),
@@ -332,7 +325,6 @@ impl Rail {
     }
 }
 
-/// What the second line says, and its colour.
 fn line(it: &Scratch, cx: &App) -> (SharedString, Hsla) {
     let muted = cx.theme().muted_foreground;
     let fleet = cx.fleet();

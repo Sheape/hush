@@ -1,6 +1,3 @@
-//! The page of a thread, written on as a user would. Import kit types by name:
-//! `use gpui_kit::*` shadows Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Empty,
     IntoElement as _, Point, ScrollDelta, TestAppContext, Window, WindowBounds, WindowOptions,
@@ -35,7 +32,6 @@ struct Desk<'a> {
     cx: &'a mut TestAppContext,
 }
 
-/// A thread with `text` on its page, opened there.
 async fn open<'a>(text: &str, wide: f32, cx: &'a mut TestAppContext) -> Desk<'a> {
     open_in("solo", text, wide, cx).await
 }
@@ -132,7 +128,6 @@ impl Desk<'_> {
     fn write(&mut self, text: &str) {
         self.act(|window, cx| window.input(text, cx));
     }
-    /// One letter at a time, as from a keyboard.
     fn tap(&mut self, text: &str) {
         for letter in text.chars() {
             self.write(&letter.to_string());
@@ -161,7 +156,6 @@ impl Desk<'_> {
             state.label().expect("a label").to_string()
         })
     }
-    /// What the daemon has.
     async fn saved(&mut self) -> Page {
         self.revision(None).await
     }
@@ -178,7 +172,6 @@ impl Desk<'_> {
         let saved = save(self.thread, base, text, Some(self.lead), self.cx).await;
         saved.expect("the page is saved");
     }
-    /// Select a block of the page, `up` from the end, ask about it, and get `answer`.
     fn ask(&mut self, up: usize, answer: &str) {
         self.press("secondary-down");
         for _ in 0..up {
@@ -212,7 +205,7 @@ impl Desk<'_> {
         self.act(|_, cx| demo::happen(LOCAL, Event::Item { item }, cx));
     }
     fn focus(&mut self) {
-        self.click("undo"); // gives the text the keyboard, and has nothing to undo yet
+        self.click("undo");
     }
 }
 
@@ -402,7 +395,6 @@ async fn what_is_written_is_saved_after_a_pause(cx: &mut TestAppContext) {
     desk.write("!");
     desk.press("secondary-s");
     assert_eq!(desk.saved().await.markdown, "# Plän 🦀!");
-    // Nothing changed, so there is no revision of it.
     desk.press("secondary-s");
     desk.wait(11);
     assert_eq!(desk.saved().await.revision, 2);
@@ -480,7 +472,6 @@ async fn a_suggestion_replaces_its_passage_only_when_told_to(cx: &mut TestAppCon
     desk.focus();
     desk.ask(1, "Here:\n\n```passage\nIdle machines büild 🦀.\n```");
     assert_eq!(desk.saved().await.markdown, PLAN);
-    // The passage moves down before it is replaced, and the user's own words are kept.
     desk.focus();
     desk.press("secondary-up");
     desk.write("New top");
@@ -505,13 +496,13 @@ async fn a_suggestion_for_words_that_changed_replaces_nothing(cx: &mut TestAppCo
     let mut desk = open(PLAN, 1320., cx).await;
     desk.focus();
     desk.ask(1, "```passage\nShorter.\n```");
-    desk.click("notes"); // there is no room for them beside the text
+    desk.click("notes");
     assert!(desk.shows("use"));
     desk.focus();
     desk.press("secondary-down");
     desk.press("up");
     desk.press("home");
-    desk.write("Now "); // moves the passage and leaves its words alone
+    desk.write("Now ");
     assert!(desk.shows("use"));
     desk.press("right");
     desk.press("right");
@@ -535,7 +526,6 @@ async fn mine_is_kept_below_a_newer_version(cx: &mut TestAppContext) {
     two_versions("theirs", ["one theirs", "one mine"], cx).await;
 }
 
-/// `latest` first the text on top afterwards, then the one below it.
 async fn two_versions(choice: &'static str, latest: [&str; 2], cx: &mut TestAppContext) {
     let mut desk = open("one", 1320., cx).await;
     desk.focus();
@@ -589,7 +579,6 @@ async fn an_older_revision_comes_back_on_top(cx: &mut TestAppContext) {
     desk.click("restore");
     let page = desk.saved().await;
     assert_eq!((page.revision, page.markdown.as_str()), (4, "one"));
-    // What was not saved yet became a revision first.
     assert_eq!(desk.revision(Some(3)).await.markdown, "one two three");
     desk.press("escape");
     assert!(!desk.shows("page-history"));
@@ -621,7 +610,6 @@ async fn the_end_of_a_long_page_is_not_under_the_composer(cx: &mut TestAppContex
         (bounds("ask"), bounds("composer"))
     });
     assert!(ask.bottom() <= composer.top(), "{ask:?} {composer:?}");
-    // A new line does not make the page jump.
     desk.press("end");
     let top = |desk: &mut Desk| desk.act(|window, _| window.find("page-end").bounds().top());
     let before = top(&mut desk);
@@ -642,7 +630,6 @@ async fn a_box_is_ticked_where_the_page_is_read(cx: &mut TestAppContext) {
     let mut desk = open("é\n\n- [ ] one\n- [x] two", 700., cx).await;
     desk.click("read");
     assert!(desk.shows("page-formatted"));
-    // The kit does not say where it draws the box.
     let mut down = 20.;
     while desk.state() == "Saved" {
         assert!(down < 200., "a box to tick");
@@ -662,7 +649,6 @@ async fn unsaved_text_outlives_its_view(cx: &mut TestAppContext) {
     desk.press("secondary-down");
     desk.act(|_, cx| demo::lose(LOCAL, Some("gone"), cx));
     desk.write(" two");
-    // Only so many threads are kept open.
     let others: Vec<ThreadId> = desk
         .cx
         .update(|cx| cx.fleet().threads().map(|thread| thread.id).collect());
@@ -688,7 +674,7 @@ async fn signs_at_the_start_of_a_line_say_what_it_is(cx: &mut TestAppContext) {
         desk.tap(typed);
         desk.press("enter");
         if typed.starts_with(['-', '1', '[', '>']) {
-            desk.press("enter"); // an empty item ends the list
+            desk.press("enter");
         }
     }
     desk.tap("---");
@@ -719,7 +705,6 @@ async fn markdown_in_a_line_becomes_its_look(cx: &mut TestAppContext) {
     desk.tap("a **bold** and *slanted* `code` ~~gone~~ 日本 end");
     let text = desk.text().await;
     assert_eq!(text, "a **bold** and *slanted* `code` ~~gone~~ 日本 end");
-    // It is a look and not letters: a step over it takes one key for each letter.
     desk.keys("home right right right right right right");
     desk.write("er");
     assert!(desk.text().await.starts_with("a **bolder** and"));
@@ -748,7 +733,6 @@ async fn the_menu_is_searched_and_adds_blocks(cx: &mut TestAppContext) {
     let text = desk.text().await;
     assert!(text.starts_with("## Crew\n\n| Name |"), "{text}");
     assert!(text.ends_with("|\n\neither /or"), "{text}");
-    // By the pointer.
     desk.press("enter");
     desk.click("insert");
     desk.click(("menu-item", 7usize));
@@ -799,7 +783,6 @@ async fn whole_blocks_are_selected_moved_and_deleted(cx: &mut TestAppContext) {
     assert_eq!(desk.text().await, format!("{before}\n  - four"));
     desk.press("shift-tab");
     assert_eq!(desk.text().await, format!("{before}\n- four"));
-    // All of the block, then all of the page.
     desk.keys("enter secondary-a secondary-a");
     desk.press("backspace");
     assert_eq!(desk.text().await, "");
@@ -935,7 +918,6 @@ async fn the_caret_stays_when_someone_else_writes(cx: &mut TestAppContext) {
     desk.write("!");
     let both = "# Zero\n\none\n\ntwo mine!\n\nthree theirs";
     assert_eq!(desk.text().await, both);
-    // Undo takes back only what was written here.
     for _ in 0..3 {
         desk.press("secondary-z");
     }
@@ -977,7 +959,6 @@ async fn the_pointer_moves_and_selects_blocks(cx: &mut TestAppContext) {
     let mut desk = open("one\n\ntwo\n\nthree\n\nfour", 1320., cx).await;
     let page = desk.act(|window, _| window.find("page-blocks").bounds());
     let left = page.center().x - px(400.).min(page.size.width / 2.);
-    // Lines of one row each, from the top.
     let at =
         move |x: f32, line: usize| point(left + px(x), page.top() + px(26. + 36. * line as f32));
     desk.act(|window, cx| window.drag(at(34., 2), at(34., 0) - point(px(0.), px(12.)), cx));
@@ -989,13 +970,11 @@ async fn the_pointer_moves_and_selects_blocks(cx: &mut TestAppContext) {
     assert_eq!(desk.text().await, "one\n\nfour");
 }
 
-/// Drop someone from the side panel on the middle of the `at`-th block.
 fn drop_on_line(desk: &mut Desk, who: impl Into<ElementId>, at: usize) {
     desk.act(|window, cx| {
         window.render_frame(cx);
         let to = window.find("page-blocks").bounds();
         let from = window.find(who).bounds().center();
-        // Lines of one row each, from the top.
         let to = point(to.center().x, to.top() + px(26. + 36. * at as f32));
         window.drag(from, to, cx);
     });
@@ -1063,7 +1042,6 @@ async fn keyboard_edits_keep_focus_and_save_seed_12(cx: &mut TestAppContext) {
     press_anything(12, cx).await;
 }
 
-/// The page keeps the keyboard, and what is saved is what is shown.
 async fn press_anything(seed: u8, cx: &mut TestAppContext) {
     let keys = vec![
         "enter",
@@ -1120,7 +1098,6 @@ async fn press_anything(seed: u8, cx: &mut TestAppContext) {
     let mut desk = open(start, 1320., cx).await;
     desk.focus();
     for (at, (key, what)) in steps.current().into_iter().enumerate() {
-        // This fails if the keyboard is no longer on the page.
         desk.act(|window, cx| {
             match key {
                 true => window.within("page-blocks").press(what, cx),

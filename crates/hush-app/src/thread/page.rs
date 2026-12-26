@@ -1,7 +1,3 @@
-//! The page of a thread: Markdown the user and the agents work on. The user writes on it
-//! and asks an agent about a passage; what the agent suggests is put in only when the user
-//! says so. The daemon keeps the page and its revisions.
-
 mod block_editor;
 mod block_layout;
 mod document;
@@ -92,7 +88,6 @@ pub(super) fn init(cx: &mut App) {
     use gpui_kit::component::input::{MoveToEnd, MoveToStart, Redo, SelectToEnd, SelectToStart};
 
     table::init(cx);
-    // The fields have keys of their own for some of these.
     for context in [CONTEXT, "ThreadPage > Input"] {
         bind("secondary-s", SavePage, Some(context), cx);
         bind("secondary-enter", AskAboutPassage, Some(context), cx);
@@ -132,23 +127,19 @@ pub(super) fn init(cx: &mut App) {
     }
 }
 
-/// What the list draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
     Block(BlockId),
     Adding(EntityId),
-    /// What can be scrolled out from under the composer, to go on writing in.
     End,
 }
 
-/// Files on their way, below the block they were added to.
 struct Waiting {
     adding: Entity<Adding>,
     after: Option<BlockId>,
     _events: Subscription,
 }
 
-/// Whole blocks that are selected, from the one it began with.
 #[derive(Debug, Clone, Copy)]
 struct Chosen {
     from: BlockId,
@@ -169,10 +160,8 @@ pub(super) struct ThreadPage {
     stage: Stage,
 
     doc: Doc,
-    /// The page as Markdown.
     text: SharedString,
     items: HashMap<BlockId, Item>,
-    /// Since the last frame began.
     drawn: HashSet<BlockId>,
     adding: Vec<Waiting>,
     rows: Vec<Row>,
@@ -180,50 +169,37 @@ pub(super) struct ThreadPage {
     pinned: Option<BlockId>,
     past: Past,
 
-    /// The block with the caret, or that had it last, and the field in it.
     active: Option<BlockId>,
     field: Option<WeakEntity<RichText>>,
     caret: usize,
     composing: bool,
     chosen: Option<Chosen>,
-    /// Has the keyboard while whole blocks are selected.
     hand: FocusHandle,
-    /// Where the pointer went down.
     pressed: Option<BlockId>,
-    /// Before which block something would be dropped.
     aim: Option<usize>,
-    /// Bring the caret into view once it is known where it is.
     follow: bool,
     reveals: usize,
     menu: Option<Menu>,
     link: Option<Link>,
     touch_menu: Option<TouchMenu>,
 
-    /// The revision the text started from, or was last saved as.
     page: Page,
-    /// A newer one, saved elsewhere while there was unsaved text here.
     theirs: Option<Page>,
-    /// The two beside each other, while the user looks at them.
     difference: Option<Vec<Words>>,
     comparing: Option<Task<()>>,
     unsaved: bool,
-    /// The next text shown is one the user asked for, and can undo.
     asked_for: bool,
-    /// To be saved in this order. The first is on its way while `saving`.
     queue: VecDeque<Save>,
     saving: Option<Task<()>>,
     reading: Option<Task<()>>,
     pause: Option<Task<()>>,
     sync: SyncState,
     problem: Option<SharedString>,
-    /// Asks about the selection as soon as the text it is from is saved.
     asking: bool,
     notes: Vec<Note>,
     history: Option<History>,
     sharing: Option<Task<()>>,
-    /// Shown to read, and not to write in.
     formatted: bool,
-    /// The notes, in a window without room for them beside the text.
     notes_open: bool,
     area: Bounds<Pixels>,
     _watch: Watching,
@@ -243,7 +219,6 @@ enum Stage {
     Ready,
 }
 
-/// What has to outlive a view: threads are dropped once enough others were opened.
 #[derive(Default)]
 struct Held {
     unsaved: HashMap<ThreadId, Unsaved>,
@@ -364,7 +339,6 @@ impl ThreadPage {
         self.text.clone()
     }
 
-    /// An input method has not finished its word yet.
     fn is_composing(&self, cx: &App) -> bool {
         self.field()
             .is_some_and(|field| field.read(cx).is_composing(cx))
@@ -387,14 +361,13 @@ impl ThreadPage {
             self.read(window, cx);
         }
         if touches(Topic::Threads) {
-            cx.notify(); // whether agents may edit
+            cx.notify();
         }
         if touches(Topic::Transcript(self.thread)) || touches(Topic::Agents) {
             self.take_notes(cx);
         }
     }
 
-    /// Everything that follows from the page being another.
     fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.text = self.doc.source().into();
         self.text_changed(window, cx);
@@ -410,7 +383,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// Show another text. The caret and what is in view stay as well as they can.
     fn show(&mut self, text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.into();
         if text != self.text {
@@ -433,7 +405,6 @@ impl ThreadPage {
         self.text_changed(window, cx);
     }
 
-    /// Put other Markdown in the place of a part of the page.
     fn replace(
         &mut self,
         range: Range<usize>,
@@ -448,7 +419,6 @@ impl ThreadPage {
         self.asked_for = false;
     }
 
-    /// Give the page the keyboard, where it had it last.
     fn write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chosen_range().is_some() {
             return window.focus(&self.hand, cx);
@@ -460,7 +430,6 @@ impl ThreadPage {
         self.go(ix, To::Start, window, cx);
     }
 
-    /// What is selected, in the Markdown of the page.
     fn selected(&self, cx: &App) -> Option<Range<usize>> {
         let range = if let Some(range) = self.chosen_range() {
             self.doc.place(range.start).start..self.doc.place(range.end - 1).end
@@ -480,7 +449,6 @@ impl ThreadPage {
         (!self.text.get(range.clone())?.trim().is_empty()).then_some(range)
     }
 
-    /// The selection goes to the composer, which sends it with what the user asks.
     fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.asking = false;
         if !self.is_ready() {
@@ -512,7 +480,6 @@ impl ThreadPage {
             .update(cx, |composer, cx| composer.quote(quote, window, cx));
     }
 
-    /// Bring a passage into view and select it.
     fn reveal(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if self.formatted {
             self.turn_page(window, cx);
@@ -548,7 +515,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// After something that had the focus went away.
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.formatted {
             true => window.focus(&self.focus, cx),
@@ -556,7 +522,6 @@ impl ThreadPage {
         }
     }
 
-    /// From writing to reading, and back.
     fn turn_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
             return;
@@ -571,7 +536,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// Colour the passages that agents were asked about.
     fn mark(&mut self, cx: &mut Context<Self>) {
         for item in self.items.values() {
             if let block_editor::View::Words(words) = &item.view {

@@ -1,5 +1,3 @@
-//! One MCP server in each harness's spelling.
-
 use crate::{
     edit::{Entry, Format, YAML},
     manifest::{Name, Transport, Value},
@@ -9,7 +7,6 @@ use hush_core::harness::HarnessKind;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
-/// The keys that say how a server is reached. Others, such as timeouts, are the user's.
 fn managed(kind: HarnessKind) -> &'static [&'static str] {
     match kind {
         HarnessKind::ClaudeCode => &["type", "command", "args", "env", "url", "headers"],
@@ -50,7 +47,6 @@ fn managed(kind: HarnessKind) -> &'static [&'static str] {
     }
 }
 
-/// The part of an entry hush manages, in a form that can be compared.
 pub fn normal(kind: HarnessKind, mut entry: Entry) -> Entry {
     let empty = |v: &Json| match v {
         Json::Object(o) => o.is_empty(),
@@ -67,13 +63,11 @@ pub fn normal(kind: HarnessKind, mut entry: Entry) -> Entry {
     entry
 }
 
-/// The keys of an entry that are the user's.
 pub fn own(kind: HarnessKind, entry: &Entry) -> Vec<&str> {
     let keys = entry.keys().map(String::as_str);
     keys.filter(|k| !managed(kind).contains(k)).collect()
 }
 
-/// Why a harness cannot have this server.
 pub fn render(kind: HarnessKind, name: &str, server: &Transport) -> Result<Entry, String> {
     let texts = |values: &BTreeMap<String, Value>| -> Result<Json, String> {
         let texts: Result<Entry, String> = values
@@ -127,7 +121,6 @@ fn text(kind: HarnessKind, value: &Value) -> Result<String, String> {
         Value::Bearer(name) => (name, "Bearer "),
     };
     Ok(match kind {
-        // Its documentation names no way to refer to a variable.
         HarnessKind::Antigravity => {
             return Err("Antigravity can only store secrets in the file itself".into());
         }
@@ -188,12 +181,9 @@ fn codex(server: &Transport) -> Result<Entry, String> {
     Ok(entry)
 }
 
-/// The file text's shape: where the entries are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Table {
     kind: HarnessKind,
-    /// OpenCode 1 has servers directly under `mcp`. Version 2 reads both shapes, version
-    /// 1 only its own, so hush keeps the one a file has.
     flat: bool,
 }
 
@@ -201,7 +191,6 @@ impl Table {
     pub fn new(kind: HarnessKind, text: &str, version: Option<&str>) -> Self {
         let flat = kind == HarnessKind::OpenCode && {
             let mcp = Format::Json.entries(text, &["mcp"]).unwrap_or_default();
-            // A server that happens to be called `servers` has a type.
             let nested = mcp.get("servers").is_some_and(|s| s.get("type").is_none());
             let old = version.is_some_and(|v| v.starts_with("0.") || v.starts_with("1."));
             !nested && (!mcp.is_empty() || old)
@@ -225,7 +214,6 @@ impl Table {
         }
     }
 
-    /// Every server in the file, whole.
     pub fn servers(self, text: &str) -> Result<BTreeMap<String, Entry>, String> {
         if self.kind == HarnessKind::DeepSeek {
             return dsh_servers(text);
@@ -251,8 +239,6 @@ impl Table {
 
 const DSH_PLUGIN: &str = "@deepseek-ai/dsh-mcp-manager/server";
 
-/// dsh's file is YAML with tags no library keeps. hush has a block of its own there, one
-/// server to a line, written as JSON, which is also YAML.
 fn dsh_servers(text: &str) -> Result<BTreeMap<String, Entry>, String> {
     let mut servers = BTreeMap::new();
     for line in YAML.get(text)?.unwrap_or_default().lines().skip(1) {
@@ -288,7 +274,6 @@ fn dsh_set(text: &str, name: &str, want: Option<&Entry>) -> Result<String, Strin
     let mut servers = dsh_servers(text)?;
     match want {
         Some(entry) => {
-            // Keys the user added to hush's line stay.
             let line = servers.entry(name.into()).or_default();
             line.retain(|k, _| !managed(HarnessKind::DeepSeek).contains(&k.as_str()));
             line.extend(entry.clone());
@@ -309,14 +294,11 @@ fn dsh_set(text: &str, name: &str, want: Option<&Entry>) -> Result<String, Strin
     YAML.set(text, block.as_deref())
 }
 
-/// A server read back into the manifest's terms, with secrets replaced by names.
 pub struct Import {
     pub server: Transport,
-    /// Variables that must now be set, because the value itself was in the file.
     pub lifted: Vec<String>,
 }
 
-/// `None` when the manifest cannot say what the entry says.
 pub fn import(kind: HarnessKind, name: &Name, entry: &Entry) -> Option<Import> {
     let entry = normal(kind, entry.clone());
     let mut lifted = vec![];
@@ -374,13 +356,11 @@ pub fn import(kind: HarnessKind, name: &Name, entry: &Entry) -> Option<Import> {
             secret::mask_args(&args) == args
         }
     };
-    // Anything the manifest has no word for shows up when writing it back.
     let same = match render(kind, name.as_str(), &server) {
         Ok(back) if lifted.is_empty() => back == entry,
         Ok(back) => ["cwd", "type"]
             .iter()
             .all(|k| back.get(*k) == entry.get(*k)),
-        // Antigravity cannot refer to the variable, but the others can.
         Err(_) => !lifted.is_empty() && !entry.contains_key("cwd"),
     };
     (shown && same).then_some(Import { server, lifted })

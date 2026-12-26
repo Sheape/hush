@@ -1,6 +1,3 @@
-//! Lanes side by side, so that their answers can be compared. As many as fit; the
-//! faces of the others stand at the right end and bring them into view.
-
 use super::{
     Focused, agent_strip, family, header,
     transcript::{GoTo, Transcript},
@@ -19,24 +16,18 @@ use gpui_kit::{
 use hush_core::ids::{AgentId, ThreadId};
 use std::{collections::HashMap, ops::Range};
 
-/// Below this, code and commands are hard to follow.
 const COLUMN: f32 = 330.;
-/// Subagents named beside their lane. The side panel has all of them.
 const FACES: usize = 4;
 
 pub struct Lanes {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// By the agent they show: a lane, or a subagent the user looks at.
     transcripts: HashMap<AgentId, (Entity<Transcript>, Subscription)>,
-    /// The leftmost lane in view.
     first: usize,
-    /// How many fit, from the last frame.
     columns: usize,
     _subscriptions: [Subscription; 2],
 }
 
-/// One lane and everyone it started.
 struct Lane {
     agents: Vec<AgentId>,
 }
@@ -45,7 +36,6 @@ impl Lane {
     fn agent(&self) -> AgentId {
         self.agents[0]
     }
-    /// Whom its column shows.
     fn shown(&self, focused: Option<AgentId>) -> AgentId {
         focused
             .filter(|agent| self.agents.contains(agent))
@@ -53,7 +43,6 @@ impl Lane {
     }
 }
 
-/// The lanes in view: `first` moves only as far as it must.
 fn window_of(first: usize, columns: usize, lanes: usize) -> Range<usize> {
     let columns = columns.clamp(1, lanes.max(1));
     let first = first.min(lanes.saturating_sub(columns));
@@ -101,7 +90,6 @@ impl Lanes {
         }
     }
 
-    /// Those in view, the one with the focus first.
     pub fn transcripts(&self, cx: &App) -> Vec<Entity<Transcript>> {
         let focused = self.focused.read(cx).agent;
         let lanes = self.lanes(cx);
@@ -165,8 +153,6 @@ impl Lanes {
         row.into_any_element()
     }
 
-    /// Who the column below shows, where it works, and at the right end the way to the
-    /// lanes that do not fit.
     fn caption(
         &self,
         lane: &Lane,

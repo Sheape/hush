@@ -1,44 +1,27 @@
-//! Turns raw counters into percentages, and books processes on agents.
-//!
-//! Every process keeps its line of descent from the moment it is first seen. A dead
-//! ancestor stays in the tree while it still says who its descendants belong to, so a
-//! process never changes hands because its parent died.
-
 use super::Root;
 use hush_core::{fleet::AgentLoad, ids::AgentId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Deeper than any real process tree. Keeps nonsense from a remote machine cheap.
 const MAX_DEPTH: usize = 512;
 
-/// How far core and process times may disagree, as a part of all time. Seen on a very
-/// busy Mac.
 const READING_TIME: f64 = 0.08;
 
-/// What a machine reported since its previous tick. Process times are in units of
-/// `1 / hz` seconds.
 #[derive(Default)]
 pub struct Tick {
-    /// Changes when the machine restarts.
     pub boot: String,
-    /// `born` lists every process and nothing is known about the time before.
     pub whole: bool,
-    /// Seconds on a clock that only goes forward.
     pub uptime: f64,
     pub hz: f64,
-    /// One entry per core of the machine's info, in its order, which is by index.
     pub cores: Vec<CoreTime>,
     pub load1: f32,
     pub memory_used: u64,
     pub memory_total: u64,
-    /// New processes, and known ones whose parent or tag may have changed.
     pub born: Vec<Born>,
     pub used: Vec<Used>,
     pub placed: Vec<Placed>,
     pub gone: Vec<u32>,
 }
 
-/// Cumulative, in any unit.
 #[derive(Clone, Copy)]
 pub struct CoreTime {
     pub index: u16,
@@ -49,22 +32,17 @@ pub struct CoreTime {
 pub struct Born {
     pub pid: u32,
     pub ppid: u32,
-    /// Tells processes apart that had the same pid.
     pub start: u64,
-    /// The `hush-*` unit it runs in.
     pub tag: Option<Box<str>>,
 }
 
 pub struct Used {
     pub pid: u32,
     pub own: u64,
-    /// The whole life's time of children reaped in this tick, including what they
-    /// were already seen using.
     pub children: u64,
     pub memory: u64,
 }
 
-/// Part of `Used::own` that ran on a known core.
 pub struct Placed {
     pub pid: u32,
     pub core: u16,
@@ -72,7 +50,6 @@ pub struct Placed {
 }
 
 impl Tick {
-    /// Empty the lists but keep their memory.
     pub fn clear(&mut self) {
         self.whole = false;
         self.cores.clear();
@@ -92,14 +69,12 @@ pub struct Load {
 pub struct Tracker {
     boot: String,
     nodes: HashMap<u64, Node>,
-    /// The living.
     by_pid: HashMap<u32, u64>,
     next: u64,
     roots: HashMap<AgentId, Bound>,
     before: Option<(f64, Vec<CoreTime>)>,
 }
 
-/// One process. Nodes are numbered, so a reused pid is a different node.
 struct Node {
     ppid: u32,
     start: u64,
@@ -110,11 +85,7 @@ struct Node {
     memory: u64,
     own: f64,
     children: f64,
-    /// All time booked so far for it and the children it reaped. Infinite when it is
-    /// older than our watch: what it had used by then is not known.
     booked: f64,
-    /// Time of dead children that was booked while they lived. It comes back in
-    /// `children` when they are reaped, in this tick or the next.
     owed: f64,
     owed_before: f64,
     owner: Option<usize>,
@@ -127,7 +98,6 @@ struct Bound {
 }
 
 impl Tracker {
-    /// `None` when there is no earlier tick to compare with.
     pub fn advance(&mut self, tick: &Tick, agents: &[Root]) -> Option<Load> {
         if self.boot != tick.boot {
             *self = Self {
@@ -163,7 +133,6 @@ impl Tracker {
         Some(Load { cores, agents })
     }
 
-    /// Births, deaths and changes of parent.
     fn follow(&mut self, tick: &Tick) {
         let mut fresh = Vec::new();
         let mut dead = Vec::new();
@@ -184,7 +153,6 @@ impl Tracker {
             self.nodes.insert(id, Node::new(born, tick.whole));
             fresh.push(id);
         }
-        // A list may name a child before its parent, so link when all are known.
         for id in fresh {
             let parent = self.by_pid.get(&self.nodes[&id].ppid).copied();
             if parent.is_some_and(|p| self.can_adopt(p, id)) {
@@ -209,8 +177,6 @@ impl Tracker {
         }
     }
 
-    /// False when `child` is already above `parent`: a list read while pids are reused,
-    /// or a broken one, could make a circle.
     fn can_adopt(&self, parent: u64, child: u64) -> bool {
         let mut at = Some(parent);
         for _ in 0..MAX_DEPTH {
@@ -232,11 +198,8 @@ impl Tracker {
         for id in dead {
             let node = &self.nodes[id];
             let known = node.booked + node.owed + node.owed_before;
-            // Whoever reaps it is told its whole time: its parent, or when that died too,
-            // the first living ancestor or the one who adopts orphans.
             let living = |node: &Node| {
                 let id = *self.by_pid.get(&node.ppid)?;
-                // Not one that was given the dead parent's pid.
                 (self.nodes[&id].start <= node.start).then_some(id)
             };
             let mut at = node;
@@ -252,8 +215,6 @@ impl Tracker {
         }
     }
 
-    /// Ties each agent's pid to the process that has it now. Only in the first tick
-    /// that names it: a process that takes the pid later is a stranger.
     fn bind(&mut self, agents: &[Root]) {
         let named: HashMap<AgentId, u32> = agents
             .iter()
@@ -269,7 +230,6 @@ impl Tracker {
         }
     }
 
-    /// Forget the dead that no longer decide who a living process belongs to.
     fn prune(&mut self) {
         if self.nodes.len() == self.by_pid.len() {
             return;
@@ -304,8 +264,6 @@ impl Tracker {
             .retain(|id, node| node.alive || (!idle.contains(id) && parents.contains(id)));
     }
 
-    /// Books this tick's time on the processes. Of the time that `all` cores had, they
-    /// worked `busy`.
     fn book(&mut self, tick: &Tick, busy: f64, all: f64) {
         for node in self.nodes.values_mut() {
             node.own = 0.0;
@@ -330,9 +288,6 @@ impl Tracker {
             seen += node.own;
             unseen += node.children;
         }
-        // Children that could not be seen, such as those of `sudo`, bring in the time of
-        // their whole life at once. No more of it can be new than the cores worked, give
-        // or take what they did while the processes were read.
         let room = (busy - seen).max(0.0) + READING_TIME * all;
         if unseen > room {
             for node in self.nodes.values_mut() {
@@ -341,10 +296,8 @@ impl Tracker {
         }
     }
 
-    /// Finds the owner of every process: the closest claim on the way up.
     fn settle(&mut self, agents: &[Root]) {
         let position = |agent: &AgentId| agents.iter().position(|root| root.agent == *agent);
-        // Backwards, so that the first of two agents naming the same process has it.
         let mut by_node: Vec<(usize, u64)> = self
             .roots
             .iter()
@@ -417,8 +370,6 @@ impl Tracker {
             }
         }
         for ((owner, at), time) in on_core_by {
-            // A thread's time is all booked on the core it ran on last, so a core can
-            // be given more than it did. Shrink everyone's share to fit.
             let did = f64::from(cores[at]) / 100.0 * span;
             let percent = time * (did / on_core[at]).min(1.0) / span * 100.0;
             if percent > 0.0 {
@@ -457,7 +408,6 @@ impl Node {
 }
 
 fn busy_percent(then: &CoreTime, now: &CoreTime) -> f32 {
-    // Linux lets the idle counters step back a little.
     let busy = now.busy.saturating_sub(then.busy) as f64;
     let idle = now.idle.saturating_sub(then.idle) as f64;
     if busy + idle > 0.0 {

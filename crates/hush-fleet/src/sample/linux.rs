@@ -1,6 +1,3 @@
-//! Reads this machine's counters from /proc and /sys, by the same rules as the probe
-//! script in `assets/probe.sh`.
-
 use super::{
     tracker::{Born, CoreTime, Placed, Tick, Used},
     wire,
@@ -28,7 +25,6 @@ struct Seen {
     own: u64,
     children: u64,
     memory: u64,
-    /// Time by thread, once there has been more than one.
     threads: Vec<(u32, u64)>,
 }
 
@@ -90,7 +86,6 @@ impl Native {
             tv_sec: 0,
             tv_nsec: 0,
         };
-        // Stands still during sleep, as the counters do.
         // SAFETY: writes to `time`.
         unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) };
         self.tick.uptime = time.tv_sec as f64 + time.tv_nsec as f64 / 1e9;
@@ -147,8 +142,6 @@ impl Native {
                 continue;
             };
             let known = self.seen.get(&pid).filter(|seen| seen.start == stat.start);
-            // Starting another program changes the name, and moving to a unit comes
-            // right before that.
             if known.is_none_or(|seen| seen.ppid != stat.ppid || seen.name != stat.name) {
                 let group = self.files.text(&format!("/proc/{pid}/cgroup"));
                 self.tick.born.push(Born {
@@ -215,7 +208,6 @@ impl Native {
         Ok(())
     }
 
-    /// Books each thread's time on the core it was last seen on.
     fn threads(&mut self, pid: u32, seen: &mut Seen) {
         let Ok(tids) = numbers(&format!("/proc/{pid}/task")) else {
             return;
@@ -229,7 +221,6 @@ impl Native {
             seen.threads.push((tid, stat.own));
             let then = match before.binary_search_by_key(&tid, |(tid, _)| *tid) {
                 Ok(at) => before[at].1,
-                // It was the only one until now.
                 Err(_) if tid == pid && before.is_empty() => seen.own,
                 Err(_) => 0,
             };
@@ -246,20 +237,17 @@ impl Native {
     }
 }
 
-/// The names in a directory that are numbers.
 fn numbers(directory: &str) -> io::Result<impl Iterator<Item = u32> + use<>> {
     let entries = std::fs::read_dir(directory)?;
     Ok(entries.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok()))
 }
 
-/// Reads small files into one buffer.
 #[derive(Default)]
 struct Files {
     path: String,
     bytes: Vec<u8>,
 }
 
-/// From `/proc/<pid>/stat`, for a process or a thread.
 struct Stat {
     name: Vec<u8>,
     ppid: u32,
@@ -278,19 +266,15 @@ impl Files {
         std::str::from_utf8(&self.bytes).map_err(io::Error::other)
     }
 
-    /// `None` when it ended in the meantime.
     fn stat(&mut self, path: std::fmt::Arguments) -> Option<Stat> {
         self.path.clear();
         self.path.write_fmt(path).ok()?;
-        // One read gets all of it, so skip looking for the end.
         self.bytes.resize(2048, 0);
         let size = File::open(&self.path).ok()?.read(&mut self.bytes).ok()?;
-        // The name is in brackets and may hold any character, brackets too.
         let bytes = &self.bytes[..size];
         let open = bytes.iter().position(|b| *b == b'(')?;
         let close = bytes.iter().rposition(|b| *b == b')')?;
         let rest = std::str::from_utf8(bytes.get(close + 2..)?).ok()?;
-        // proc(5) counts from 1, and the state after the name is its field 3.
         let mut fields = rest.split_ascii_whitespace();
         let mut at = 3;
         let mut field = |number: usize| -> Option<u64> {
@@ -311,7 +295,6 @@ impl Files {
     }
 }
 
-/// The hush unit in the text of a cgroup file, as `probe.sh` finds it.
 fn unit(cgroup: &str) -> Option<Box<str>> {
     cgroup
         .split(['/', '\n'])
@@ -346,7 +329,6 @@ fn topology(online: &str) -> Vec<Core> {
         } else if low_power.contains(index) {
             CoreClass::LowPower
         } else if efficiency.contains(index) {
-            // Intel's low-power cores sit apart from the others, without their cache.
             if any_l3 && !has_l3(index) {
                 CoreClass::LowPower
             } else {
@@ -371,7 +353,6 @@ fn topology(online: &str) -> Vec<Core> {
     online.iter().map(core).collect()
 }
 
-/// Arm kernels do not give a name.
 fn cpu_model() -> String {
     let info = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let model = info.lines().find(|line| line.starts_with("model name"));

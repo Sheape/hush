@@ -1,5 +1,3 @@
-//! Joins one server to the channels of a session.
-
 use super::{
     catalog::{Catalog, check_version, location},
     decode::{Asked, Decoder, form_answer, model_name, notice, refusal, stored_outcome},
@@ -23,15 +21,11 @@ use tokio::{
     time::{Instant, sleep, sleep_until, timeout},
 };
 
-/// How long the first connection to the events may take.
 const LISTENING: Duration = Duration::from_secs(20);
-/// How long to wait for hush's MCP servers. The session works without them.
 const MCP: Duration = Duration::from_secs(20);
 
 const NOT_OURS: &str = "Nobody can answer this. Continue without it.";
 
-/// Run a session until it is closed or its server is gone. `patience` is how long an
-/// interrupted turn may take to end.
 pub async fn run(launch: Launch, mut server: Server, mut io: SessionIo, patience: Duration) {
     let pid = server.process.pid;
     let _ = io.events.send(Event::Process { pid }).await;
@@ -73,7 +67,6 @@ pub async fn run(launch: Launch, mut server: Server, mut io: SessionIo, patience
     }
 }
 
-/// Keep commands that come before the session is ready. Returns when it should close.
 async fn close_requested(commands: &mut mpsc::Receiver<Command>, early: &mut VecDeque<Command>) {
     loop {
         match commands.recv().await {
@@ -83,22 +76,16 @@ async fn close_requested(commands: &mut mpsc::Receiver<Command>, early: &mut Vec
     }
 }
 
-/// A session on a running server.
 struct Open {
     client: Client,
     feed: mpsc::UnboundedReceiver<Feed>,
     catalog: Catalog,
     decoder: Decoder,
-    /// The session's id at OpenCode.
     root: String,
     agent: String,
     model: Option<String>,
-    /// The choice OpenCode was started with or has taken since. `None` once it may or
-    /// may not have taken one.
     using: Option<ModelChoice>,
-    /// Named after its first prompt. Without a name OpenCode asks a model for one.
     named: bool,
-    /// Problems to show once the session is ready.
     warnings: Vec<String>,
 }
 
@@ -137,7 +124,6 @@ async fn open(
     }
     let rules = rules::session(&rules, spec.permission, &launch.mcp, &[]);
 
-    // A session keeps its model, so one that is resumed without a choice does too.
     let resumed = match &launch.resume {
         Some(id) => Some(resume(&client, id, &agent, &rules).await?),
         None => None,
@@ -229,7 +215,6 @@ async fn select_model(client: &Client, id: &Value, reference: Value) -> Result<(
     client.call("POST", &path, Some(&body)).await.map(drop)
 }
 
-/// How to name the model to OpenCode, and the effort it will have.
 fn choose(
     catalog: &Catalog,
     model: Option<&str>,
@@ -259,8 +244,6 @@ async fn mcp_names(client: &Client, launch: &Launch) -> Vec<String> {
     names.map(mcp_prefix).collect()
 }
 
-/// Wait for the session's own MCP servers, so that the first prompt can use them.
-/// Returns a line for each that did not come up.
 async fn missing_servers(client: &Client, launch: &Launch) -> Vec<String> {
     let started = Instant::now();
     let mut waiting: Vec<&str> = launch.mcp.iter().map(|s| s.name.as_str()).collect();
@@ -292,11 +275,8 @@ fn session_path(id: &str, rest: &str) -> String {
     format!("/api/session/{}{rest}", encode(id, ""))
 }
 
-/// An interrupt under way.
 struct Stopping {
     until: Instant,
-    /// OpenCode ignores an interrupt that comes before it has started on the prompt, so
-    /// it is repeated.
     again: Instant,
 }
 
@@ -304,12 +284,10 @@ struct Driver {
     launch: Launch,
     server: Server,
     io: SessionIo,
-    /// Commands that came while the session was starting.
     early: VecDeque<Command>,
     open: Open,
     patience: Duration,
     stopping: Option<Stopping>,
-    /// Rules from answers of "always", for this session only.
     allowed: Vec<Value>,
     notices: u64,
 }
@@ -332,7 +310,6 @@ impl Driver {
         self.emit(vec![Event::Closed { error }]).await;
     }
 
-    /// Returns how a turn still running ends, and why the session closes.
     async fn serve(&mut self) -> (TurnOutcome, Option<String>) {
         loop {
             let again = self.stopping.as_ref().map(|s| s.again.min(s.until));
@@ -365,7 +342,6 @@ impl Driver {
     }
 
     async fn crashed(&mut self) -> (TurnOutcome, Option<String>) {
-        // What it said before it went may still be on the way.
         while let Ok(Some(feed)) = timeout(Duration::from_millis(150), self.open.feed.recv()).await
         {
             if let Feed::Event(event) = feed {
@@ -379,7 +355,6 @@ impl Driver {
 
     async fn emit(&self, events: Vec<Event>) {
         for event in events {
-            // The daemon going away also closes `commands`, which ends the session.
             let _ = self.io.events.send(event).await;
         }
     }
@@ -449,7 +424,6 @@ impl Driver {
         }
     }
 
-    /// Returns the id OpenCode gives the message.
     async fn prompt(
         &mut self,
         text: &str,
@@ -472,7 +446,6 @@ impl Driver {
         Ok(answer["data"]["id"].as_str().map(Into::into))
     }
 
-    /// Stop the subagents too: they would otherwise go on and wake their parent.
     async fn interrupt(&mut self) {
         self.open.decoder.interrupt();
         for session in self.open.decoder.sessions() {
@@ -507,7 +480,6 @@ impl Driver {
                 }
                 Err(e) => {
                     warnings = vec![format!("OpenCode did not change the model: {e}")];
-                    // Without an answer nobody knows whether it did.
                     if e.status.is_none() {
                         self.open.using = None;
                     }
@@ -552,7 +524,6 @@ impl Driver {
                 let path = session_path(session, &format!("/form/{}/reply", encode(key, "")));
                 let body = json!({"answer": form_answer(fields, answers)});
                 match self.call("POST", &path, Some(body)).await {
-                    // Left open, it would hold up the turn for good.
                     Err(e) if matches!(e.status, Some(400 | 422)) => {
                         let why = format!("The answer did not fit the form: {e}");
                         self.dismiss(session, key, &why).await
@@ -562,7 +533,6 @@ impl Driver {
             }
             (Asked::Form { .. }, _) => self.dismiss(session, key, &refusal(&answer)).await,
         };
-        // Normally an event closes the request. Not if it was settled some other way.
         if let Err(e) = result {
             let events = self.open.decoder.close_request(key);
             self.emit(events).await;
@@ -595,8 +565,6 @@ impl Driver {
             .await
     }
 
-    /// OpenCode's own "always" would hold for every later session in the project, so
-    /// the rule goes on this one instead.
     async fn allow_always(&mut self, session: &str, always: &[Value]) {
         self.allowed.extend_from_slice(always);
         let mut sessions = vec![self.open.root.clone()];
@@ -605,7 +573,6 @@ impl Driver {
         }
         for session in sessions {
             if let Err(e) = self.set_rules(&session).await {
-                // It only means that OpenCode asks again.
                 tracing::warn!("could not change an OpenCode session's rules: {e}");
             }
         }
@@ -659,8 +626,6 @@ impl Driver {
         }
         let before = self.open.decoder.child_count();
         let events = self.open.decoder.decode(event);
-        // A new subagent starts with its parent's rules, which can be looser than its
-        // own agent's, and one continued from earlier with those of that time.
         if self.open.decoder.child_count() > before {
             let new = events.iter().find_map(|e| match e {
                 Event::Subagent { key, .. } => Some(key.clone()),
@@ -678,7 +643,6 @@ impl Driver {
         }
     }
 
-    /// Events were missed. Read what became of the work that was running.
     async fn catch_up(&mut self) {
         tracing::warn!("lost OpenCode's event stream; reading the session again");
         if let Err(e) = self.try_catch_up().await {
@@ -694,12 +658,10 @@ impl Driver {
         };
         let list = |value: Value| value.as_array().cloned().unwrap_or_default();
         let active = get("/api/session/active").await?;
-        // The news that a run has started on the prompt may be among what was missed.
         self.open.decoder.accepted(None);
         for session in self.open.decoder.sessions() {
             let root = session == self.open.root;
             if root && !self.open.decoder.in_turn() {
-                // It may have started a turn by itself.
                 if active[&session].is_object() {
                     let events = self.open.decoder.begin_turn();
                     self.emit(events).await;
@@ -707,7 +669,6 @@ impl Driver {
                 continue;
             }
             let path = |rest: &str| session_path(&session, rest);
-            // The last page is enough: older messages were seen before.
             let messages = list(get(&path("/message?order=desc&limit=20")).await?);
             let messages: Vec<Value> = messages.into_iter().rev().collect();
             let events = self.open.decoder.replay(&session, &messages);

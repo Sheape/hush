@@ -1,5 +1,3 @@
-//! Mouths.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -9,7 +7,6 @@ use crate::{
 pub struct Mouth {
     pub weight: u32,
     pub marks: &'static [Mark],
-    /// Goes with a beard: fits x 112 to 146, y 146 to 160: the gap a beard and moustache leave.
     pub small: bool,
 }
 
@@ -17,7 +14,6 @@ const GRIN: &[crate::curve::Node] =
     through![107 145 K, 128 149, 149 143 K, 146 157, 131 166, 114 160];
 
 pub static MOUTHS: &[Mouth] = &[
-    // smile
     Mouth {
         weight: 6,
         marks: &[Line(
@@ -27,7 +23,6 @@ pub static MOUTHS: &[Mouth] = &[
         )],
         small: true,
     },
-    // smirk
     Mouth {
         weight: 5,
         marks: &[
@@ -36,13 +31,11 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: true,
     },
-    // flat
     Mouth {
         weight: 3,
         marks: &[Line(Tone::Ink, 5.0, through![115 152, 128 151, 142 152])],
         small: true,
     },
-    // grin
     Mouth {
         weight: 5,
         marks: &[
@@ -66,7 +59,6 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: false,
     },
-    // teeth
     Mouth {
         weight: 3,
         marks: &[
@@ -78,7 +70,6 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: false,
     },
-    // oh
     Mouth {
         weight: 2,
         marks: &[
@@ -87,7 +78,6 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: true,
     },
-    // lips
     Mouth {
         weight: 4,
         marks: &[
@@ -103,7 +93,6 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: false,
     },
-    // pout
     Mouth {
         weight: 2,
         marks: &[
@@ -112,7 +101,6 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: true,
     },
-    // tongue
     Mouth {
         weight: 2,
         marks: &[
@@ -125,13 +113,11 @@ pub static MOUTHS: &[Mouth] = &[
         ],
         small: false,
     },
-    // tiny
     Mouth {
         weight: 3,
         marks: &[Line(Tone::Ink, 5.0, through![121 151, 128 155, 136 150])],
         small: true,
     },
-    // wobble
     Mouth {
         weight: 1,
         marks: &[Line(

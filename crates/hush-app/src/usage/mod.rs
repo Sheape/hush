@@ -1,8 +1,3 @@
-//! Limits, cost and tokens. See "Usage" in `docs/design/app.md`.
-//!
-//! [`days`] and [`ledger`] do the sums and know nothing of the screen. [`limits`] is
-//! one tab, [`spending`] the other two. What the user chose is in [`choice`].
-
 mod accounts;
 mod card;
 mod chart;
@@ -143,7 +138,6 @@ impl UsageView {
                     this.tell_tabs(cx);
                     this.take_focus(window, cx);
                 }),
-                // Whether they are asking right now.
                 cx.observe(&limits, |_, _, cx| cx.notify()),
                 cx.observe(&spending, |_, _, cx| cx.notify()),
             ],
@@ -155,15 +149,12 @@ impl UsageView {
         this
     }
 
-    /// The page's keys work as soon as it opens. The shell takes the focus on every
-    /// change of page, so this waits until it has.
     fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         if nav::current(cx) == Route::Usage {
             cx.defer_in(window, |this, window, cx| this.focus.focus(window, cx));
         }
     }
 
-    /// Only the tab on screen keeps itself up to date.
     fn tell_tabs(&mut self, cx: &mut Context<Self>) {
         let here = nav::current(cx) == Route::Usage;
         let limits = self.choice.tab == Tab::Limits;
@@ -212,7 +203,6 @@ impl UsageView {
             .when(is_touch(cx), |row| row.py(px(8.)).gap(px(8.)))
             .child(self.tabs(window, cx))
             .child(
-                // One piece, so that a narrow page puts all of it on a line of its own.
                 h_flex()
                     .max_w_full()
                     .flex_wrap()
@@ -350,7 +340,6 @@ impl UsageView {
     }
 }
 
-/// A quiet button with a menu; tinted while it narrows what is shown.
 fn menu(
     id: &'static str,
     chosen: Option<String>,
@@ -391,7 +380,6 @@ fn item(
         .on_click(move |_, _, cx| Choice::edit(cx, &change))
 }
 
-/// The filters leave nothing over.
 fn nothing_matches(cx: &App) -> Empty {
     Empty::new("Nothing here with these filters").action(
         Button::new("usage-clear")
@@ -406,13 +394,11 @@ fn nothing_matches(cx: &App) -> Empty {
     )
 }
 
-/// Connected daemons, every machine once.
 fn reachable(cx: &App) -> Vec<DaemonId> {
     let daemons = spending::distinct(cx, true).into_iter();
     daemons.map(|(daemon, _)| daemon).collect()
 }
 
-/// The names of machines that were paired but cannot be asked.
 fn unreachable(cx: &App) -> Vec<String> {
     let daemons = spending::distinct(cx, false).into_iter();
     daemons
@@ -420,7 +406,6 @@ fn unreachable(cx: &App) -> Vec<String> {
         .collect()
 }
 
-/// Digits of equal width, so numbers line up and do not wobble when they change.
 fn tabular() -> FontFeatures {
     static TABULAR: LazyLock<FontFeatures> =
         LazyLock::new(|| serde_json::from_str(r#"{"tnum": 1}"#).expect("a font feature"));

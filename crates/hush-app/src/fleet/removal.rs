@@ -1,5 +1,3 @@
-//! A confirmation belongs to one link, not to whichever link wins the next frame.
-
 use super::{DaemonId, Fleet, FleetExt as _};
 use crate::toast;
 use gpui_kit::App;
@@ -58,7 +56,6 @@ impl Removal {
         WorkerRemoval::capture(owner, machine, &view.state)
     }
 
-    /// A change in consequences needs another confirmation. Never switch links.
     pub fn confirm(&self, cx: &mut App) -> Option<Self> {
         let current = match self {
             Self::Pairing { daemon, .. } => Self::pairing(*daemon, cx),

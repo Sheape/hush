@@ -1,23 +1,15 @@
-//! The small drawings beside the core grid: history, memory, and the whole fleet at a
-//! glance.
-
 use super::marks::Mark;
 use crate::theme::ActiveHush as _;
 use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
 use hush_core::{fleet::MachineSample, ids::AgentId};
 use std::collections::VecDeque;
 
-/// Seconds shown. The client keeps no more.
 const HISTORY: i64 = 120;
 
-/// What a level fills. Seen on every surface, unlike `muted`, which is the colour of a
-/// card in the light theme.
 pub fn empty(cx: &App) -> Hsla {
     cx.theme().foreground.opacity(0.12)
 }
 
-/// How busy a machine has been. The newest reading is at the right; a machine watched
-/// only for a moment fills just that much of the width.
 pub fn history(samples: &VecDeque<MachineSample>, cx: &App) -> impl IntoElement + use<> {
     let newest = samples.back().map_or(0, |s| s.at.0);
     let points: Vec<(f32, f32)> = samples
@@ -41,7 +33,6 @@ pub fn history(samples: &VecDeque<MachineSample>, cx: &App) -> impl IntoElement 
                 return;
             }
             let at = |(x, y): (f32, f32)| {
-                // Half the line's width stays inside at 0 and 100 percent.
                 let height = area.size.height - px(2.);
                 area.origin + point(area.size.width * x, px(1.) + height * (1. - y))
             };
@@ -69,7 +60,6 @@ pub fn history(samples: &VecDeque<MachineSample>, cx: &App) -> impl IntoElement 
     .h(px(28.))
 }
 
-/// Memory by agent, then everything else, then what is free, hatched.
 pub fn memory(sample: &MachineSample, order: &[AgentId], cx: &App) -> impl IntoElement + use<> {
     let total = sample.memory_total.max(1) as f32;
     let used = (sample.memory_used as f32 / total).min(1.);
@@ -79,7 +69,6 @@ pub fn memory(sample: &MachineSample, order: &[AgentId], cx: &App) -> impl IntoE
     };
     let agents: Vec<(Mark, f32)> = order.iter().map(|a| (Mark::of(*a, cx), of(a))).collect();
     let sum: f32 = agents.iter().map(|(_, share)| share).sum();
-    // Memory that programs share is counted for each of them, but not in the total.
     let fit = if sum > used { used / sum } else { 1. };
     let (others, free) = (cx.hush().load[0], empty(cx));
     let label = format!("Memory, {:.0}% used", used * 100.);
@@ -96,7 +85,7 @@ pub fn memory(sample: &MachineSample, order: &[AgentId], cx: &App) -> impl IntoE
             canvas(
                 |_, _, _| (),
                 move |area, _, window, _| {
-                    let scale = window.scale_factor(); // the hatching counts device pixels
+                    let scale = window.scale_factor();
                     let round = px(3.);
                     let hatch = pattern_slash(others.opacity(0.7), 1. * scale, 3. * scale);
                     window.paint_quad(fill(area, free).corner_radii(round));
@@ -110,7 +99,6 @@ pub fn memory(sample: &MachineSample, order: &[AgentId], cx: &App) -> impl IntoE
                         if width < px(1.) {
                             continue;
                         }
-                        // A hair of the surface keeps neighbours apart.
                         let shown = (width - px(1.)).max(px(1.));
                         let part = Bounds::new(
                             area.origin + point(from, px(0.)),
@@ -137,7 +125,6 @@ pub fn memory(sample: &MachineSample, order: &[AgentId], cx: &App) -> impl IntoE
         )
 }
 
-/// One line per core, as high as its load, in the colour of the agent that holds it.
 pub fn skyline(cores: Vec<(f32, Option<Hsla>)>, cx: &App) -> impl IntoElement + use<> {
     let (track, free) = (empty(cx), cx.hush().load[0]);
     canvas(

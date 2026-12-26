@@ -1,5 +1,3 @@
-//! The code that lets a new device in, for a camera and for typing.
-
 use crate::{
     fleet::{DaemonId, FleetExt as _},
     theme::ActiveHush as _,
@@ -31,7 +29,6 @@ enum State {
 struct Code {
     code: SharedString,
     url: SharedString,
-    /// Rows of dark and light squares.
     picture: Option<Rc<Vec<Vec<bool>>>>,
     until: Instant,
 }
@@ -39,7 +36,6 @@ struct Code {
 pub struct Pairing {
     pub daemon: DaemonId,
     state: State,
-    /// Asks for the code, then counts down.
     _work: Task<()>,
 }
 
@@ -200,17 +196,14 @@ impl Render for Pairing {
     }
 }
 
-/// Cameras want dark on light, whatever the theme.
 fn qr(picture: Rc<Vec<Vec<bool>>>) -> impl IntoElement {
     let paint = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            // Four squares of margin all around are part of a code.
             let square = bounds.size.width / (picture.len() + 8) as f32;
             let place = |n: usize| square * (n + 4) as f32;
             for (y, row) in picture.iter().enumerate() {
                 let mut x = 0;
-                // One rectangle per run, or hairlines show between the squares.
                 for run in row.chunk_by(|a, b| a == b) {
                     if run[0] {
                         let at = bounds.origin + point(place(x), place(y));

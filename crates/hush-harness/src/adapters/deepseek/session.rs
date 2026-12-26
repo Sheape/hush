@@ -1,5 +1,3 @@
-//! The task that joins one hush session to a succession of dsh processes.
-
 use super::{
     DEFAULT_MODEL, Known, arguments, decode::Decoder, effort, notice_items, preset, route,
     write_overlay,
@@ -17,14 +15,10 @@ use std::{
 };
 use tokio::{sync::mpsc, time::Instant};
 
-/// Reading its plugins takes dsh about five seconds, much longer on a busy machine.
 const START_TIMEOUT: Duration = Duration::from_secs(90);
-/// dsh normally exits, and ends its commands, within a quarter of a second. After
-/// this its process tree is killed, well inside the 10 s an interrupt may take.
 const GRACE: Duration = Duration::from_secs(3);
 
 pub fn open(mut launch: Launch, known: Known) -> Result<Session, HarnessError> {
-    // dsh reports resolved paths; titles are shortened against this one.
     launch.cwd = launch.cwd.canonicalize()?;
     let overlay = write_overlay(&launch)?;
     let id = launch
@@ -51,7 +45,6 @@ pub fn open(mut launch: Launch, known: Known) -> Result<Session, HarnessError> {
     Ok(session)
 }
 
-/// Random enough to name a session or a directory.
 pub fn unique() -> String {
     use std::hash::{BuildHasher, Hasher};
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -65,15 +58,10 @@ struct Driver {
     overlay: PathBuf,
     events: mpsc::Sender<Event>,
     decoder: Decoder,
-    /// dsh's session id. The client chooses it.
     id: String,
-    /// dsh has the session, so a new process must resume it.
     stored: bool,
-    /// The model has seen hush's instructions.
     instructed: bool,
-    /// None between an interrupt and the next prompt.
     live: Option<Live>,
-    /// A prompt dsh does not have yet.
     queued: Option<Vec<Value>>,
 }
 
@@ -82,10 +70,7 @@ struct Live {
     model: String,
     effort: Option<Effort>,
     next_id: u64,
-    /// The one setup call in flight. They depend on each other, and dsh runs
-    /// requests concurrently.
     pending: Option<(u64, Call)>,
-    /// The latest `session/wait`, which answers when all work has settled.
     wait: Option<u64>,
     initialized: bool,
     opened: bool,
@@ -100,9 +85,7 @@ enum Call {
     Prompt,
 }
 
-/// Why the task ends.
 enum End {
-    /// Asked to, or nobody listens any more.
     Closed,
     Failed(String),
 }
@@ -200,7 +183,6 @@ impl Driver {
         })
     }
 
-    /// Announce the new process and shake hands with it.
     async fn greet(&mut self) -> Result<(), End> {
         let Some(live) = &mut self.live else {
             return Ok(());
@@ -227,7 +209,6 @@ impl Driver {
                 let begun = self.decoder.prompted();
                 self.emit(begun).await?;
                 if let Some(live) = &mut self.live {
-                    // Its answer may still be on the way, and is about the turn before.
                     live.wait = None;
                 }
                 match content(&text, &images) {
@@ -255,7 +236,6 @@ impl Driver {
                 self.emit([closed]).await
             }
             Command::SetModel { model, effort } => {
-                // Fixed for a process's life; the next prompt starts another.
                 self.launch.spec.model = model;
                 self.launch.spec.effort = effort;
                 Ok(())
@@ -268,7 +248,6 @@ impl Driver {
         }
     }
 
-    /// The protocol's own advice for abandoning a turn is to end the process.
     async fn interrupt(&mut self) -> Result<(), End> {
         let unsent = self.queued.take().is_some();
         if self.decoder.subagents_active() || (self.decoder.in_turn() && !unsent) {
@@ -280,8 +259,6 @@ impl Driver {
 
     async fn end_process(&mut self) -> Result<(), End> {
         if let Some(mut live) = self.live.take() {
-            // Without an answer nobody knows whether dsh saved the session. Prompting one
-            // that exists fails, while resuming one that does not is made up for.
             self.stored |= matches!(live.pending, Some((_, Call::PlanMode | Call::Prompt)));
             live.process.shutdown(GRACE).await;
         }
@@ -322,7 +299,6 @@ impl Driver {
         let events = self.decoder.decode(message);
         self.emit(events).await?;
         if !id.is_null() && !self.decoder.is_open(id) {
-            // Left unanswered, a request of a kind added later would hang the turn.
             let error = json!({"code": -32601, "message": "not supported by hush"});
             let reply = json!({"jsonrpc": "2.0", "id": id, "error": error});
             if let Some(live) = &mut self.live {
@@ -338,7 +314,6 @@ impl Driver {
         };
         if id.is_some() && id == live.wait {
             live.wait = None;
-            // Events come before this answer, so a turn still open will never end.
             return match result {
                 _ if !self.decoder.in_turn() => Ok(()),
                 Ok(()) => {
@@ -364,7 +339,6 @@ impl Driver {
                 live.opened = true;
                 self.ready().await?;
             }
-            // Interrupted before dsh had saved anything: nothing is lost by starting over.
             (Call::Resume, Err(message))
                 if self.launch.resume.is_none() && message.contains("not found") =>
             {
@@ -391,7 +365,6 @@ impl Driver {
         self.advance().await
     }
 
-    /// dsh stores a session from its first input on. Only then is its id worth keeping.
     async fn saved(&mut self) -> Result<(), End> {
         if std::mem::replace(&mut self.stored, true) {
             return Ok(());
@@ -405,7 +378,6 @@ impl Driver {
         self.emit([Event::Ready { session, model }]).await
     }
 
-    /// Make the next call that gets a queued prompt to the model.
     async fn advance(&mut self) -> Result<(), End> {
         let Some(live) = self
             .live
@@ -415,7 +387,6 @@ impl Driver {
             return Ok(());
         };
         if !live.opened {
-            // Its own argument, because a stored session keeps its old permissions.
             let preset = preset(self.launch.spec.permission);
             let params = json!({"sessionId": self.id, "permissionMode": preset});
             live.call(Call::Resume, "session/resume", params).await;
@@ -425,7 +396,6 @@ impl Driver {
             return Ok(());
         }
         let plan = self.launch.spec.permission == Permission::Plan;
-        // A resumed session does not say which mode it is in, so it is told.
         if self.decoder.plan_mode() != Some(plan) {
             let text = if plan { "/plan" } else { "/plan off" };
             let params = json!({"sessionId": self.id, "contentBlocks": [text_block(text)]});
@@ -436,12 +406,10 @@ impl Driver {
         if !self.instructed
             && let Some(text) = blocks[0]["text"].as_str()
         {
-            // dsh's own setting would replace the persona the user may have configured.
             let text = with_instructions(self.launch.instructions.as_deref(), text);
             blocks[0] = text_block(&text);
         }
         let params = json!({"sessionId": self.id, "contentBlocks": blocks});
-        // Not `session/query`: a prompt starting with a slash stays literal.
         live.call(Call::Prompt, "session/prompt", params).await;
         Ok(())
     }
@@ -449,7 +417,6 @@ impl Driver {
 
 impl Live {
     async fn write(&mut self, message: &Value) {
-        // A closed pipe means dsh is gone. Its output, still to be read, ends with why.
         let _ = self.process.send(message).await;
     }
 
@@ -465,8 +432,6 @@ impl Live {
         self.pending = Some((self.send(method, params).await, call));
     }
 
-    /// Ask to be told when all work is over. It also reports failures that end a turn
-    /// without an event.
     async fn settle(&mut self, session: &str) {
         let params = json!({"sessionId": session});
         self.wait = Some(self.send("session/wait", params).await);

@@ -1,13 +1,9 @@
-//! The Markdown of a file on the page: a picture, or a link to something stored with it.
-
 use hush_core::ids::AttachmentId;
 use hush_protocol::page::{MEDIA_SCHEME, attachment_target};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// Kept by the thread's own machine.
     Stored(AttachmentId),
-    /// Anything else, such as a web address. It is named and never loaded.
     Elsewhere(String),
 }
 
@@ -15,9 +11,7 @@ pub enum Target {
 pub struct Line {
     pub words: String,
     pub target: Target,
-    /// Whether it starts with `!`.
     picture: bool,
-    /// From the closing bracket on, kept as it was written.
     tail: String,
 }
 
@@ -46,7 +40,6 @@ impl Line {
         })
     }
 
-    /// A file just added. One that is only offered is a link, the others are shown.
     pub fn stored(words: &str, id: AttachmentId, picture: bool) -> Self {
         Self {
             words: words.into(),
@@ -62,7 +55,6 @@ impl Line {
     }
 }
 
-/// Where the bracket that is already open closes.
 fn closing(text: &str) -> Option<usize> {
     let mut depth = 0;
     let mut chars = text.char_indices();
@@ -78,8 +70,6 @@ fn closing(text: &str) -> Option<usize> {
     None
 }
 
-/// The address between the parentheses. There may be a title after it, and nothing else:
-/// `a) and (b` is two links with words between them.
 fn address(inside: &str) -> Option<&str> {
     let inside = inside.trim();
     let (address, title) = match inside.strip_prefix('<') {

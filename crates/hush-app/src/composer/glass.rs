@@ -1,12 +1,6 @@
-//! The system's glass under the message field. It lies above the words of the thread and
-//! below the field itself, which GPUI goes on drawing. See `chrome::Glass` for what
-//! stands in for it.
-
 use gpui_kit::{App, Global};
 use std::rc::Rc;
 
-/// Held by what needs the window without the system's glass. GPUI places a `NativeView`,
-/// such as a player, only in a window with no surface of this kind.
 #[derive(Clone, Default)]
 pub struct WithoutGlass(Rc<()>);
 
@@ -56,12 +50,10 @@ mod mac {
         NSWorkspace,
     };
 
-    /// False before macOS 26 and in a window without a screen.
     pub fn is_supported(window: &Window) -> bool {
         objc2::available!(macos = 26.0) && window.enable_window_composition().is_ok()
     }
 
-    /// Whether the user lets things shine through, and nothing stands in the way.
     pub fn is_wanted(cx: &App) -> bool {
         !super::WithoutGlass::is_held(cx)
             && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
@@ -80,7 +72,6 @@ mod mac {
         radius: Pixels,
     }
 
-    /// Exists for as long as the field is on screen.
     struct Glass {
         surface: WindowCompositionSurface,
         above: CompositionSurfaceId,
@@ -108,7 +99,6 @@ mod mac {
                     | NSAutoresizingMaskOptions::ViewHeightSizable,
             );
             host.addSubview(&view);
-            // The frame being drawn began without it.
             window.on_next_frame(|window, _| window.refresh());
             Ok(Self {
                 above: composition.overlay_surface(),
@@ -144,8 +134,6 @@ mod mac {
                 let _ = surface.set_visible(false);
             }
             let (window, id) = (self.window, self.surface.id());
-            // The window is busy drawing. Until it draws again, it keeps the place for the
-            // glass and lets no click through.
             self.cx
                 .spawn(async move |cx| {
                     let _ = window.update(cx, |_, window, _| {
@@ -161,7 +149,6 @@ mod mac {
 
     impl Element for OnGlass {
         type RequestLayoutState = ();
-        /// Where the field is drawn, unless there is no glass after all.
         type PrepaintState = Option<CompositionSurfaceId>;
 
         fn id(&self) -> Option<ElementId> {

@@ -1,5 +1,3 @@
-//! Against a real server that takes its time, changes its mind or does not answer.
-
 use crate::{
     daemon::{Scripted, TOML, begun, copy, ended, refuse, usual},
     pages::{LARGE, act, click, draw, open},
@@ -24,7 +22,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The state of the demo's own machine, and a plan as its daemon would make it.
 pub fn demo_state(cx: &mut App) -> (MachineId, State) {
     demo::install(cx);
     let view = demo::views().remove(0);
@@ -53,12 +50,10 @@ fn is_plan(request: &Request) -> bool {
     matches!(request, Request::PlanSync { .. })
 }
 
-/// The config page of a daemon that answers as `script` says, and as usual otherwise.
 async fn scripted(
     mut script: impl FnMut(&Request, &Plan) -> Option<Option<hush_net::server::Answer>> + Send + 'static,
     cx: &mut TestAppContext,
 ) -> (Scripted, Plan, AnyWindowHandle) {
-    // Real threads wake these tests, so the deterministic executor may park.
     cx.executor().allow_parking();
     let (machine, state, plan) = cx.update(|cx| {
         hush_app::init(Default::default(), cx);
@@ -84,7 +79,6 @@ fn until(
 ) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        // GPUI's timers are fake here, the network's are real.
         cx.executor().advance_clock(Duration::from_millis(20));
         draw(window, cx);
         let config = cx.update(model::get);
@@ -105,7 +99,6 @@ fn accept(window: AnyWindowHandle, cx: &mut TestAppContext) {
 async fn applying_goes_on_when_the_page_is_left(cx: &mut TestAppContext) {
     let (server, plan, window) = scripted(|request, _| is_apply(request).then_some(None), cx).await;
     until(window, cx, "a plan", |config| config.can_apply());
-    // One conflict taken, the others left.
     let part = &plan.machines[0];
     let taken = part.changes.iter().find(|c| c.conflict.is_some()).unwrap();
     let picked = vec![Pick {
@@ -156,7 +149,6 @@ async fn applying_goes_on_when_the_page_is_left(cx: &mut TestAppContext) {
             "it cannot be put away"
         );
     });
-    // Neither the button nor the keys start it again, and nothing is looked at yet.
     act(window, cx, |window, cx| {
         window.click("apply-changes", cx);
         window.press("secondary-enter", cx);
@@ -179,7 +171,6 @@ async fn applying_goes_on_when_the_page_is_left(cx: &mut TestAppContext) {
     let sent = server.asked(is_apply);
     assert_eq!(sent, [wanted], "once, and just what was agreed to");
 
-    // What came of it stays until it is put away, and then stays away.
     assert_eq!(shown(cx), std::slice::from_ref(&run));
     click("dismiss", window, cx);
     assert_eq!(shown(cx), []);
@@ -187,7 +178,6 @@ async fn applying_goes_on_when_the_page_is_left(cx: &mut TestAppContext) {
     assert_eq!(kept, [run.plan]);
 }
 
-/// The runs on the page.
 fn shown(cx: &mut TestAppContext) -> Vec<Run> {
     cx.update(|cx| {
         let config = model::get(cx);
@@ -206,7 +196,6 @@ async fn what_someone_else_applies_is_shown_and_waited_for(cx: &mut TestAppConte
     )
     .await;
     until(window, cx, "a plan", |config| config.can_apply());
-    // It began just before, on another device, and the app does not know yet.
     accept(window, cx);
     let mut run = begun(&plan, &[]);
     run.plan = "theirs".into();
@@ -234,7 +223,6 @@ async fn a_lost_connection_settles_itself(cx: &mut TestAppContext) {
     until(window, cx, "the request arrives", |_| {
         server.is_waited_for()
     });
-    // It has begun, but the answer is lost.
     let run = begun(&plan, &[]);
     server.begin_unheard(run.clone());
     let server = server.restart();
@@ -299,7 +287,6 @@ async fn without_an_answer_the_outcome_is_unknown(cx: &mut TestAppContext) {
         matches!(config.notices[..], [Notice::Unknown { .. }]) && config.applying.is_none()
     });
     let plans = server.asked(is_plan).len();
-    // The old plan must not be applied again: only a new look shows what is left.
     click("apply-changes", window, cx);
     assert_eq!(server.asked(is_apply).len(), 1);
     click("check-machines", window, cx);
@@ -316,7 +303,6 @@ async fn a_plan_that_was_lost_on_the_way_can_be_applied_again(cx: &mut TestAppCo
         server.is_waited_for()
     });
     let server = server.restart();
-    // Once it is back, its state says that nothing was begun.
     until(window, cx, "it says so", |config| {
         matches!(config.notices[..], [Notice::Refused { .. }]) && config.can_apply()
     });
@@ -377,7 +363,6 @@ async fn an_edit_made_elsewhere_is_not_overwritten(cx: &mut TestAppContext) {
     });
     assert_eq!(file.lock().unwrap().0, mine);
 
-    // Without edits of one's own there is nothing to ask.
     *file.lock().unwrap() = (theirs.clone(), 20);
     cx.update(|cx| nav::go(Route::Fleet, cx));
     draw(window, cx);
@@ -417,7 +402,6 @@ async fn more_machines_than_fit_are_reached_with_the_keys(cx: &mut TestAppContex
         let (machine, state) = demo_state(cx);
         (machine, state, demo_plan(cx))
     });
-    // Eight more like it, over ssh.
     let ssh = state.machines.values();
     let mut ssh: Vec<_> = ssh
         .filter(|m| matches!(m.link, MachineLink::Ssh { .. }))
@@ -447,7 +431,6 @@ async fn more_machines_than_fit_are_reached_with_the_keys(cx: &mut TestAppContex
     let shared = server.clone();
     let window = open(Route::Config, LARGE, move |cx| shared.connect(cx), cx).await;
     until(window, cx, "a plan", |config| config.can_apply());
-    // The page's keys work although it was not there when the window opened.
     act(window, cx, |window, cx| window.press("secondary-enter", cx));
     click("cancel", window, cx);
 
@@ -473,10 +456,6 @@ async fn more_machines_than_fit_are_reached_with_the_keys(cx: &mut TestAppContex
     assert_eq!(seen(cx), [0, 1, 2, 3]);
 }
 
-// Several daemons -----------------------------------------------------------------------
-
-/// `juniper` keeps the manifest and has a worker over ssh. `basalt` has its own daemon,
-/// answers as `script` says, and is known to both.
 struct Two {
     juniper: Scripted,
     basalt: Scripted,
@@ -534,14 +513,10 @@ async fn two(
     ));
     let basalt = start(
         1,
-        Box::new(move |request| {
-            // It has no manifest of its own.
-            script(request).unwrap_or_else(|| usual(request, "", &theirs))
-        }),
+        Box::new(move |request| script(request).unwrap_or_else(|| usual(request, "", &theirs))),
     );
     let shared = juniper.clone();
     let window = open(Route::Config, LARGE, move |cx| shared.connect(cx), cx).await;
-    // It comes later than the first look, as after a start.
     until(window, cx, "the first plan", |config| config.can_apply());
     cx.update(|cx| basalt.pair(cx)).await.unwrap();
     Two {
@@ -572,7 +547,6 @@ async fn one_manifest_is_for_all_daemons(cx: &mut TestAppContext) {
     let (window, [mine, theirs]) = (two.window, &two.plans);
     until(window, cx, "both plans", covers(&two.plans));
 
-    // Each is asked for its own machines, and only the others are handed the manifest.
     let machines = |plan: &Plan| plan.machines.iter().map(|part| part.machine).collect();
     let ask = |plan, configuration| Request::PlanSync {
         machines: machines(plan),
@@ -611,7 +585,6 @@ async fn one_manifest_is_for_all_daemons(cx: &mut TestAppContext) {
     assert_eq!(two.juniper.asked(is_apply), [apply(mine, &picks[0])]);
     assert_eq!(two.basalt.asked(is_apply), [apply(theirs, &picks[1])]);
 
-    // The first is done while the second is at it, and both count.
     let runs = [begun(mine, &picks[..1]), begun(theirs, &picks[1..])];
     let [done, open] = runs.each_ref().map(|run| Count::of(run).tried());
     two.basalt.set_run(runs[1].clone());
@@ -656,7 +629,6 @@ async fn one_daemon_that_fails_does_not_stop_the_others(cx: &mut TestAppContext)
     assert_eq!(two.juniper.asked(is_apply).len(), 1);
     until(window, cx, "looked again", covers(&two.plans));
 
-    // It cannot even look: its machine says why, and the others can still be set up.
     *broken.lock().unwrap() = true;
     click("check-machines", window, cx);
     until(window, cx, "a plan without it", covers(&two.plans[..1]));
@@ -697,7 +669,6 @@ async fn one_that_goes_away_in_the_middle_does_not_block_the_others(cx: &mut Tes
     until(window, cx, "and be set up", |config| config.can_apply());
     let open = shown(cx).into_iter().find(|run| run.ended_at.is_none());
     assert_eq!(open.unwrap().plan, two.plans[1].id, "it is still named");
-    // Coming and going of others is no reason to look again and again.
     let plans = two.juniper.asked(is_plan).len();
     for _ in 0..20 {
         two.juniper.set_run(ended(begun(&two.plans[0], &[])));

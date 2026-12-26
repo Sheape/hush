@@ -1,7 +1,3 @@
-//! The window, its sidebar and the palette in every state worth looking at, as PNGs:
-//!
-//!     cargo run -p hush-app --features shots --example shell -- target/shots/app [name]
-
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{
     command_palette::OpenPalette,
@@ -107,7 +103,6 @@ fn main() {
     let many = || demo::many(40, 100);
     shoot("many", LARGE, Dark, many, |s| {
         page(s, "thread");
-        // Into the crowd, away from the threads of the plain demo.
         press(s, "secondary-0");
         for _ in 0..40 {
             press(s, "down");
@@ -147,7 +142,6 @@ fn page(stage: &mut Stage, name: &'static str) {
     stage.act(|_, cx| nav::go(demo::route(name, cx).expect("a demo page"), cx));
 }
 
-/// The row of a thread in the sidebar.
 fn thread(stage: &mut Stage, name: &str) -> SharedString {
     match stage.read(|cx| demo::route(name, cx)) {
         Some(nav::Route::Thread(id)) => format!("thread-{id}").into(),

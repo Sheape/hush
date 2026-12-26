@@ -1,11 +1,7 @@
-//! Plan limits from `agy usage --json`, which neither calls a model nor starts a
-//! conversation.
-
 use crate::PlanLimits;
 use hush_core::{limits::LimitWindow, time::Timestamp};
 use serde_json::Value;
 
-/// Models share limits by group: Gemini, and everyone else's.
 pub fn read(report: &Value) -> Option<PlanLimits> {
     let groups = report["command"]["data"]["groups"].as_array()?;
     let mut windows = vec![];
@@ -41,22 +37,18 @@ fn window(group: &Value, bucket: &Value) -> Option<LimitWindow> {
     };
     Some(LimitWindow {
         label,
-        // Plans that count requests may leave the fraction out. Unknown is not empty.
         used_percent: ((1.0 - bucket["remaining_fraction"].as_f64()?) * 100.0) as f32,
-        // Missing until the window's first use starts it.
         resets_at: bucket["reset_time"].as_str().and_then(parse_time),
         length_secs: length,
     })
 }
 
-/// `2026-12-26T23:17:31Z`, the only form `agy` uses.
 fn parse_time(text: &str) -> Option<Timestamp> {
     let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
     let mut date = date.splitn(3, '-').map(|n| n.parse::<i64>().ok());
     let (year, month, day) = (date.next()??, date.next()??, date.next()??);
     let mut time = time.splitn(3, ':').map(|n| n.parse::<f64>().ok());
     let (hour, minute, second) = (time.next()??, time.next()??, time.next()??);
-    // Days since 1970, counting years from March so that leap days come last.
     let year = if month <= 2 { year - 1 } else { year };
     let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
     let leap_days = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);

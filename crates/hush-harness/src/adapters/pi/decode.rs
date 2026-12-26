@@ -1,5 +1,3 @@
-//! Turns pi's RPC messages into [`Event`]s and decides what to send back.
-
 use super::provider;
 use crate::{Event, TurnOutcome, approval, prompt::one_line};
 use hush_core::{
@@ -14,68 +12,49 @@ use std::{
     time::Duration,
 };
 
-/// Title of the approval dialogs that `extension.ts` raises.
 const APPROVAL: &str = "hush:approval";
-/// Status key under which `extension.ts` says which permission it enforces.
 const GATE: &str = "hush:gate";
-/// How long [`Decoder::grants`] lasts.
 const SESSION: &str = "in this session";
 
-/// Pure: messages for pi collect in [`Decoder::outbox`].
 #[derive(Debug, Default)]
 pub struct Decoder {
     pub read: Option<approval::Read>,
     cwd: PathBuf,
-    /// To be sent to pi after each call.
     pub outbox: Vec<Value>,
-    /// Dialogs that pi gives up on by itself, without saying so.
     pub expiring: Vec<(String, Duration)>,
 
     pub state: State,
     session_announced: Option<(String, Option<String>)>,
-    /// Whether each provider seen so far is paid through a plan.
     plans: HashMap<String, Option<bool>>,
 
     turn: Turn,
-    /// Start time of the message being streamed, which names it.
     message: u64,
     blocks: BTreeMap<u64, Block>,
-    /// Blocks of this message already reported in full.
     done: HashSet<u64>,
     tools: HashMap<String, ToolCall>,
     dialogs: HashMap<String, Dialog>,
-    /// Calls the user allowed for the rest of the session.
     grants: HashSet<String>,
     notices: u64,
 }
 
-/// What pi last said about itself.
 #[derive(Debug, Default, Clone)]
 pub struct State {
     pub provider: Option<String>,
-    /// `provider/id`, the form pi's command line takes.
     pub model: Option<String>,
     pub thinking: Option<String>,
     window: Option<u64>,
     session: Option<String>,
-    /// pi writes the session file with the first reply; before that the id cannot be
-    /// resumed.
     saved: bool,
-    /// The permission `extension.ts` enforces, once it has said so.
     pub gate: Option<String>,
 }
 
 #[derive(Debug, Default)]
 struct Turn {
     open: bool,
-    /// A prompt was sent and pi has not said what it did with it.
     unanswered: bool,
-    /// pi is at work and will report `agent_settled`.
     running: bool,
     interrupted: bool,
-    /// Why the last model call failed. A successful retry clears it.
     failure: Option<String>,
-    /// Why hush stopped the turn itself.
     refused: Option<String>,
 }
 
@@ -109,7 +88,6 @@ impl Decoder {
         !self.dialogs.is_empty()
     }
 
-    /// hush is about to send a prompt.
     pub fn start_turn(&mut self) -> Vec<Event> {
         if self.turn.open {
             return vec![];
@@ -123,7 +101,6 @@ impl Decoder {
 
     pub fn prompt(&mut self, text: &str, images: Vec<Value>) {
         self.turn.unanswered = true;
-        // pi lists its terminal's `/compact` among no commands, so it needs translating.
         let compact = text.trim().strip_prefix("/compact");
         if let Some(rest) = compact.filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
             let mut message = json!({"type": "compact"});
@@ -132,7 +109,6 @@ impl Decoder {
             }
             return self.outbox.push(message);
         }
-        // `streamingBehavior` matters only if an extension has just started a run.
         let mut message =
             json!({"type": "prompt", "message": text, "streamingBehavior": "followUp"});
         if !images.is_empty() {
@@ -149,12 +125,10 @@ impl Decoder {
     }
 
     fn abort(&mut self) {
-        // Queued messages would otherwise run, or be used up without an answer.
         self.outbox.push(json!({"type": "clear_queue"}));
         self.outbox.push(json!({"type": "abort"}));
     }
 
-    /// Record how `provider` is paid for, and warn about it if need be.
     pub fn signed_in(&mut self, provider: &str, oauth: Option<bool>) -> Vec<Event> {
         self.plans
             .insert(provider.into(), provider::on_plan(provider, oauth));
@@ -194,8 +168,6 @@ impl Decoder {
                 Answer::Allow { always: true } => {
                     self.grants.insert(grant);
                 }
-                // A confirmation carries no text, so the reason follows as a message. pi
-                // delivers it with the refused call.
                 Answer::Deny {
                     reason: Some(reason),
                 } if !reason.trim().is_empty() => self.outbox.push(json!({
@@ -208,7 +180,6 @@ impl Decoder {
         vec![Event::RequestClosed { key: key.into() }]
     }
 
-    /// pi stopped waiting for this dialog.
     pub fn expire(&mut self, key: &str) -> Vec<Event> {
         match self.dialogs.remove(key) {
             Some(_) => vec![Event::RequestClosed { key: key.into() }],
@@ -222,7 +193,6 @@ impl Decoder {
         self.outbox.push(answer);
     }
 
-    /// Close whatever is open. The only place where turns end.
     pub fn finish(&mut self, outcome: TurnOutcome) -> Vec<Event> {
         let mut events = self.close_blocks();
         for (key, mut call) in std::mem::take(&mut self.tools) {
@@ -230,7 +200,6 @@ impl Decoder {
             events.push(tool_item(key, call));
         }
         for key in std::mem::take(&mut self.dialogs).into_keys() {
-            // An extension may still be waiting, for pi does not cancel dialogs.
             self.reply(&key, json!({"cancelled": true}));
             events.push(Event::RequestClosed { key });
         }
@@ -291,7 +260,6 @@ impl Decoder {
                 let text = format!("The pi extension {} failed: {error}", name.display());
                 vec![self.notice(NoticeLevel::Warning, text)]
             }
-            // Repeats of the above, or of no interest.
             "turn_start" | "turn_end" | "agent_end" | "queue_update" | "compaction_start" => vec![],
             other => {
                 tracing::debug!(kind = other, "skipped a pi message");
@@ -309,8 +277,6 @@ impl Decoder {
                 self.turn.unanswered = false;
                 match str(data, "disposition") {
                     _ if !ok => return self.finish_unless_running(failed(error())),
-                    // An extension's command dealt with it, and pi may stay idle. It may
-                    // also have switched the session.
                     "handled" => {
                         self.outbox.push(json!({"type": "get_state"}));
                         return self.finish_unless_running(TurnOutcome::Completed);
@@ -319,7 +285,6 @@ impl Decoder {
                 }
                 self.turn.running = true;
                 if self.turn.interrupted {
-                    // The earlier abort found nothing to stop.
                     self.abort();
                 }
             }
@@ -363,11 +328,9 @@ impl Decoder {
     }
 
     fn settled(&mut self, aborted: bool) -> Vec<Event> {
-        // Extensions can switch sessions without an event.
         self.outbox.push(json!({"type": "get_state"}));
         let turn = &mut self.turn;
         if turn.unanswered {
-            // A run that an extension had started. The prompt's own follows.
             (turn.running, turn.failure, turn.refused) = (false, None, None);
             return vec![];
         }
@@ -401,7 +364,6 @@ impl Decoder {
         self.announce()
     }
 
-    /// `Ready`, if the session or model is news.
     fn announce(&mut self) -> Vec<Event> {
         let session = self.state.session.clone().filter(|_| self.state.saved);
         let model = self.state.model.clone();
@@ -420,7 +382,6 @@ impl Decoder {
         self.message = message["timestamp"].as_u64().unwrap_or(self.message + 1);
         self.done.clear();
         self.turn.failure = None;
-        // A virtual model can route to a provider hush did not see when it checked.
         if let Some(risk @ provider::Risk::Prohibited(_)) =
             provider::risk(str(message, "provider"), None)
             && self.turn.refused.is_none()
@@ -476,7 +437,6 @@ impl Decoder {
         format!("{}.{index}", self.message)
     }
 
-    /// End the streaming blocks as they are.
     fn close_blocks(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.blocks)
             .into_iter()
@@ -484,8 +444,6 @@ impl Decoder {
             .collect()
     }
 
-    /// Report the text of a finished message that did not arrive as a stream, or
-    /// whose stream was cut short.
     fn complete_blocks(&mut self, content: &Value) -> Vec<Event> {
         let mut events = vec![];
         for (index, part) in (0..).zip(content.as_array().into_iter().flatten()) {
@@ -504,7 +462,6 @@ impl Decoder {
     fn message_end(&mut self, message: &Value) -> Vec<Event> {
         match str(message, "role") {
             "assistant" => {}
-            // Model calls a tool made on its own, for example a subagent's.
             "toolResult" => {
                 let key = format!("{}/nested", str(message, "toolCallId"));
                 return self.usage(key, "unknown", None, &message["usage"]);
@@ -549,7 +506,6 @@ impl Decoder {
         }
     }
 
-    /// Failed and aborted calls report zeros, which say nothing.
     fn usage(&self, key: String, model: &str, provider: Option<&str>, usage: &Value) -> Vec<Event> {
         let count = |name: &str| usage[name].as_u64().unwrap_or(0);
         let tokens = Tokens {
@@ -567,7 +523,6 @@ impl Decoder {
             agent: None,
             model: model.into(),
             tokens,
-            // pi reports 0 for models whose price it does not know.
             cost: usage["cost"]["total"]
                 .as_f64()
                 .filter(|usd| *usd > 0.0)
@@ -625,7 +580,6 @@ impl Decoder {
         let Some(call) = self.tools.get_mut(key) else {
             return vec![];
         };
-        // Each update holds all the output so far, or for long output its tail.
         let event = match output.strip_prefix(call.output.as_str()) {
             Some("") => return vec![],
             Some(more) => Event::Delta {
@@ -681,7 +635,6 @@ impl Decoder {
             _ if what == tool => what,
             _ => format!("{tool} {what}"),
         };
-        // As `grant` has it.
         let call = match tool.starts_with("mcp__") {
             true => format!(
                 "every use of {}, whatever it is given",
@@ -716,11 +669,8 @@ impl Decoder {
         let mut about = None;
         let (dialog, body) = match str(message, "method") {
             "confirm" if title == APPROVAL => {
-                // Not `text`: the user must see control characters that would be run.
                 let call: Value = serde_json::from_str(str(message, "message")).unwrap_or_default();
                 let (tool, input) = (str(&call, "tool"), &call["input"]);
-                // For an MCP tool the grant is the tool itself, as its server was chosen by
-                // the user. pi's own tools can do anything, so there it is the exact call.
                 let grant = if tool.starts_with("mcp__") {
                     tool.to_string()
                 } else {
@@ -765,7 +715,6 @@ impl Decoder {
                 self.state.gate = message["statusText"].as_str().map(Into::into);
                 return vec![];
             }
-            // Decoration of pi's own terminal.
             _ => return vec![],
         };
         if let Some(ms) = message["timeout"].as_u64() {
@@ -785,7 +734,6 @@ fn failed(message: String) -> TurnOutcome {
     TurnOutcome::Failed { message }
 }
 
-/// pi passes on each provider's own words.
 fn is_limit(message: &str) -> bool {
     let message = message.to_lowercase();
     ["usage limit", "rate limit", "rate_limit", "quota", "429"]
@@ -828,13 +776,11 @@ fn content_text(content: &Value) -> String {
     texts.collect::<Vec<_>>().join("\n")
 }
 
-/// Without terminal colours and other control sequences.
 fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            // Skip a CSI sequence up to its final letter; drop a lone escape.
             if chars.as_str().starts_with('[') {
                 chars.next();
                 chars.find(|c| ('@'..='~').contains(c));
@@ -846,7 +792,6 @@ fn plain(text: &str) -> String {
     out
 }
 
-/// By name, because pi's extensions add tools of any kind.
 fn classify(name: &str) -> ToolClass {
     match name {
         "bash" | "powershell" => ToolClass::Command,

@@ -1,5 +1,3 @@
-//! The one place that decides how a status is worded and coloured.
-
 use crate::{fleet::Fleet, theme::ActiveHush as _, ui::fmt};
 use gpui_kit::*;
 use hush_core::{
@@ -12,18 +10,12 @@ use hush_core::{
     transcript::ToolStatus,
 };
 
-/// What a colour stands for everywhere in hush.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tone {
-    /// Overlay grey: nothing going on.
     Quiet,
-    /// Blue.
     Done,
-    /// Green: something is running.
     Working,
-    /// Red.
     Failed,
-    /// Yellow: it waits for the user.
     Waiting,
 }
 
@@ -95,14 +87,11 @@ pub fn permission(permission: Permission) -> &'static str {
     }
 }
 
-/// How a thread is doing, summed up over its agents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThreadStatus {
     pub tone: Tone,
     pub working: usize,
-    /// Agents that wait for an answer.
     pub waiting: usize,
-    /// When the last of its agents changed.
     pub since: Timestamp,
 }
 
@@ -111,7 +100,6 @@ impl ThreadStatus {
         Self::sum(fleet.thread_agents(thread).map(|agent| agent.it))
     }
 
-    /// Of the agents of one thread, for who has them at hand already.
     pub fn sum<'a>(agents: impl IntoIterator<Item = &'a Agent>) -> Self {
         let mut status = Self {
             tone: Tone::Quiet,
@@ -121,7 +109,6 @@ impl ThreadStatus {
         };
         for agent in agents {
             let (tone, _) = self::agent(agent.status);
-            // A failed subagent is its parent's business.
             if tone != Tone::Failed || agent.parent.is_none() {
                 status.tone = status.tone.max(tone);
             }
@@ -139,12 +126,10 @@ impl ThreadStatus {
         self.tone == Tone::Waiting
     }
 
-    /// Something is going on or waits for the user.
     pub fn is_active(&self) -> bool {
         matches!(self.tone, Tone::Waiting | Tone::Working)
     }
 
-    /// "Needs you", "2 working", "Done 5m".
     pub fn words(&self, now: Timestamp) -> String {
         let ago = || fmt::ago(now.since(self.since));
         match self.tone {

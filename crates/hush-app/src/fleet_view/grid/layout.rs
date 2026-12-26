@@ -1,20 +1,14 @@
-//! Where each core of a machine is drawn, and which cores a gesture means. No drawing
-//! and no state, so that any machine at any width can be checked by a test.
-
 use gpui_kit::{Bounds, Pixels, Point, Size, point, px, size};
 use hush_core::fleet::{Core, CoreClass};
 use std::collections::BTreeMap;
 
-/// Space for the name of a group above its cells.
 const LABEL: f32 = 18.;
 const BETWEEN_GROUPS: f32 = 20.;
 const BETWEEN_LINES: f32 = 10.;
-/// Hyperthreads of one core all but touch.
 const BETWEEN_THREADS: f32 = 1.;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layout {
-    /// In reading order: performance cores first, the threads of one core together.
     pub cells: Vec<Cell>,
     pub groups: Vec<Group>,
     pub size: Size<Pixels>,
@@ -22,10 +16,8 @@ pub struct Layout {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
-    /// Position in `MachineInfo::cores`.
     pub core: usize,
     pub bounds: Bounds<Pixels>,
-    /// Another thread of the same core sits at its left, at its right.
     pub joined: (bool, bool),
 }
 
@@ -36,8 +28,6 @@ pub struct Group {
     pub at: Point<Pixels>,
 }
 
-/// Fewer cores are drawn larger. This does not depend on the width, so that cells keep
-/// their size while the window is resized.
 fn cell_size(cores: usize) -> (f32, f32, f32) {
     match cores {
         0..=40 => (32., 40., 4.),
@@ -46,7 +36,6 @@ fn cell_size(cores: usize) -> (f32, f32, f32) {
     }
 }
 
-/// Classes from fast to slow, each core in one piece, rows no wider than `width`.
 pub fn layout(cores: &[Core], width: Pixels) -> Layout {
     let mut threads: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
     for (at, core) in cores.iter().enumerate() {
@@ -61,7 +50,6 @@ pub fn layout(cores: &[Core], width: Pixels) -> Layout {
 
     let width = f32::from(width);
     let (mut cell, height, gap) = cell_size(cores.len());
-    // In a sliver of a window, narrower cells rather than cells out of sight.
     let most = classes.values().flatten().map(Vec::len).max().unwrap_or(1) as f32;
     cell = cell
         .min((width - (most - 1.) * BETWEEN_THREADS) / most)
@@ -80,7 +68,6 @@ pub fn layout(cores: &[Core], width: Pixels) -> Layout {
             .map(|m| core_width(m.len()) + gap)
             .sum::<f32>()
             - gap;
-        // Beside a group of several rows there is room only next to its last one.
         if x > 0. && one_row && x + BETWEEN_GROUPS + wanted <= width {
             x += BETWEEN_GROUPS;
         } else if x > 0. {
@@ -140,14 +127,12 @@ pub enum Step {
 }
 
 impl Layout {
-    /// The cell under a point, or beside it across no more than a gap.
     pub fn hit(&self, at: Point<Pixels>) -> Option<usize> {
         let place = self.nearest(at)?;
         let near = self.cells[place].bounds.dilate(px(2.));
         near.contains(&at).then_some(place)
     }
 
-    /// The closest cell, for a drag that has left the grid.
     pub fn nearest(&self, at: Point<Pixels>) -> Option<usize> {
         let away = |cell: &Cell| {
             let (from, to) = (cell.bounds.origin, cell.bounds.bottom_right());
@@ -161,7 +146,6 @@ impl Layout {
             .map(|(place, _)| place)
     }
 
-    /// Where an arrow key leads from a cell. At an edge it stays.
     pub fn step(&self, from: usize, step: Step) -> usize {
         let Some(cell) = self.cells.get(from) else {
             return 0;
@@ -183,8 +167,6 @@ impl Layout {
             .map_or(from, |(place, _)| place)
     }
 
-    /// The places meant by dragging from one cell to another: all between them in
-    /// reading order, with every core whole, but without those somebody holds.
     pub fn select(&self, from: usize, to: usize, free: impl Fn(usize) -> bool) -> Vec<usize> {
         if self.cells.is_empty() {
             return Vec::new();

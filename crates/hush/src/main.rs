@@ -1,5 +1,3 @@
-//! `hush`: the daemon, the helpers harnesses run, and a small command line.
-
 mod client;
 mod mcp;
 mod service;
@@ -93,7 +91,6 @@ fn daemon(tailnet: Option<u16>, listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    // A service manager starts the daemon with a bare PATH, and harnesses inherit it.
     let path = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -114,12 +111,10 @@ fn daemon(tailnet: Option<u16>, listen: Vec<SocketAddr>) -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let ended = runtime.block_on(hush_daemon::service::run(options, harnesses, stopped()));
-    // Looking into a folder on a network drive that is gone can take forever.
     runtime.shutdown_timeout(Duration::from_secs(3));
     Ok(ended?)
 }
 
-/// Completes on the signals that ask a daemon to stop.
 async fn stopped() {
     use tokio::signal::unix::{SignalKind, signal};
     let mut term = signal(SignalKind::terminate()).expect("signals can be handled");

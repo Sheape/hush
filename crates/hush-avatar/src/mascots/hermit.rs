@@ -1,5 +1,3 @@
-//! The hermit crab, at home in a shell with a prompt on it.
-
 use super::{Mood, Pose, props::mouth};
 use crate::{
     curve::{through, v},
@@ -12,7 +10,6 @@ const DEEP: Tone = Tone::Paint(0xD9645F);
 const BLUSH: Tone = Tone::Paint(0xE4565C);
 const SHELL: Tone = Tone::Paint(0xFBE3C0);
 const BAND: Tone = Tone::Paint(0xF3BE8E);
-// The screen is Catppuccin Mocha.
 const SCREEN: Tone = Tone::Paint(0x1E1E2E);
 const TEXT: Tone = Tone::Paint(0xA6E3A1);
 const YELLOW: Tone = Tone::Paint(0xF9E2AF);
@@ -55,7 +52,6 @@ const BODY: [Mark; 10] = [
     Dot(BLUSH, 159.0, 181.0, 6.5, 4.4),
 ];
 
-/// What the screen says, and anything else about.
 fn props(mood: Mood) -> &'static [Mark] {
     match mood {
         Mood::Idle => &[

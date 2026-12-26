@@ -1,5 +1,3 @@
-//! The words of a block and how they look, read from Markdown and written back to it.
-
 use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,17 +6,14 @@ pub enum Mark {
     Italic,
     Strike,
     Code,
-    /// What stands between the brackets: the address, and a title if there is one.
     Link(String),
 }
 
 impl Mark {
-    /// Whether it is the same but for the address.
     pub fn is_like(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 
-    /// The outer ones first.
     fn depth(&self) -> u8 {
         match self {
             Self::Link(_) => 0,
@@ -32,11 +27,9 @@ impl Mark {
 
 pub type Marks = Vec<(Range<usize>, Mark)>;
 
-/// Words without the characters that are only Markdown.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rich {
     pub text: String,
-    /// By where they start. Those of one kind do not touch.
     pub marks: Marks,
 }
 
@@ -48,7 +41,6 @@ impl Rich {
         }
     }
 
-    /// A part of it, with its looks.
     pub fn part(&self, range: Range<usize>) -> Self {
         let marks = self.marks.iter().filter_map(|(mark, kind)| {
             let start = mark.start.max(range.start);
@@ -70,8 +62,6 @@ impl Rich {
         self.tidy();
     }
 
-    /// Marks of one kind that touch become one. Markdown cannot say that a space at the
-    /// end of bold words is bold, so it is not.
     pub fn tidy(&mut self) {
         let text = &self.text;
         let mut split = Marks::new();
@@ -81,7 +71,6 @@ impl Rich {
                 range.end = range.start + words.trim_end().len();
                 range.start += words.len() - words.trim_start().len();
             } else if words.contains('\n') {
-                // Code does not go over a line break, as `\\` means nothing in it.
                 let mut at = range.start;
                 for line in words.split('\n') {
                     if !line.is_empty() {
@@ -104,7 +93,6 @@ impl Rich {
                 last.end = last.end.max(range.end);
                 return true;
             }
-            // Two addresses for one word: the first one wins.
             range.start = last.end;
             range.start >= range.end
         });
@@ -112,20 +100,17 @@ impl Rich {
             .sort_by_key(|(range, mark)| (range.start, mark.depth()));
     }
 
-    /// Whether all of `range` looks like this.
     pub fn has(&self, range: &Range<usize>, mark: &Mark) -> bool {
         self.marks.iter().any(|(marked, kind)| {
             kind.is_like(mark) && marked.start <= range.start && marked.end >= range.end
         })
     }
 
-    /// Give `range` a look, or take it away.
     pub fn set(&mut self, range: Range<usize>, mark: Mark, on: bool) {
         self.mark(range, mark, on);
         self.tidy();
     }
 
-    /// The same for words that are still being written, which may end in a space.
     pub fn mark(&mut self, range: Range<usize>, mark: Mark, on: bool) {
         let mut rest = Marks::new();
         for (marked, kind) in std::mem::take(&mut self.marks) {
@@ -152,8 +137,6 @@ impl Rich {
         self.marks = rest;
     }
 
-    /// Follow a change of the text. What is written at the end of bold words is bold too,
-    /// but a link and code end where they ended.
     pub fn edited(&mut self, text: String, old: Range<usize>, new_end: usize) {
         let typed = new_end > old.start && old.is_empty();
         let moved = |at: usize| at - old.end + new_end;
@@ -176,11 +159,8 @@ impl Rich {
             })
             .collect();
         self.text = text;
-        // Not tidied: a space at the end is bold for as long as one goes on writing.
     }
 
-    /// As Markdown. Characters that would be taken for Markdown are escaped, but only if
-    /// it would read differently without.
     pub fn write(&self) -> String {
         let mut rich = self.clone();
         rich.tidy();
@@ -249,7 +229,6 @@ impl Rich {
         if read(&out).text == self.text {
             return out;
         }
-        // Markdown has no way to say this. The words matter more than their looks.
         self.write_with(true, "*")
     }
 
@@ -280,7 +259,6 @@ impl Rich {
             for (range, _) in &here {
                 end = end.min(range.end);
             }
-            // The ones that last longer go outside, so that they stay open.
             here.sort_by_key(|(range, mark)| {
                 (
                     mark.depth() != 0,
@@ -337,12 +315,9 @@ fn write_code(words: &str, out: &mut String) {
     out.extend([&fence, pad, words, pad, &fence]);
 }
 
-/// The words of some Markdown, and where all of it is in the source.
 pub struct Trace {
     pub rich: Rich,
-    /// For every byte of the words where it starts and ends, with a sign that escapes it.
     pub from: Vec<Range<usize>>,
-    /// For every mark which words it is on, and where it is with its signs.
     pub marks: Vec<(Range<usize>, Range<usize>)>,
 }
 
@@ -383,7 +358,6 @@ impl Reader<'_> {
         }
     }
 
-    /// `whole` is `range` with the signs around it.
     fn marked(&mut self, range: Range<usize>, whole: Range<usize>, mark: Mark, within: &[&str]) {
         let start = self.trace.rich.text.len();
         match mark {
@@ -431,7 +405,7 @@ impl Reader<'_> {
             if first == b'!'
                 && let Some((_, _, end)) = link(&rest[1..], &mut search)
             {
-                self.words(at..at + 1 + end); // a picture among words stays as it is written
+                self.words(at..at + 1 + end);
                 at += 1 + end;
                 continue;
             }
@@ -472,7 +446,6 @@ impl Reader<'_> {
                 self.marked(inner, whole, mark, &within);
                 continue;
             }
-            // A run of signs that mean nothing is taken as a whole.
             let len = match first {
                 b'*' | b'_' | b'~' => run(rest, first as char),
                 _ => rest.as_bytes()[1..]
@@ -490,7 +463,6 @@ fn run(text: &str, letter: char) -> usize {
     text.len() - text.trim_start_matches(letter).len()
 }
 
-/// Code at the start of `text`: its words, and where it ends.
 fn code(text: &str) -> Option<(Range<usize>, usize)> {
     let ticks = run(text, '`');
     let mut at = ticks;
@@ -514,14 +486,12 @@ struct Search {
     missing: Vec<&'static str>,
 }
 
-/// A link at the start of `text`: its words, its address, and where it ends.
 fn link(text: &str, search: &mut Search) -> Option<(Range<usize>, Range<usize>, usize)> {
     let close = balanced(text, '[', ']', search)?;
     let address = &text[close + 1..];
     let end = balanced(address, '(', ')', search)?;
     let start = close + 2;
     let whole = &address[1..end];
-    // `[a](b c)` is no link, but `[a](b "c")` is.
     let plain = whole.split_once(' ').is_none_or(|(_, title)| {
         let title = title.trim();
         title.len() > 1 && title.starts_with(['"', '\'']) && title.ends_with(['"', '\''])
@@ -530,7 +500,6 @@ fn link(text: &str, search: &mut Search) -> Option<(Range<usize>, Range<usize>, 
     fine.then_some((1..close, start..start + whole.len(), start + end))
 }
 
-/// Where the bracket at the start of `text` is closed.
 fn balanced(text: &str, open: char, close: char, search: &mut Search) -> Option<usize> {
     if !text.starts_with(open) {
         return None;
@@ -574,7 +543,6 @@ fn opens(text: &str, before: Option<char>) -> Option<(&'static str, Mark)> {
         ("*", Mark::Italic),
         ("_", Mark::Italic),
     ];
-    // In `***a** b*` the bold words are the inner ones.
     let inner = run(text, '*') == 3 && {
         let next = text[3..].find('*').map(|at| run(&text[3 + at..], '*'));
         next == Some(2)
@@ -586,7 +554,6 @@ fn opens(text: &str, before: Option<char>) -> Option<(&'static str, Mark)> {
     (!after.is_whitespace() && !inside_word).then_some((sign, mark))
 }
 
-/// How long the words are that `sign` closes again. `after` follows `text`.
 fn closes(
     text: &str,
     sign: &'static str,
@@ -611,7 +578,7 @@ fn closes(
         } else if next == letter {
             let found = run(rest, letter);
             let enough = match sign.len() {
-                1 => found != 2, // two belong to bold words inside
+                1 => found != 2,
                 _ => found >= sign.len(),
             };
             let end = at + found - sign.len().min(found);

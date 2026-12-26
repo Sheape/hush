@@ -1,5 +1,3 @@
-//! Snapshots, catching up, transcripts and search.
-
 use crate::{CATCH_UP_ITEMS, Error, Result, Store, decode, usage};
 use hush_core::{
     event::{Event, Sequenced},
@@ -11,19 +9,15 @@ use hush_protocol::SearchHit;
 use rusqlite::{Connection, params};
 
 impl Store {
-    /// A random id made with the database.
     pub fn id(&self) -> Result<String> {
         Ok(self
             .conn
             .query_row("SELECT id FROM meta", [], |r| r.get(0))?)
     }
 
-    /// The current state without transcripts, and the `seq` it is current to.
     pub fn snapshot(&self) -> Result<(u64, State)> {
         let (seq, _) = position(&self.conn)?;
         let mut state = State::default();
-        // In insertion order, because `State::limits` is a list and clients build
-        // theirs in that order.
         let mut stmt = self
             .conn
             .prepare_cached("SELECT event, kind, id FROM entities ORDER BY rowid")?;
@@ -39,14 +33,6 @@ impl Store {
         Ok((seq, state))
     }
 
-    /// What a client that has everything up to `seq` still needs. `None` means it
-    /// must take a [`Store::snapshot`]: the log no longer reaches back that far, or
-    /// `seq` is from another database.
-    ///
-    /// Items come as whole values under the `seq` of their latest change, so the
-    /// numbers may have gaps; see the crate documentation. An item whose text grew
-    /// since event `seq` is included even if nothing else happened, because the
-    /// client may have missed some of that text.
     pub fn events_since(&self, seq: u64) -> Result<Option<Vec<Sequenced>>> {
         if !self.can_resume(seq)? {
             return Ok(None);
@@ -85,8 +71,6 @@ impl Store {
         Ok(Some(events))
     }
 
-    /// Like [`Store::events_since`] for a connection with no open threads. A run of
-    /// item changes leaves the client's last seen sequence unchanged, just as live.
     pub fn metadata_since(&self, seq: u64) -> Result<Option<Vec<Sequenced>>> {
         if !self.can_resume(seq)? {
             return Ok(None);
@@ -124,8 +108,6 @@ impl Store {
             .transpose()
     }
 
-    /// Up to `limit` items of a thread, in id order: the newest ones, or the newest
-    /// ones older than `before`. For the next page, pass the first id of this one.
     pub fn transcript(
         &self,
         thread: ThreadId,
@@ -135,9 +117,6 @@ impl Store {
         Ok(self.transcript_page(thread, before, limit, usize::MAX)?.0)
     }
 
-    /// Like [`Store::transcript`], with a budget for stored JSON and streamed text.
-    /// Always include the newest eligible item even if it alone exceeds the budget.
-    /// The flag says there is nothing older, even when the page is exactly full.
     pub fn transcript_page(
         &self,
         thread: ThreadId,
@@ -169,7 +148,6 @@ impl Store {
             let oldest = item.id;
             page.push(item);
             if page.len() == limit || bytes == 0 {
-                // Check the index without fetching the next item's payload.
                 break !self
                     .conn
                     .prepare_cached("SELECT 1 FROM items WHERE thread = ?1 AND id < ?2")?
@@ -180,9 +158,6 @@ impl Store {
         Ok((page, complete))
     }
 
-    /// Prompts and finished assistant text containing every word of `text`, best
-    /// match first. The last word also matches longer words, for searching while
-    /// typing. The snippet is plain text around the match, cut with `…`.
     pub fn search(&self, text: &str, limit: usize) -> Result<Vec<SearchHit>> {
         let Some(query) = literal_query(text) else {
             return Ok(vec![]);
@@ -208,12 +183,8 @@ impl Store {
     }
 }
 
-/// Words of a search that count. FTS5 takes many seconds over a pasted document.
 const SEARCH_WORDS: usize = 64;
 
-/// `text` as FTS5 string literals, in which only the quote is special. `None` if
-/// there is nothing to look for. FTS5 stops reading at a NUL, so control characters
-/// separate words like spaces do.
 fn literal_query(text: &str) -> Option<String> {
     let words: Vec<String> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
@@ -224,14 +195,12 @@ fn literal_query(text: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" ") + "*")
 }
 
-/// The last `seq` handed out, and the newest one the log no longer has.
 pub(crate) fn position(conn: &Connection) -> Result<(u64, u64)> {
     Ok(conn
         .prepare_cached("SELECT seq, log_floor FROM meta")?
         .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
-/// Items that are streaming or whose tool call is running, oldest first.
 pub(crate) fn open_items(conn: &Connection) -> Result<Vec<Item>> {
     let mut stmt = conn.prepare("SELECT n, json FROM items WHERE open ORDER BY n")?;
     let mut rows = stmt.query([])?;
@@ -247,7 +216,6 @@ fn read_item(conn: &Connection, row: &rusqlite::Row<'_>) -> Result<Item> {
     Ok(item)
 }
 
-/// An item and its size, including text streamed since it was last written whole.
 fn item_within(
     conn: &Connection,
     row: &rusqlite::Row<'_>,
@@ -276,7 +244,6 @@ fn item_within(
     Ok(Some((item, size)))
 }
 
-/// Borrow a text column, sparing a copy of what can be large.
 fn text<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a str> {
     let value = row.get_ref(column)?;
     Ok(value.as_str().map_err(rusqlite::Error::from)?)

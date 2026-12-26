@@ -1,6 +1,3 @@
-//! The machines the agents of a thread work on, and how many of their cores have nothing
-//! to do. Readings come only while someone looks.
-
 use crate::{
     fleet::{self, Fleet, FleetExt as _, Of, Topic, Watching},
     nav::{self, Route},
@@ -25,10 +22,8 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// A core with less to do than this, in percent, is idle.
 const IDLE_BELOW: f32 = 50.;
 
-/// How many cores of a machine are busy, and how many it has.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Cores {
     busy: usize,
@@ -36,7 +31,6 @@ pub struct Cores {
 }
 
 impl Cores {
-    /// `None` without a reading of each core.
     pub fn of(fleet: &Fleet, machine: MachineId) -> Option<Self> {
         let known = fleet.machine(machine)?;
         let sample = fleet.samples(machine)?.back()?;
@@ -55,13 +49,10 @@ impl Cores {
     }
 }
 
-/// Keeps readings coming while the thread is on screen, and tells its view only when a
-/// number it shows is another one.
 pub struct Readings {
     thread: ThreadId,
     shown: Vec<(MachineId, Option<Cores>)>,
     watch: Option<Watching>,
-    /// Its view was told to draw again and has not yet.
     waiting: bool,
     _subscriptions: [Subscription; 2],
 }
@@ -84,7 +75,7 @@ impl Readings {
                         return;
                     }
                     if readings.waiting {
-                        return readings.hide(); // it is not on screen
+                        return readings.hide();
                     }
                     let now = readings.read(&cx.fleet());
                     if readings.shown != now {
@@ -108,7 +99,6 @@ impl Readings {
         ids.map(|id| (id, Cores::of(fleet, id))).collect()
     }
 
-    /// Call when it draws `machines`.
     pub fn show(&mut self, machines: Vec<MachineId>, cx: &mut App) {
         self.shown = machines.into_iter().map(|id| (id, None)).collect();
         self.shown = self.read(&cx.fleet());
@@ -118,13 +108,11 @@ impl Readings {
         }
     }
 
-    /// Nobody sees them for now.
     pub fn hide(&mut self) {
         self.watch = None;
     }
 }
 
-/// Where the agents of a thread work, each machine once.
 pub fn of_thread(fleet: &Fleet, thread: ThreadId) -> Vec<MachineId> {
     let mut machines: Vec<MachineId> = Vec::new();
     for agent in fleet.thread_agents(thread) {
@@ -135,7 +123,6 @@ pub fn of_thread(fleet: &Fleet, thread: ThreadId) -> Vec<MachineId> {
     machines
 }
 
-/// Whether agents may send jobs there. What runs already goes on.
 fn pause(machine: &Of<Machine>, cx: &App) -> Button {
     let (id, daemon, accepts) = (machine.id, machine.daemon, machine.accepts_jobs);
     let (icon, words) = match accepts {
@@ -168,7 +155,6 @@ pub fn row(machine: &Of<Machine>, fleet: &Fleet, cx: &App) -> AnyElement {
         None if machine.online => "No reading yet".into(),
         None => "Out of reach".into(),
     };
-    // An agent runs its own commands where it is, whatever this says.
     let elsewhere = fleet
         .machine_of(machine.daemon)
         .is_some_and(|own| own.id != machine.id);

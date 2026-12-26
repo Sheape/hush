@@ -1,5 +1,3 @@
-//! What hush last wrote on a machine. Kept there, so that it goes with the files.
-
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -11,23 +9,17 @@ pub struct State {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
-    /// Of the value when hush last saw it as wanted. No values: they may be private.
     #[serde(default)]
     pub hash: Option<String>,
-    /// hush put it there. Otherwise it was there already and agreed with the manifest, and
-    /// is the user's even after hush has updated it.
     #[serde(default)]
     pub written: bool,
-    /// The file did not exist before.
     #[serde(default)]
     pub created_file: bool,
-    /// Set before a write and cleared after it. Still there means the write was cut short.
     #[serde(default)]
     pub pending: Option<String>,
 }
 
 impl Record {
-    /// The record of something that is as the manifest wants it.
     pub fn agreed(&self, hash: &str, written: bool) -> Self {
         Self {
             hash: Some(hash.into()),
@@ -37,7 +29,6 @@ impl Record {
         }
     }
 
-    /// Whether it is hush's once hush has replaced what was there.
     pub fn ours_after_change(&self) -> bool {
         self.written || self.hash.is_none()
     }
@@ -54,7 +45,6 @@ impl State {
         text
     }
 
-    /// The record of an item, with an unfinished write settled by what is there now.
     pub fn last(&self, id: &str, actual: Option<&str>) -> Option<Record> {
         let record = self.items.get(id)?;
         let Some(pending) = &record.pending else {
@@ -67,7 +57,6 @@ impl State {
                 pending: None,
                 ..record.clone()
             }),
-            // Taken away to be replaced, or not there yet.
             None => None,
             Some(_) => record.hash.as_ref().map(|_| Record {
                 pending: None,

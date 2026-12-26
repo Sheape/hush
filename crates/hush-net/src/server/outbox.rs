@@ -1,5 +1,3 @@
-//! What waits to be written to one client.
-
 use crate::lock;
 use std::{collections::VecDeque, sync::Mutex};
 use tokio::sync::Notify;
@@ -8,10 +6,8 @@ use tokio_tungstenite::tungstenite::{
     protocol::{CloseFrame, frame::coding::CloseCode},
 };
 
-/// Frames written before looking for a reason to stop or ping.
 const BATCH_BYTES: usize = 256 << 10;
 const MAX_FRAMES: usize = 16 << 10;
-/// Samples come once a second per machine and only the latest matters.
 const MAX_SAMPLES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +35,6 @@ impl Close {
         }
     }
 
-    /// Whether to still write what is queued.
     fn drains(self) -> bool {
         matches!(self, Self::RevokedItself | Self::Stopping)
     }
@@ -75,7 +70,6 @@ impl Outbox {
         }
     }
 
-    /// Queue a frame that must arrive, or close if there is no room for it.
     pub fn push(&self, frame: String) {
         let mut queue = lock(&self.queue);
         if queue.close.is_some_and(|c| !c.drains()) {
@@ -91,7 +85,6 @@ impl Outbox {
         self.changed.notify_one();
     }
 
-    /// Queue a frame the client can do without.
     pub fn push_sample(&self, frame: String) {
         let mut queue = lock(&self.queue);
         if queue.samples.len() == MAX_SAMPLES {
@@ -101,7 +94,6 @@ impl Outbox {
         self.changed.notify_one();
     }
 
-    /// The first reason given wins.
     pub fn close(&self, why: Close) {
         let mut queue = lock(&self.queue);
         if queue.close.is_none() {
@@ -119,7 +111,6 @@ impl Outbox {
         lock(&self.queue).close.is_some()
     }
 
-    /// Completes once [`Self::close`] has been called.
     pub async fn closed(&self) {
         let closed = self.closed.notified();
         if !self.is_closed() {
@@ -127,7 +118,6 @@ impl Outbox {
         }
     }
 
-    /// Wait for something to write. For one caller at a time.
     pub async fn next(&self) -> Next {
         loop {
             if let Some(next) = self.take() {

@@ -1,5 +1,3 @@
-//! Scripts and values on their way to another machine's shell.
-
 #[path = "support/fake_ssh.rs"]
 mod fake_ssh;
 
@@ -14,7 +12,6 @@ fn host(machine: &Machine) -> Host {
     Host::new(&machine.name, None).unwrap()
 }
 
-/// Text rich in what shells treat specially.
 fn awkward() -> impl Strategy<Value = String> {
     let special = prop::sample::select(vec![
         "'",
@@ -105,7 +102,6 @@ async fn a_script_that_dies_or_hangs_is_an_error() {
     let died = host.run("echo part; kill -9 $$", b"", SOON).await;
     assert!(matches!(died, Err(SshError::Lost { .. })), "{died:?}");
 
-    // As when Tailscale SSH waits for someone to open a page.
     let wait = Duration::from_secs(5);
     let script = "echo 'visit https://login.example/x' >&2; sleep 30";
     let error = host.run(script, b"", wait).await.unwrap_err();
@@ -117,7 +113,6 @@ async fn a_script_that_dies_or_hangs_is_an_error() {
     );
 }
 
-/// A test once installed a real package because a login shell put Homebrew first.
 #[tokio::test]
 async fn tests_reach_neither_the_real_home_nor_installed_programs() {
     let machine = Machine::new();

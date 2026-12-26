@@ -1,5 +1,3 @@
-//! A shell for every watch: shut while all is quiet, open with a pearl when there is news.
-
 use crate::theme::ActiveHush as _;
 use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
 use hush_core::watch::{Outcome, Watch, WatchKind};

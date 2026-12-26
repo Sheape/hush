@@ -1,6 +1,3 @@
-//! Eyes and brows, drawn around the origin and placed twice. The far one is
-//! mirrored when `mirror` is set.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -10,12 +7,9 @@ use crate::{
 pub struct Eyes {
     pub weight: u32,
     pub near: &'static [Mark],
-    /// `None` repeats the near eye.
     pub far: Option<&'static [Mark]>,
     pub mirror: bool,
-    /// Has eye whites, so it still reads against deep skin at 20 px.
     pub whites: bool,
-    /// Lashes, wings and other things that crowd a pair of glasses.
     pub ornate: bool,
 }
 
@@ -29,13 +23,11 @@ const PLAIN: Eyes = Eyes {
 };
 
 pub static EYES: &[Eyes] = &[
-    // dot
     Eyes {
         weight: 6,
         near: &[Dot(Tone::Ink, 0.0, 0.0, 5.0, 6.6)],
         ..PLAIN
     },
-    // tall
     Eyes {
         weight: 4,
         near: &[
@@ -44,7 +36,6 @@ pub static EYES: &[Eyes] = &[
         ],
         ..PLAIN
     },
-    // wide
     Eyes {
         weight: 5,
         near: &[
@@ -55,7 +46,6 @@ pub static EYES: &[Eyes] = &[
         ornate: true,
         ..PLAIN
     },
-    // almond
     Eyes {
         weight: 5,
         near: &[
@@ -69,7 +59,6 @@ pub static EYES: &[Eyes] = &[
         whites: true,
         ..PLAIN
     },
-    // glance
     Eyes {
         weight: 4,
         near: &[
@@ -80,7 +69,6 @@ pub static EYES: &[Eyes] = &[
         whites: true,
         ..PLAIN
     },
-    // sleepy
     Eyes {
         weight: 3,
         near: &[
@@ -92,13 +80,11 @@ pub static EYES: &[Eyes] = &[
         whites: true,
         ..PLAIN
     },
-    // happy
     Eyes {
         weight: 4,
         near: &[Line(Tone::Ink, 5.0, through![-10 4, -4 -5, 4 -5, 10 4])],
         ..PLAIN
     },
-    // serene
     Eyes {
         weight: 3,
         near: &[
@@ -110,7 +96,6 @@ pub static EYES: &[Eyes] = &[
         ornate: true,
         ..PLAIN
     },
-    // lashes
     Eyes {
         weight: 5,
         near: &[
@@ -123,7 +108,6 @@ pub static EYES: &[Eyes] = &[
         ornate: true,
         ..PLAIN
     },
-    // wink
     Eyes {
         weight: 2,
         near: &[Dot(Tone::Ink, 0.0, 0.0, 5.2, 7.4)],
@@ -139,19 +123,16 @@ pub struct Brows {
 }
 
 pub static BROWS: &[Brows] = &[
-    // soft
     Brows {
         weight: 5,
         near: &[Line(Tone::Ink, 4.6, through![-12 2, -3 -4, 9 -1])],
         far: &[Line(Tone::Ink, 4.6, through![-9 -1, 2 -4, 12 2])],
     },
-    // straight
     Brows {
         weight: 4,
         near: &[Line(Tone::Ink, 6.0, through![-12 0, 0 -2, 10 0])],
         far: &[Line(Tone::Ink, 6.0, through![-10 0, 1 -2, 11 0])],
     },
-    // bushy
     Brows {
         weight: 3,
         near: &[Fill(
@@ -163,25 +144,21 @@ pub static BROWS: &[Brows] = &[
             through![13 4, 9 -4, -2 -6, -10 -2, -9 4, 0 2, 8 5],
         )],
     },
-    // raised
     Brows {
         weight: 3,
         near: &[Line(Tone::Ink, 4.8, through![-11 1, 0 0, 10 3])],
         far: &[Line(Tone::Ink, 4.8, through![-10 - 4, 1 - 10, 11 - 4])],
     },
-    // worried
     Brows {
         weight: 2,
         near: &[Line(Tone::Ink, 4.6, through![-11 3, 0 0, 9 -6])],
         far: &[Line(Tone::Ink, 4.6, through![-9 -6, 0 0, 11 3])],
     },
-    // stern
     Brows {
         weight: 3,
         near: &[Line(Tone::Ink, 5.8, through![-12 -4, 0 -2, 10 3])],
         far: &[Line(Tone::Ink, 5.8, through![-10 3, 0 -2, 11 -4])],
     },
-    // short
     Brows {
         weight: 2,
         near: &[Line(Tone::Ink, 5.6, through![-5 - 2, 5 - 3])],

@@ -1,5 +1,3 @@
-//! One client's connection, from handshake to close.
-
 use super::{
     Answer, Caller, ConnId, Inner, Open,
     listen::Place,
@@ -42,9 +40,7 @@ use tokio_tungstenite::{
     },
 };
 
-/// Requests one connection may have running at once.
 const MAX_CALLS: usize = 256;
-/// For a closing connection to take what is still meant for it.
 const FAREWELL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +59,6 @@ pub async fn serve(server: Arc<Inner>, io: impl Io + 'static, peer: Peer, waitin
     }
 }
 
-/// Someone who has proved who they are.
 struct Guest {
     socket: Socket,
     caller: Caller,
@@ -72,9 +67,7 @@ struct Guest {
     hello: Hello,
 }
 
-/// A web page can open WebSockets to loopback and tailnet addresses, but its browser
-/// always says which page it was. Nothing that belongs to hush sends this header.
-#[allow(clippy::result_large_err)] // The library's signature.
+#[allow(clippy::result_large_err)]
 fn reject_browsers(
     request: &HttpRequest,
     response: HttpResponse,
@@ -112,8 +105,6 @@ async fn greet(server: &Inner, stream: Stream, peer: Peer) -> Option<Guest> {
     };
     match identified.await {
         Ok((hello, caller, device, issued_token)) => Some(Guest {
-            // A new socket on the same stream is the library's way to raise the
-            // limit. Nothing is lost in between: clients wait for the answer.
             socket: WebSocketStream::from_raw_socket(
                 socket.into_inner(),
                 Role::Server,
@@ -178,7 +169,6 @@ async fn identify(server: &Inner, hello: &Hello, peer: Peer) -> Result<Identity,
             let (device, token) = server.auth.pair(code, &hello.client, ip)?;
             Ok((Caller::User, Some(device), Some(token)))
         }
-        // Its bridge runs beside it, so a token from elsewhere has leaked.
         Auth::Agent { .. } if peer != Peer::Unix => Err(unauthorized(
             "Agents connect on the daemon's own machine only.",
         )),
@@ -201,7 +191,6 @@ async fn refuse(socket: &mut Socket, failure: Failure) {
     let _ = timeout(FAREWELL, farewell).await;
 }
 
-/// Undoes what connecting did, however the connection ends.
 struct Registered<'a> {
     server: &'a Inner,
     conn: ConnId,
@@ -239,7 +228,6 @@ async fn host(server: &Arc<Inner>, guest: Guest, seen: Seen) {
         conn,
         attached: false,
     };
-    // Checked again now that revoking and stopping would find this connection.
     if *server.stopping.borrow() || device.is_some_and(|d| !server.auth.is_paired(&d)) {
         return;
     }
@@ -308,15 +296,12 @@ async fn host(server: &Arc<Inner>, guest: Guest, seen: Seen) {
             if !writer.is_terminated() {
                 writer.await;
             }
-            // Closing a connection with something unread would reset it, and the client
-            // would lose what it has not read yet.
             while let Some(Ok(_)) = incoming.next().await {}
         };
         let _ = timeout(FAREWELL, farewell).await;
     }
 }
 
-/// Writes until the outbox closes or the stream fails.
 async fn write(mut sink: SplitSink<Socket, Message>, outbox: &Outbox, ping: Duration) {
     let mut ping = link::every(ping);
     loop {
@@ -341,10 +326,8 @@ async fn write(mut sink: SplitSink<Socket, Message>, outbox: &Outbox, ping: Dura
     }
 }
 
-/// A request the daemon has not answered yet.
 struct Pending {
     id: u64,
-    /// See rule 2 of the [module documentation](super).
     is_page: bool,
     answer: oneshot::Receiver<Answer>,
 }
@@ -359,8 +342,6 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Returns why to close, or `None` if the connection is gone already or the
-    /// outbox closed.
     async fn run(
         mut self,
         incoming: &mut SplitStream<Socket>,
@@ -382,7 +363,6 @@ impl Session<'_> {
                     Some(Ok(_)) => return Some(Close::Protocol),
                     Some(Err(e)) => return is_too_big(&e).then_some(Close::TooBig),
                 },
-                // Agents get no pushes, so for them a closed channel means nothing.
                 push = self.pushed.recv(), if self.caller == Caller::User => match push {
                     Some(push) => self.forward(push),
                     None => return Some(Close::TooSlow),
@@ -390,7 +370,6 @@ impl Session<'_> {
                 (at, answer) = first_answer(&mut self.pending) => {
                     let answered = self.pending.swap_remove(at);
                     if !answered.is_page {
-                        // Rule 3.
                         for _ in 0..self.pushed.len() {
                             if let Ok(push) = self.pushed.try_recv() {
                                 self.forward(push);
@@ -454,7 +433,6 @@ impl Session<'_> {
     }
 
     fn forward(&mut self, push: Push) {
-        // Rule 2: an answer sent before this push is visible by now.
         let mut pages = vec![];
         self.pending.retain_mut(|p| {
             if !p.is_page {
@@ -479,7 +457,6 @@ impl Session<'_> {
         } else if frame.len() <= MAX_FRAME {
             self.outbox.push(frame);
         } else {
-            // Closing instead would not help: the client would come back for it.
             tracing::error!(bytes = frame.len(), "a push is too large to send");
         }
     }
@@ -497,7 +474,6 @@ impl Session<'_> {
     }
 }
 
-/// Waits for any pending request to be answered, or forever if there is none.
 async fn first_answer(pending: &mut [Pending]) -> (usize, Answer) {
     poll_fn(|cx| {
         for (at, p) in pending.iter_mut().enumerate() {

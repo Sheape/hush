@@ -1,5 +1,3 @@
-//! Which harnesses this machine has, and what is left of their plans.
-
 use super::{Answered, Caller, Hub, caught};
 use hush_core::{
     event::Event,
@@ -12,7 +10,6 @@ use hush_protocol::{Failure, Response};
 use std::{path::Path, sync::Arc, time::Duration};
 use tokio::{task::JoinSet, time::Instant};
 
-/// Checks that run now and then, or when a client asks.
 #[derive(Default)]
 pub(super) struct Checks {
     harnesses: Check,
@@ -31,7 +28,6 @@ impl Check {
         !self.running && self.last.is_none_or(|at| at.elapsed() >= every)
     }
 
-    /// Returns whether to start it. If it runs already, the reply waits for that run.
     fn begin(&mut self, reply: Option<Answered>) -> bool {
         self.waiting.extend(reply);
         !std::mem::replace(&mut self.running, true)
@@ -46,9 +42,7 @@ impl Check {
     }
 }
 
-/// Programs get installed and updated outside hush.
 const HARNESSES_EVERY: Duration = Duration::from_secs(30 * 60);
-/// Harnesses also report limits during turns, so this only covers use elsewhere.
 const LIMITS_EVERY: Duration = Duration::from_secs(10 * 60);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -57,7 +51,6 @@ impl Hub {
         if self.checks.harnesses.due(HARNESSES_EVERY) {
             self.refresh_harnesses(None);
         }
-        // Nobody to show them to, no reason to start seven programs.
         let watched = self.clients.values().any(|c| c.caller == Caller::User);
         if watched && self.checks.harnesses.last.is_some() && self.checks.limits.due(LIMITS_EVERY) {
             self.refresh_limits(None);
@@ -74,7 +67,6 @@ impl Hub {
         });
     }
 
-    /// Looks at every harness on this machine.
     pub(super) fn probes(&self) -> impl Future<Output = Vec<HarnessStatus>> + use<> {
         let harnesses: Vec<_> = self.harnesses.values().cloned().collect();
         async move {
@@ -102,7 +94,6 @@ impl Hub {
                 continue;
             };
             let (harness, path, kind) = (harness.clone(), path.clone(), status.kind);
-            // On its own, so that a bug in one adapter does not cost the others' answers.
             let answer = tokio::spawn(async move {
                 let limits = harness.limits(Path::new(&path));
                 let result = tokio::time::timeout(PROBE_TIMEOUT, limits).await;
@@ -127,7 +118,6 @@ impl Hub {
         });
     }
 
-    /// Record limits. A reading may cover only some windows, so others are kept.
     pub(super) fn set_limits(&mut self, kind: HarnessKind, new: PlanLimits) {
         let known = self.known_limits(kind, new.account.as_deref());
         let mut windows = known.map(|l| l.windows.clone()).unwrap_or_default();
@@ -154,7 +144,6 @@ impl Hub {
         self.commit(vec![Event::Limits { limits }]);
     }
 
-    /// Keep the last reading and its age, and say why there is no newer one.
     fn limits_failed(&mut self, kind: HarnessKind, error: String) {
         let mut limits = self
             .known_limits(kind, None)
@@ -175,7 +164,6 @@ impl Hub {
         }
     }
 
-    /// The latest reading for the account, or for whichever one was used last.
     fn known_limits(&self, kind: HarnessKind, account: Option<&str>) -> Option<&AccountLimits> {
         let mine = |l: &&AccountLimits| l.harness == kind && l.machine == self.host.machine;
         let same = |l: &&AccountLimits| account.is_none() || l.account.as_deref() == account;

@@ -1,6 +1,3 @@
-//! An agent in a few strokes: its colour, what it runs with, how it is doing, and who is
-//! busy right now. The chat, the map and the side panel draw them alike.
-
 use super::state;
 use crate::{
     fleet::{Fleet, Of},
@@ -22,24 +19,19 @@ use hush_core::{
 };
 use std::time::Duration;
 
-/// Faces beside the words that say who is busy.
 const FACES: usize = 3;
-/// What is being written now is among the latest items.
 const LATEST: usize = 64;
 
-/// The colour behind its face.
 pub fn color(agent: &Agent) -> Hsla {
     let [r, g, b] = hush_avatar::background(agent.persona.avatar_seed);
     rgb(u32::from_be_bytes([0, r, g, b])).into()
 }
 
-/// What is written on that colour, which is a light one in every theme.
 pub fn ink(cx: &App) -> Hsla {
     let (paper, ink) = (cx.hush().paper, cx.hush().paper_ink);
     if paper.l < ink.l { paper } else { ink }
 }
 
-/// Harness, model and effort. Wraps where there is little room.
 pub fn spec(agent: &Of<Agent>, fleet: &Fleet, color: Hsla) -> Div {
     let model = agent.spec.model.as_ref().or(agent.model_in_use.as_ref());
     let machine = fleet.machine_of(agent.daemon);
@@ -56,7 +48,6 @@ pub fn spec_of(
     details(harness, spec, model, machine, color)
 }
 
-/// The same where its harness is said already.
 pub fn tuning(spec: &AgentSpec, machine: Option<&Of<Machine>>, color: Hsla) -> Div {
     details(None, spec, spec.model.as_ref(), machine, color)
 }
@@ -81,7 +72,6 @@ fn details(
         .children(spec.effort.map(|level| effort(level, color)))
 }
 
-/// The name of its model, as the harness calls it.
 pub fn model(agent: &Of<Agent>, fleet: &Fleet) -> Option<String> {
     let id = agent.spec.model.as_ref().or(agent.model_in_use.as_ref())?;
     let machine = fleet.machine_of(agent.daemon);
@@ -126,7 +116,6 @@ fn is_turning(agent: &Of<Agent>) -> bool {
     matches!(state(agent).2, AgentStatus::Starting | AgentStatus::Working)
 }
 
-/// How an agent is doing, as a sign that stands still.
 pub fn sign(agent: &Of<Agent>, ink: Option<Hsla>, cx: &App) -> Icon {
     let (tone, _, status) = state(agent);
     let icon = match status {
@@ -144,13 +133,11 @@ pub fn sign(agent: &Of<Agent>, ink: Option<Hsla>, cx: &App) -> Icon {
     Icon::new(icon).size(px(16.)).flex_none().text_color(color)
 }
 
-/// The same, turning while the agent works. Not for a view that is costly to draw.
 pub fn turning_sign(agent: &Of<Agent>, ink: Option<Hsla>, cx: &App) -> AnyElement {
     let icon = sign(agent, ink, cx);
     if !is_turning(agent) {
         return icon.into_any_element();
     }
-    // In few steps: each one redraws the view around it.
     let turn = Animation::new(Duration::from_millis(1200))
         .repeat_synced()
         .with_steps(10);
@@ -161,7 +148,6 @@ pub fn turning_sign(agent: &Of<Agent>, ink: Option<Hsla>, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
-/// Three dots that bob while someone writes.
 pub fn dots(id: impl Into<ElementId>, color: Hsla) -> AnyElement {
     let bob = Animation::new(Duration::from_millis(1800))
         .repeat_synced()
@@ -183,7 +169,6 @@ pub fn dots(id: impl Into<ElementId>, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// Who is busy, in words: "Mira is typing", "Mira and Theo are working".
 pub struct Busy<'a> {
     agents: Vec<Of<'a, Agent>>,
     words: String,
@@ -291,7 +276,6 @@ impl<'a> Busy<'a> {
     }
 }
 
-/// What an agent does with the item it is at.
 pub fn doing(items: &[Item], agent: AgentId) -> &'static str {
     let mut latest = items.iter().rev().take(LATEST);
     let last = latest.find(|item| item.agent == agent && item.streaming);

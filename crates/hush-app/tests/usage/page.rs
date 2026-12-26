@@ -1,5 +1,3 @@
-//! The real shell on made-up data, used the way a person would.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, ElementId, Empty, IntoElement as _,
     ParentElement as _, Point, Render, Role, ScrollDelta, Styled as _, TestAppContext, Window,
@@ -26,7 +24,6 @@ async fn open(prefs: Prefs, views: Vec<View>, cx: &mut TestAppContext) -> AnyWin
         hush_app::init(prefs, cx);
         demo::install_views(views, cx);
         nav::go(Route::Usage, cx);
-        // Tall enough for the whole page.
         let bounds = Bounds::new(Point::default(), size(px(1320.), px(2400.)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -62,7 +59,6 @@ fn press(keys: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     draw(window, cx);
 }
 
-/// What a screen reader says about each of the elements `id` 0, 1, 2...
 fn labels(id: &'static str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
     act(window, cx, |window, _| {
         (0_usize..)
@@ -83,7 +79,6 @@ fn claude_of(view: &mut View) -> &mut AccountLimits {
     all.find(|l| l.harness == HarnessKind::ClaudeCode).unwrap()
 }
 
-/// Every label on the page that contains `words`.
 fn containing(words: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
     act(window, cx, |window, _| {
         let all = window.elements();
@@ -99,7 +94,6 @@ fn containing(words: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> 
 async fn limits_show_each_account_once_and_say_what_to_do(cx: &mut TestAppContext) {
     let window = open(Prefs::default(), demo::views(), cx).await;
 
-    // Two machines are signed in to the same accounts of these.
     let accounts = labels("account", window, cx);
     let of = |name: &str| accounts.iter().filter(|a| a.starts_with(name)).count();
     assert_eq!((of("Claude Code"), of("Codex")), (1, 1), "{accounts:?}");
@@ -154,7 +148,6 @@ async fn limits_age_once_a_minute_only_while_visible(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn percentages_come_from_the_newest_reading_alone(cx: &mut TestAppContext) {
     let mut views = demo::views();
-    // One machine read last, but was told neither the plan nor about banked resets.
     let mut newest = claude_of(&mut views[0]).clone();
     newest.fetched_at = Timestamp::now();
     newest.plan = None;
@@ -183,7 +176,6 @@ async fn percentages_come_from_the_newest_reading_alone(cx: &mut TestAppContext)
         session.iter().any(|w| w.starts_with("Session: 50% left")),
         "{session:?}"
     );
-    // The other machine still knows of a weekly limit, but from another moment.
     assert!(
         !session.iter().any(|w| w.starts_with("Weekly")),
         "{session:?}"
@@ -214,7 +206,6 @@ async fn days_are_walked_with_keys_and_picked_with_the_mouse(cx: &mut TestAppCon
     assert_eq!(days.len(), 30);
     let whole = labels("usage-line", window, cx);
 
-    // Every day can be reached, and its table says the same as its bar.
     press("end", window, cx);
     for day in days.iter().rev() {
         let (date, spent) = day.split_once(": ").unwrap();
@@ -224,14 +215,12 @@ async fn days_are_walked_with_keys_and_picked_with_the_mouse(cx: &mut TestAppCon
         assert_eq!(lines.len(), bar, "{day}: {lines:?}");
         press("left", window, cx);
     }
-    // It stays at the first one.
     assert!(days[0].starts_with(&title(window, cx)));
 
     press("escape", window, cx);
     assert_eq!(title(window, cx), "Last 30 days");
     assert_eq!(labels("usage-line", window, cx), whole);
 
-    // A click picks a day, a second one lets go of it.
     for expected in [days[20].split(": ").next().unwrap(), "Last 30 days"] {
         act(window, cx, |window, cx| {
             window.click(("usage-day", 20_usize), cx)
@@ -249,12 +238,12 @@ async fn the_choice_is_remembered(cx: &mut TestAppContext) {
     press("t", window, cx);
     press("1", window, cx);
     act(window, cx, |window, cx| {
-        window.within("usage-group").click(1_usize, cx); // by model
+        window.within("usage-group").click(1_usize, cx);
         window.click("usage-provider", cx);
     });
     draw(window, cx);
-    press("down", window, cx); // all providers
-    press("down", window, cx); // the first one
+    press("down", window, cx);
+    press("down", window, cx);
     press("enter", window, cx);
     let lines = labels("usage-line", window, cx);
     let days = labels("usage-day", window, cx);
@@ -337,7 +326,6 @@ async fn an_empty_fleet_leads_to_a_first_thread(cx: &mut TestAppContext) {
     cx.update(|cx| assert_eq!(nav::current(cx), Route::NewThread));
 }
 
-/// How often each view rendered while the demo played for four seconds.
 fn renders(views: &[&'static str], cx: &mut TestAppContext) -> Vec<usize> {
     let count = |cx: &mut TestAppContext| -> Vec<usize> {
         cx.update(|cx| views.iter().map(|view| probe::renders(view, cx)).collect())
@@ -359,14 +347,12 @@ fn renders(views: &[&'static str], cx: &mut TestAppContext) -> Vec<usize> {
 async fn nothing_repaints_unless_it_changed(cx: &mut TestAppContext) {
     let window = open(Prefs::default(), demo::views(), cx).await;
     let views = ["usage", "limits", "spending", "usage_chart"];
-    // Agents write and machines report, but nothing is spent.
     cx.update(demo::play);
     for tab in ["l", "c"] {
         press(tab, window, cx);
         assert_eq!(renders(&views, cx), [0; 4], "{tab}");
     }
 
-    // New limits do not wake the tab that shows costs.
     cx.update(|cx| {
         let first = cx.daemons().read(cx).list()[0].id;
         let mut limits = {

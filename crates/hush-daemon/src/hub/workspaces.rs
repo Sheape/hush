@@ -112,7 +112,6 @@ fn make_folder(root: &Path, id: ProjectId) -> io::Result<()> {
             ));
         }
     }
-    // Use the open directory, not its path: a replacement symlink cannot redirect mkdir.
     let name = CString::new(id.to_string()).expect("UUIDs contain no nulls");
     if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
         return Err(io::Error::last_os_error());

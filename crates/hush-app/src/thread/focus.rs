@@ -7,7 +7,6 @@ use crate::{
 use gpui_kit::{Context, Pixels, WeakEntity};
 use hush_core::ids::{AgentId, ItemId, RequestId, ThreadId};
 
-/// How the user looks at a thread.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     #[default]
@@ -16,23 +15,16 @@ pub enum View {
     Page,
 }
 
-/// What of a thread the user is looking at, and whom they talk to. The thread view, its
-/// composer and its side panel share one: observe it, and change it with its methods.
 #[derive(Default)]
 pub struct Focused {
-    /// `None` is everyone; the composer then talks to the thread's lead.
     pub agent: Option<AgentId>,
     pub view: View,
-    /// The message whose side conversation is open beside the chat.
     pub talk: Option<ItemId>,
-    /// The task that is being handed to someone, in the side panel.
     pub(crate) hand: Option<Handoff>,
     pub(super) carried: Option<WeakEntity<Ghost>>,
-    /// What the composer covers of the lower end of every view.
     pub room: Pixels,
     pub(super) pending_item: Option<ItemId>,
     pub(crate) pending_request: Option<RequestId>,
-    /// The latest item when the user left the chat.
     pub(super) read_to: Option<ItemId>,
 }
 
@@ -73,7 +65,6 @@ impl Focused {
         cx.notify();
     }
 
-    /// Go to something that was said or done.
     pub(super) fn open_item(&mut self, item: ItemId, cx: &mut Context<Self>) {
         if is_touch(cx)
             && let Route::Thread(thread) = nav::current(cx)
@@ -143,7 +134,6 @@ impl Focused {
         }
     }
 
-    /// Open the form for a task, or close it. What was written there is kept.
     pub fn hand_off(&mut self, handoff: Option<Handoff>, cx: &mut Context<Self>) {
         if self.hand != handoff {
             self.hand = handoff;
@@ -151,8 +141,6 @@ impl Focused {
         }
     }
 
-    /// Whether someone is being dragged. Nothing says when that ends, but the window is
-    /// drawn again.
     pub(crate) fn is_carrying(&self) -> bool {
         self.carried
             .as_ref()

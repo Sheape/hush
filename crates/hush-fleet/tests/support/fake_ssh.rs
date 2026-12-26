@@ -1,19 +1,3 @@
-//! Machines for tests that need no network: a fake `ssh`, put first on PATH, runs the
-//! remote command here with another HOME.
-//!
-//! Uses nothing but std, so other crates can include it:
-//!
-//! ```ignore
-//! #[path = "../../hush-fleet/tests/support/fake_ssh.rs"]
-//! mod fake_ssh;
-//! let machine = fake_ssh::Machine::new();
-//! let host = hush_fleet::ssh::Host::new(&machine.name, None)?;
-//! ```
-//!
-//! Like the real one it hands the command to a shell as one string, starts it in the home
-//! folder, and fails with 255 for hosts it does not know. Unlike the real one, killing it
-//! kills the remote shell too.
-
 #![allow(dead_code)]
 
 use std::{
@@ -24,9 +8,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-/// Its home folder goes away when dropped.
 pub struct Machine {
-    /// The ssh destination.
     pub name: String,
     pub home: PathBuf,
 }
@@ -42,18 +24,14 @@ impl Machine {
         Self { name, home }
     }
 
-    /// From now on ssh prints this and fails, as it does when it cannot connect.
     pub fn refuse(&self, stderr: &str) {
         fs::write(root().join(format!("{}.refuse", self.name)), stderr).unwrap();
     }
 
-    /// Printed on stdout before the command runs, as chatty login files do.
     pub fn greet(&self, text: &str) {
         fs::write(self.home.join(".greeting"), text).unwrap();
     }
 
-    /// Install a script that is found before a system program of that name. Programs from
-    /// anywhere else, such as Homebrew's, are never found.
     pub fn install(&self, name: &str, script: &str) {
         let path = self.home.join("first").join(name);
         assert_inside(&self.home, &path);
@@ -75,7 +53,6 @@ pub fn script_file(path: &Path, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The runner does this before libtest starts threads. Never change the process environment here.
 pub fn seal() -> PathBuf {
     let root = root();
     for (key, subdir) in [("HOME", "home"), ("SHELL", "bin/login-shell")] {
@@ -136,7 +113,6 @@ pub fn assert_fixture(path: &Path) {
     }
 }
 
-/// Check each existing ancestor, even for a file that hasn't been made yet.
 pub fn assert_inside(base: &Path, path: &Path) {
     assert_eq!(base.canonicalize().unwrap(), base);
     let relative = path.strip_prefix(base).expect("outside the fixture");
@@ -148,7 +124,6 @@ pub fn assert_inside(base: &Path, path: &Path) {
     follow(base, base.to_owned(), relative, 40);
 }
 
-// A skill's link can still be there after the skill was deleted. canonicalize would fail.
 fn follow(base: &Path, mut dir: PathBuf, path: &Path, remaining: usize) -> PathBuf {
     for part in path.components() {
         match part {

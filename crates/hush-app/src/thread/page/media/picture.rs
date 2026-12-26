@@ -1,33 +1,22 @@
-//! Pictures in memory. A photo of 5 MB is 200 MB once it is decoded, and an agent may write
-//! anything, so both sizes are checked first, one is decoded at a time, and what is kept is
-//! no larger than it is drawn.
-
 use super::Media;
 use gpui_kit::*;
 use std::{io::Read as _, path::Path, sync::Arc};
 
-/// Twice as wide as the page, for a dense screen.
 const WIDEST: f64 = 1504.;
 const TALLEST: f64 = 2256.;
-/// 4 bytes each while it is decoded.
 const MOST_PIXELS: u64 = 50_000_000;
-/// All frames of an animation, which stay in memory.
 const MOST_MOVING: u64 = 64 << 20;
 const LONGEST_MOVING_SIDE: u32 = 8192;
 const MOST_BYTES: u64 = 64 << 20;
 const TOO_LARGE: &str = "This picture is too large to show here. Open it instead.";
-/// Of all pictures that were drawn. Those out of view go first.
 const KEPT: usize = 160 << 20;
 
-/// Decoding takes far more than what is kept, so it happens one after the other.
 static DECODING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone)]
 pub struct Picture {
     pub image: Arc<RenderImage>,
-    /// As it is stored, turned the right way up.
     pub size: Size<f32>,
-    /// It would move, but does not here.
     pub still: bool,
 }
 
@@ -41,7 +30,6 @@ impl Picture {
     }
 }
 
-/// For the background. The error is for the user.
 pub async fn read(path: Arc<Path>, svg: SvgRenderer) -> Result<Picture, SharedString> {
     let _alone = DECODING.lock().await;
     let failed =
@@ -87,7 +75,6 @@ pub fn decode(mut bytes: Vec<u8>, svg: SvgRenderer) -> Result<Picture, SharedStr
     let size = image.size(0).map(|side| side.0 as f32);
     let image = match image.frame_count() {
         1 => match smaller(&image) {
-            // The kit makes pictures only from files, and this is the plainest one.
             Some(pam) => {
                 drop(image);
                 let small = Image::from_bytes(ImageFormat::Pnm, pam);
@@ -105,13 +92,11 @@ pub struct Measured {
     pub width: u32,
     pub height: u32,
     pub frames: u64,
-    /// Where the first frame of a GIF ends.
     first_frame: Option<usize>,
 }
 
 const GIF_END: u8 = 0x3b;
 
-/// What a file says about itself, without decoding it. Names are not asked.
 pub fn measure(bytes: &[u8]) -> Option<Measured> {
     let found = |format, width, height| Measured {
         format,
@@ -202,11 +187,9 @@ fn table(flags: u8) -> usize {
     }
 }
 
-/// How many frames, and where the first one ends.
 fn gif(bytes: &[u8]) -> Option<(u64, Option<usize>)> {
     let (mut frames, mut first) = (0, None);
     let mut at = 13 + table(*bytes.get(10)?);
-    // One that is cut short still has the frames before that.
     while let Some(block) = bytes.get(at) {
         at += match block {
             0x21 => 2,
@@ -258,7 +241,6 @@ fn webp(bytes: &[u8]) -> Option<(u32, u32, u64)> {
     }
 }
 
-/// The picture as a PAM file no larger than it is drawn, or `None` if it is small already.
 fn smaller(image: &RenderImage) -> Option<Vec<u8>> {
     let from = image.size(0).map(|side| side.0 as usize);
     let (width, height) = (from.width as f64, from.height as f64);
@@ -280,10 +262,7 @@ fn smaller(image: &RenderImage) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Every new pixel is the mean of all it covers, so that text in a screenshot stays legible.
-/// Takes BGRA, as the kit has it, and gives RGBA, as files do.
 fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) {
-    /// Which old pixels a new one covers, and how much of each.
     fn shares(old: usize, new: usize, at: usize) -> impl Iterator<Item = (usize, f32)> + Clone {
         let step = old as f64 / new as f64;
         let (start, end) = (at as f64 * step, ((at + 1) as f64 * step).min(old as f64));
@@ -304,7 +283,6 @@ fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) 
             for (sum, columns) in row.iter_mut().zip(&columns) {
                 for (x, across) in columns.clone() {
                     let pixel = &line[x * 4..][..4];
-                    // What cannot be seen has no say in the colour.
                     let share = down * across * f32::from(pixel[3]);
                     for colour in 0..3 {
                         sum[colour] += share * f32::from(pixel[colour]);
@@ -322,12 +300,10 @@ fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) 
     }
 }
 
-/// Every picture in memory, the one drawn longest ago first.
 #[derive(Default)]
 struct Kept(Vec<(WeakEntity<Media>, usize)>);
 impl Global for Kept {}
 
-/// `media` has a new picture. Others that are out of view give theirs up if it is too much.
 pub fn keep(media: &Entity<Media>, bytes: usize, cx: &mut App) {
     let kept = &mut cx.default_global::<Kept>().0;
     let this = media.downgrade();

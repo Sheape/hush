@@ -1,5 +1,3 @@
-//! How a watch, its times and what it costs are worded.
-
 use crate::{theme::ActiveHush as _, usage::days};
 use gpui_kit::{component::ActiveTheme as _, *};
 use hush_core::{
@@ -15,15 +13,12 @@ const WEEK: u32 = 7 * DAY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// Its agent wants an answer before it goes on.
     Asks,
     Blocked,
     News(WatchKind, Timestamp),
     Quiet(Timestamp),
-    /// Not checked yet.
     New,
     Paused,
-    /// Its daemon is out of reach.
     Away,
 }
 
@@ -33,7 +28,6 @@ impl State {
         match last.map(|reading| (reading.outcome, reading.at)) {
             _ if !online => Self::Away,
             _ if asks => Self::Asks,
-            // A block pauses the watch by itself, and the user has to know why.
             Some((Outcome::Blocked, _)) if watch.paused => Self::Blocked,
             _ if watch.paused => Self::Paused,
             Some((Outcome::Changed, at)) => Self::News(WatchKind::Change, at),
@@ -43,7 +37,6 @@ impl State {
         }
     }
 
-    /// What needs the user comes first.
     pub fn rank(self) -> u8 {
         match self {
             Self::Asks | Self::Blocked => 0,
@@ -66,7 +59,6 @@ impl State {
         }
     }
 
-    /// When what it says happened.
     pub fn since(self) -> Option<Timestamp> {
         match self {
             Self::News(_, at) | Self::Quiet(at) => Some(at),
@@ -84,7 +76,6 @@ impl State {
     }
 }
 
-/// The latest thing worth telling.
 pub fn news(watch: &Watch) -> Option<&Reading> {
     let mut history = watch.history.iter();
     history.find(|reading| matches!(reading.outcome, Outcome::Changed | Outcome::Report))
@@ -99,7 +90,6 @@ pub fn outcome(outcome: Outcome) -> &'static str {
     }
 }
 
-/// `15 minutes`, `hour`, `6 hours`, `day`: what follows "every".
 pub fn every(minutes: u32) -> String {
     let (n, unit) = match minutes {
         n if n % WEEK == 0 => (n / WEEK, "week"),
@@ -113,7 +103,6 @@ pub fn every(minutes: u32) -> String {
     }
 }
 
-/// `15 minutes`, `1 hour`: what follows "in".
 pub fn span(minutes: u32) -> String {
     let every = every(minutes);
     match every.starts_with(|c: char| c.is_ascii_digit()) {
@@ -122,7 +111,6 @@ pub fn span(minutes: u32) -> String {
     }
 }
 
-/// How often that is at most. The next check is counted from the end of the last.
 pub fn rate(minutes: u32) -> String {
     let up_to = |n: u32, unit: &str| match n {
         0 => format!("less than 1 check a {unit}"),
@@ -135,8 +123,6 @@ pub fn rate(minutes: u32) -> String {
     }
 }
 
-/// What the agent may do when nobody looks. That checks change nothing is only what hush
-/// tells it.
 pub fn permission(permission: Permission) -> &'static str {
     match permission {
         Permission::Plan => "It can look, but not change anything.",
@@ -155,14 +141,12 @@ pub fn permission(permission: Permission) -> &'static str {
     }
 }
 
-/// `Today at 17:41`.
 pub fn to_come(at: Timestamp) -> String {
     let clock = days::clock(at, Timestamp::now(), &TimeZone::system());
     let (first, rest) = clock.split_at(1);
     first.to_uppercase() + rest
 }
 
-/// A moment gone by, short enough for a column: `9:07`, `Yest. 9:07`, `24 Dec 9:07`.
 pub fn gone_by(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
     let [at, now] = [at, now].map(|t| {
         let moment = jiff::Timestamp::from_millisecond(t.0).unwrap_or_default();
@@ -177,7 +161,6 @@ pub fn gone_by(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
     }
 }
 
-/// Agents write over several lines, and a list has one.
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

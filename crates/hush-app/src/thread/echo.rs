@@ -1,6 +1,3 @@
-//! An answer that came while the user looks at the map: a few words of it above the
-//! composer, and the way to the rest. The page shows answers beside its text.
-
 use super::{Focused, View};
 use crate::{
     fleet::{self, FleetExt as _, Topic},
@@ -20,15 +17,12 @@ use hush_core::{
     transcript::ItemBody,
 };
 
-/// Characters that can be on screen.
 const SHOWN: usize = 260;
 
 pub struct Echo {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// What is shown, looked up when the transcript changes.
     said: Option<Said>,
-    /// The user does not want to see this one, nor any before it.
     closed: Option<ItemId>,
     _subscriptions: [Subscription; 2],
 }
@@ -50,7 +44,7 @@ impl Echo {
                 fleet::on_change([Topic::Transcript(thread)], cx, |this, _, cx| this.look(cx)),
                 cx.observe(&focused, |this, _, cx| {
                     this.look(cx);
-                    cx.notify(); // the composer may be of another height
+                    cx.notify();
                 }),
             ],
             focused,

@@ -1,5 +1,3 @@
-//! Whole threads in every orchestration mode, from the user's prompt to the end.
-
 mod support;
 
 use hush_core::{
@@ -100,7 +98,6 @@ async fn waiting_for_an_agent_returns_its_result_only_once() {
 async fn lanes_work_apart_in_their_own_worktrees() {
     let world = World::new(script(|turn| async move {
         std::fs::write(turn.launch.cwd.join("file.txt"), turn.agent().to_string()).unwrap();
-        // Lanes must not know of each other.
         turn.tool(AgentTool::ListAgents).await.unwrap_err();
         Completed
     }))
@@ -370,7 +367,6 @@ async fn stopping_a_lead_stops_its_workers_and_nothing_restarts() {
     world.settled().await;
     let statuses: Vec<_> = world.state().agents.values().map(|a| a.status).collect();
     assert_eq!(statuses, [AgentStatus::Stopped; 3]);
-    // The user speaking wakes it, together with what it had missed.
     world.send(lead, "and now?").await;
     world
         .until("it to work again", |s| {
@@ -433,7 +429,6 @@ async fn a_restarted_daemon_resumes_the_same_conversation() {
     assert_eq!(world.launches.lock().unwrap()[0].resume, session);
 }
 
-/// "Done 2h" must not become "Done now" because the program behind it has ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn when_an_agent_finished_outlasts_its_program() {
     let mut program = std::process::Command::new("sleep")
@@ -462,12 +457,11 @@ async fn when_an_agent_finished_outlasts_its_program() {
     program.wait().unwrap();
 }
 
-/// Every client gets the whole state when it connects, in one message of limited size.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_cannot_fill_the_state_until_no_client_can_connect() {
     let world = World::new(script(|turn| async move {
         if !turn.prompt.contains("go") {
-            return Completed; // Another member's messages.
+            return Completed;
         }
         let link = |n: usize, title: usize| AgentTool::LinkThread {
             url: format!("https://example.com/{n}"),
@@ -558,7 +552,6 @@ async fn links_can_be_added_by_agents_and_edited_by_the_user() {
             (s.threads[&thread].links == links).then_some(())
         })
         .await;
-    // Other devices will open it.
     let program = hush_core::project::Link {
         url: "file:///Applications/Calculator.app".into(),
         title: None,
@@ -709,7 +702,6 @@ async fn a_strange_git_folder_does_not_hold_up_the_daemon() {
     let world = World::new(script(|_| async { Completed })).await;
     let folder = world.dir.path().join("strange");
     std::fs::create_dir(&folder).unwrap();
-    // Reading a pipe that nobody writes to never ends.
     let made = std::process::Command::new("mkfifo")
         .arg(folder.join(".git"))
         .status();
@@ -795,7 +787,6 @@ async fn a_pipeline_restarted_right_after_a_stop_runs_to_its_end() {
             (s.agents[&ids[0]].status == AgentStatus::Working).then_some(())
         })
         .await;
-    // Both before the harness can react to the first.
     let send = Request::Send {
         agent: ids[0],
         text: "right".into(),
@@ -821,7 +812,6 @@ async fn a_pipeline_restarted_right_after_a_stop_runs_to_its_end() {
     assert!(world.prompts(ids[1]).await[0].contains("right"));
 }
 
-/// The usual moment to stop: the lead has delegated and waits for the results.
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_wakes_nobody_and_reaches_every_level() {
     for whole_thread in [true, false] {
@@ -845,7 +835,6 @@ async fn stopping_wakes_nobody_and_reaches_every_level() {
             let statuses: Vec<_> = s.agents.values().map(|a| a.status).collect();
             (statuses == [AgentStatus::Done, AgentStatus::Done, AgentStatus::Working]).then_some(())
         };
-        // The middle one's result wakes the lead once more.
         while world.prompts(lead).await.len() < 2 {
             world.until("only the last one to work", resting).await;
         }
@@ -914,7 +903,6 @@ async fn cores_cannot_be_claimed_after_the_turn_they_were_for() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_background_subagents_question_outlives_the_turn_but_not_the_session() {
-    // A new permission needs a new session, and stopping the parent ends its session.
     let lower = |agent| Request::SetAgent {
         agent,
         model: Setting::Keep,
@@ -1062,11 +1050,9 @@ async fn a_restricted_agent_cannot_use_a_freer_one_it_started_before() {
     assert_eq!(world.prompts(worker).await.len(), 1);
 }
 
-/// Two agents that never stop talking are paused. The user's word wakes both.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_word_from_the_user_lets_every_paused_agent_go_on() {
     let world = World::new(script(|turn| async move {
-        // Long enough to reach the limit, and then to come to an end.
         if turn.prompt != "hush" && turn.number < 104 {
             let list = turn.tool(AgentTool::ListAgents).await.unwrap();
             let mate = list.lines().find(|l| !l.contains("(you)")).unwrap();
@@ -1104,7 +1090,6 @@ async fn a_word_from_the_user_lets_every_paused_agent_go_on() {
     world.settled().await;
 }
 
-/// Harnesses give up on a tool call when they are stopped, but do not say so.
 #[tokio::test(flavor = "multi_thread")]
 async fn results_awaited_when_the_agent_was_stopped_reach_it_later() {
     let world = World::new(script(|turn| async move {
@@ -1163,7 +1148,6 @@ async fn an_agent_whose_folder_is_gone_says_so() {
         .await;
     world.settled().await;
     let lead = world.state().threads[&thread].lead;
-    // Its session ends, so that the next message needs a new one.
     let lower = Request::SetAgent {
         agent: lead,
         model: Setting::Keep,
@@ -1211,7 +1195,6 @@ async fn a_thread_stopped_while_its_worktree_is_made_keeps_the_request() {
     assert_eq!(world.prompts(lead).await, ["first", "go on"]);
 }
 
-/// A bug in one adapter must not leave an agent at work, or a client waiting, forever.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bug_in_an_adapter_is_told_and_holds_nothing_up() {
     let abilities = hush_core::harness::Capabilities {
@@ -1234,7 +1217,6 @@ async fn a_bug_in_an_adapter_is_told_and_holds_nothing_up() {
         "{lead:?}"
     );
 
-    // The second time shows that the first is not thought to be running still.
     for _ in 0..2 {
         world.call(Request::RefreshLimits).await.unwrap();
     }
@@ -1248,7 +1230,6 @@ async fn a_bug_in_an_adapter_is_told_and_holds_nothing_up() {
 async fn lanes_that_cannot_all_be_made_leave_nothing_behind_but_work() {
     let world = World::new(script(|_| async { Completed })).await;
     let repo = repository(world.dir.path());
-    // The second worktree gets a file of its own, and the third cannot be finished.
     let slow = SlowCheckout::new(&repo);
     let hook = "#!/bin/sh\nhere=$(dirname \"$0\")\necho >> \"$here/count\"\n\
                 case $(wc -l < \"$here/count\") in *2) echo mine > new.txt;; *3) exit 1;; esac\n";
@@ -1285,7 +1266,6 @@ async fn lanes_that_cannot_all_be_made_leave_nothing_behind_but_work() {
     assert_eq!(branches.lines().count(), 2, "{branches}");
 }
 
-/// Harnesses save their session as they end.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_threads_scratch_files_go_after_its_harness() {
     struct Farewell(std::path::PathBuf, Arc<Notify>);
@@ -1350,7 +1330,6 @@ async fn messages_with_and_without_images_keep_their_order() {
             images,
         })
     };
-    // Large enough that writing it takes longer than reading the next request.
     let large = "AAAA".repeat(2 << 20);
     let answers = [
         send("1", Some(&large)),
@@ -1364,7 +1343,6 @@ async fn messages_with_and_without_images_keep_their_order() {
         refused.push(answer.await.unwrap().is_err());
     }
     assert_eq!(refused, [false, false, true, false, false]);
-    // An answer comes after what it caused, so all of them are there.
     world.check_replica().await;
     world.settled().await;
     let items = world.transcript(thread).await;
@@ -1431,7 +1409,6 @@ async fn a_tool_of_another_mode_is_refused_with_the_mode_that_has_it() {
     assert!(world.state().tasks.is_empty());
 }
 
-/// Talking into running turns starts none, so a count of turns alone would never end it.
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_cannot_talk_into_each_others_turns_forever() {
     let enough = Arc::new(Notify::new());
@@ -1581,7 +1558,6 @@ async fn a_finished_worker_starts_again_only_when_there_is_room() {
     }
 }
 
-/// A harness that is busy with "go" until it is told to go on.
 fn busy(go_on: &Arc<Notify>) -> Script {
     let go_on = go_on.clone();
     script(move |turn| {
@@ -1734,7 +1710,6 @@ async fn taking_back_the_request_ends_only_the_run_it_would_have_started() {
             })
             .await;
 
-        // Reopen the lead for a chat and hold it there so Stop cannot finish the turn.
         let held = world.starts.lock().await;
         world
             .call(Request::SetAgent {
@@ -1828,7 +1803,6 @@ async fn a_model_and_effort_can_go_back_to_the_harnesss_default() {
     assert_eq!(lower, (big(), Some(Effort::Low)));
     let default = set(serde_json::json!({ "effort": "default", "model": "keep" })).await;
     assert_eq!(default, (big(), None));
-    // With another permission it also needs a new session, which must not get the old model.
     let both = set(serde_json::json!({ "model": "default", "permission": "plan" })).await;
     assert_eq!(both, (None, None));
     world.send(lead, "again").await;
@@ -1923,7 +1897,6 @@ async fn a_project_says_whether_it_is_a_git_repository() {
         })
         .await;
 
-    // Also what changed while no daemon ran.
     world.settled().await;
     let dir = world.stop().await;
     git(&path);
@@ -1935,7 +1908,6 @@ async fn a_project_says_whether_it_is_a_git_repository() {
         .await;
 }
 
-/// A harness that is killed, or an adapter that breaks its promise.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_harness_leaves_unfinished_is_closed_when_its_turn_is_over() {
     let world = World::new(script(|turn| async move {
@@ -2024,7 +1996,6 @@ async fn the_wait_for_an_answer_is_not_part_of_a_tool_call() {
                 ask(Some("allowed twice")).await;
                 ask(Some("allowed twice")).await;
                 turn.call(None, "allowed twice", Ok).await;
-                // Not every harness says that it was the user who stopped the call.
                 turn.call(None, "denied", Running).await;
                 ask(Some("denied")).await;
                 turn.call(None, "denied", Failed).await;
@@ -2051,7 +2022,6 @@ async fn the_wait_for_an_answer_is_not_part_of_a_tool_call() {
             .unwrap()
     };
     let wait = Duration::from_millis(200);
-    // The user takes a while to answer, and the call a while to run.
     let answer = async |answer: Answer| {
         let open = |s: &State| s.requests.values().next().cloned();
         let request = world.until("the request", open).await;
@@ -2137,7 +2107,6 @@ async fn a_tool_call_says_when_it_was_over() {
     };
     let items = tokio::time::timeout(PATIENCE, told).await.unwrap();
     let slow = took(items.clone(), "slow").expect("it was seen to end");
-    // The hub can be late for either end.
     assert!((200..1400).contains(&slow), "{slow} ms");
     assert_eq!(took(items.clone(), "only its outcome"), None);
     assert_eq!(took(items, "cut off"), None);
@@ -2157,7 +2126,6 @@ fn choose(agent: AgentId, model: &str) -> Request {
     }
 }
 
-/// Says which model each turn runs on.
 fn tells_its_model() -> Script {
     script(|turn| async move {
         turn.say(turn.launch.spec.model.as_deref().unwrap_or("default"))
@@ -2202,7 +2170,6 @@ async fn what_is_chosen_while_a_session_starts_holds_for_its_first_turn() {
 
     world.call(choose(lead, "newer")).await.unwrap();
     world.call(choose(lead, "newest")).await.unwrap();
-    // Back to what it was started with, so there is nothing to tell.
     world.call(choose(same_lead, "other")).await.unwrap();
     let back = Request::SetAgent {
         agent: same_lead,
@@ -2211,7 +2178,6 @@ async fn what_is_chosen_while_a_session_starts_holds_for_its_first_turn() {
         permission: None,
     };
     world.call(back).await.unwrap();
-    // This would need another session, so it is refused as in any other turn.
     let lower = Request::SetAgent {
         agent: lead,
         model: Setting::Set("sneaked in".into()),
@@ -2237,7 +2203,6 @@ async fn what_is_chosen_while_a_session_starts_holds_for_its_first_turn() {
         (Some("newest"), Permission::Full)
     );
 
-    // A choice that changes nothing is not passed on, one that does is, once.
     world.call(choose(lead, "newest")).await.unwrap();
     world.call(choose(lead, "last")).await.unwrap();
     world.send(lead, "again").await;
@@ -2284,7 +2249,6 @@ async fn what_is_chosen_while_a_start_fails_holds_for_the_next_one() {
     );
 }
 
-/// The adapter's notice is its own. This is about what hush says the agent runs on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_choice_the_harness_refuses_does_not_stay() {
     let refuse = Arc::new(Notify::new());
@@ -2322,7 +2286,6 @@ async fn a_choice_the_harness_refuses_does_not_stay() {
     assert_eq!(model(), "old");
     assert_eq!(world.state().agents[&lead].spec.effort, Some(Effort::High));
 
-    // Asked again it is passed on again. The refusal then comes after another choice.
     world.send(lead, "again").await;
     world.until("the session", working).await;
     world.call(choose(lead, "bad")).await.unwrap();

@@ -1,6 +1,3 @@
-//! The private folders of conversations and experiments: what there is, and what can be
-//! done with one.
-
 use crate::{
     fleet::{DaemonId, Fleet, FleetExt as _, Of},
     toast,
@@ -25,14 +22,12 @@ pub(in crate::workspace) struct Scratch {
     pub online: bool,
     pub archived: bool,
     pub title: SharedString,
-    /// Without one the folder was made, but nothing was started in it.
     pub thread: Option<ThreadId>,
     pub lead: Option<AgentId>,
     pub status: ThreadStatus,
     pub at: Timestamp,
 }
 
-/// Newest first. A watch lives in such a folder too, and has a page of its own.
 pub(in crate::workspace) fn all(kind: WorkspaceKind, cx: &App) -> Vec<Scratch> {
     let fleet = cx.fleet();
     let mut threads: BTreeMap<ProjectId, Option<Of<Thread>>> = fleet
@@ -90,7 +85,6 @@ pub(in crate::workspace) fn all(kind: WorkspaceKind, cx: &App) -> Vec<Scratch> {
     all
 }
 
-/// The thread last used in a folder.
 pub(in crate::workspace) fn thread_in(fleet: &Fleet, project: ProjectId) -> Option<ThreadId> {
     let threads = fleet.threads().filter(|thread| thread.project == project);
     threads.max_by_key(|thread| thread.updated_at).map(|t| t.id)
@@ -143,7 +137,6 @@ impl Change {
     }
 }
 
-/// Asks for it at once. The task says how it went, and is true if all of it was done.
 pub(in crate::workspace) fn change(project: ProjectId, change: Change, cx: &mut App) -> Task<bool> {
     let found = {
         let fleet = cx.fleet();
@@ -169,7 +162,6 @@ pub(in crate::workspace) fn change(project: ProjectId, change: Change, cx: &mut 
     })
 }
 
-/// What a new folder is called: the first line of what it is for.
 pub(in crate::workspace) fn name(prompt: &str) -> String {
     const MOST: usize = 60;
     let clean = |line: &str| {

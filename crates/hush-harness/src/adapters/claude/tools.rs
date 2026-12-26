@@ -1,5 +1,3 @@
-//! How Claude Code's tools are shown.
-
 use crate::prompt::one_line;
 use hush_core::transcript::{ToolCall, ToolClass, ToolStatus};
 use serde_json::Value;
@@ -7,7 +5,6 @@ use std::{fmt::Write, path::Path};
 
 const TITLE: usize = 200;
 
-/// A call that has started. While its input is still being written, `input` is null.
 pub fn start(id: &str, name: &str, input: &Value, cwd: &Path) -> ToolCall {
     let (class, title) = describe(name, input, cwd);
     ToolCall {
@@ -66,8 +63,6 @@ fn relative(path: &str, cwd: &Path) -> String {
     }
 }
 
-/// Fill in what a `tool_result` block reports. `result` is the frame's structured
-/// `tool_use_result` and `meta` its entry in `tool_result_meta`.
 pub fn finish(call: &mut ToolCall, block: &Value, result: &Value, meta: &Value) {
     let failed = block["is_error"] == true;
     let refused = meta["permission_decision"]["decision"] == "reject"
@@ -86,7 +81,6 @@ pub fn finish(call: &mut ToolCall, block: &Value, result: &Value, meta: &Value) 
     };
     let text = plain(&block["content"]);
     call.output = match call.class {
-        // Around a subagent's report the harness puts notes meant for the model.
         ToolClass::Agent if !failed => plain(&result["content"]),
         _ => text
             .strip_prefix("<tool_use_error>")
@@ -108,7 +102,6 @@ pub fn finish(call: &mut ToolCall, block: &Value, result: &Value, meta: &Value) 
     }
 }
 
-/// The text of a `content` value: a string, or a list of blocks.
 pub fn plain(content: &Value) -> String {
     if let Some(text) = content.as_str() {
         return text.to_string();

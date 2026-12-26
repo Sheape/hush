@@ -1,5 +1,3 @@
-//! The blocks as they are drawn, to write in and to read.
-
 use super::{
     Dragged, MoveIn, MoveOut, Row, ThreadPage,
     block_editor::{To, View, first_words},
@@ -39,12 +37,9 @@ use gpui_kit::{
 };
 use std::{ops::Range, sync::Arc};
 
-/// As wide as lines are good to read, with room for the handles.
 const SHEET: Pixels = px(800.);
 const GUTTER: Pixels = px(48.);
-/// How far what is in a list is moved in.
 const STEP: Pixels = px(26.);
-/// Between the caret and what lies over the page.
 const CLEAR: Pixels = px(12.);
 
 const LANGUAGES: [&str; 18] = [
@@ -83,7 +78,6 @@ impl ThreadPage {
             self.list.clone(),
             cx.processor(|this, ix: usize, window, cx| this.row(ix, window, cx)),
         );
-        // Only once it is drawn is it known where the caret is.
         let page = cx.weak_entity();
         let follow = canvas(
             |_, _, _| {},
@@ -138,7 +132,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    /// What the page does with keys before the field with the caret gets them.
     fn keys<E: InteractiveElement>(&self, this: E, cx: &mut Context<Self>) -> E {
         fn on<A: Action, E: InteractiveElement>(
             this: E,
@@ -214,7 +207,7 @@ impl ThreadPage {
             };
             let field = field.read(cx);
             if field.selection(cx) != (0..field.rich().text.len()) {
-                return false; // first all of the block, then all of the page
+                return false;
             }
             let last = this.blocks() - 1;
             this.choose(0, last, window, cx);
@@ -222,7 +215,6 @@ impl ThreadPage {
         })
     }
 
-    /// From the block with the caret to another one.
     fn extend(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let from = match self.chosen {
             Some(chosen) => self.block_index(chosen.from),
@@ -249,7 +241,6 @@ impl ThreadPage {
         to != here && self.extend(to, window, cx)
     }
 
-    /// Keys while whole blocks are selected.
     fn blocks_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let keys = stroke.modifiers;
@@ -335,9 +326,6 @@ impl ThreadPage {
         }
     }
 
-    // The pointer.
-
-    /// A selection that leaves its block takes whole blocks.
     fn select_across(
         &mut self,
         event: &MouseMoveEvent,
@@ -376,7 +364,6 @@ impl ThreadPage {
         self.block_index(id)
     }
 
-    /// Between which blocks something would be dropped.
     fn aim(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let inside = self.area.contains(&position);
         let aim = inside.then(|| {
@@ -417,7 +404,6 @@ impl ThreadPage {
         self.relocate(from..end, to, Some(depth), window, cx);
     }
 
-    /// Say what a drop of an agent on a line does.
     fn invite(&self, carried: &Carried, blank: bool, cx: &mut Context<Self>) {
         let words = match (&carried.who, blank) {
             (_, true) => SharedString::default(),
@@ -427,7 +413,6 @@ impl ThreadPage {
         carried.says(words, cx);
     }
 
-    /// An agent was dropped on a line. Nothing is sent before the user says so.
     fn hand_over(
         &mut self,
         id: BlockId,
@@ -483,7 +468,6 @@ impl ThreadPage {
         self.wait_for(adding, ix, window, cx);
     }
 
-    /// Scroll the caret out from under what lies over the page.
     fn uncover_caret(&mut self, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.follow) {
             return;
@@ -526,8 +510,6 @@ impl ThreadPage {
             cx.notify();
         }
     }
-
-    // Blocks.
 
     fn row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let sheet = |child: AnyElement| {
@@ -677,7 +659,6 @@ impl ThreadPage {
             Kind::Heading(level) => Look::Heading(level),
             _ => Look::Text,
         };
-        // As high as the first line, so that signs and handles stand beside it.
         let line = window.rem_size() * look.size() * look.leading();
         let marker = self.marker(ix, line, cx);
         let handles = self.handles(ix, active, line, cx);
@@ -736,7 +717,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    /// The sign of a list item.
     fn marker(&self, ix: usize, line: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
         let block = &self.doc.blocks()[ix];
         let id = block.id;
@@ -799,7 +779,6 @@ impl ThreadPage {
         }
     }
 
-    /// Beside the block under the pointer: add one below it, and take hold of it.
     fn handles(
         &self,
         ix: usize,
@@ -952,8 +931,6 @@ impl ThreadPage {
             .into_any_element()
     }
 
-    // Reading.
-
     fn read_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         enum Section {
             Markdown(Range<usize>),
@@ -1045,7 +1022,6 @@ impl ThreadPage {
         TextView::markdown(("page-text", ix), text)
             .style(style)
             .selectable(true)
-            // Agents write here too: nothing on the page may make the app fetch something.
             .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
             .on_link_click(|url, _, _, cx| open_link(url, cx))
             .link_tooltip(|url, window, cx| Tooltip::new(url.clone()).build(window, cx))
@@ -1079,7 +1055,6 @@ impl ThreadPage {
     }
 }
 
-/// Where something would be dropped.
 fn line_here(cx: &App) -> Div {
     div()
         .absolute()
@@ -1091,7 +1066,6 @@ fn line_here(cx: &App) -> Div {
         .bg(cx.theme().primary)
 }
 
-/// What the pointer drags along.
 struct Ghost {
     name: SharedString,
 }

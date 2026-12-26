@@ -1,8 +1,3 @@
-//! `scripts/test-live --confirm hush-fleet::real_machine::jobs_on_a_real_machine`
-//! runs with `HUSH_TEST_SSH=<ssh destination>` set to a Linux
-//! machine with systemd, on which it makes one project copy in `~/.cache/hush/work` and
-//! ends everything it starts.
-
 use hush_core::{
     fleet::{CoreSet, JobState},
     ids::JobId,
@@ -38,7 +33,6 @@ async fn last(mut events: Receiver<JobEvent>) -> JobState {
     last.unwrap()
 }
 
-/// Our own child that runs the job's session.
 fn ssh_client() -> String {
     let ps = Command::new("ps")
         .args(["-A", "-o", "pid=,ppid=,command="])

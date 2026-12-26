@@ -1,12 +1,3 @@
-//! A daemon with pretend agents, for trying the app on an emulator without an account.
-//! `tests/support` says what they do. It prints a pairing link for the emulator, whose
-//! address for this computer is 10.0.2.2:
-//!
-//!     cargo run -p hush-android --example daemon -- /tmp/pretend 7799
-//!
-//! Every line typed starts a thread, as if from a computer: `run rm -rf target` makes the
-//! phone ask. `\\n` stands for a line break. An empty line says no to all requests.
-
 #[path = "../tests/support/mod.rs"]
 mod support;
 
@@ -35,11 +26,9 @@ fn main() {
         panic!("usage: daemon <folder> <port>")
     };
     let (dir, port) = (PathBuf::from(dir), port.parse().expect("a port"));
-    // Agents work in the folder too, so nothing here can touch the user's own files.
     let project = dir.join("shells");
     std::fs::create_dir_all(&project).expect("the folder can be made");
     support::pretend_installed(&dir.join("bin"));
-    // Nothing of the user's can be found or run: there is no home and no other program.
     // SAFETY: there are no other threads yet.
     unsafe {
         std::env::set_var("PATH", dir.join("bin"));
@@ -64,7 +53,6 @@ async fn run(dir: PathBuf, project: PathBuf, port: u16) {
             panic!("the daemon does not take the project")
         };
         tokio::spawn(console(daemon.clone(), project));
-        // Codes end after a while, so there is a new one a minute.
         loop {
             if let Ok(Response::PairingCode { code, .. }) =
                 daemon.call(Request::CreatePairingCode).await

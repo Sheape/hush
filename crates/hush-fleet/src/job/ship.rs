@@ -1,9 +1,3 @@
-//! Bringing a machine's copy of a project up to date.
-//!
-//! Git says which files belong to the project. The machine keeps a manifest of what it
-//! was last sent, so only changes travel, and files that went away are deleted there.
-//! Nothing else in the copy is touched: build output stays as the cache for next time.
-
 use super::Notes;
 use crate::ssh::{Host, Script};
 use sha2::{Digest, Sha256};
@@ -22,13 +16,10 @@ use std::{
 };
 use tokio::process::Command;
 
-/// Paths relative to the project's root, each with a stamp that changes when the file does.
 type Manifest = BTreeMap<Vec<u8>, String>;
 
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// Prints the paths in the manifest that are missing, or newer than the manifest, which was
-/// the last to arrive.
 const CHANGED: &str = r#"
 [ -f manifest ] || exit 0
 cd tree && xargs -0 sh -c '
@@ -41,10 +32,8 @@ cd tree && xargs -0 sh -c '
 ' sh < ../manifest
 "#;
 
-/// A git work tree and the folder in it where a command should run.
 pub(super) struct Project {
     root: PathBuf,
-    /// Relative to the root.
     pub folder: String,
 }
 
@@ -74,8 +63,6 @@ impl Project {
         })
     }
 
-    /// The name of this work tree's copy on other machines. Two machines, or two work
-    /// trees of one repository, never share a copy.
     pub fn workspace(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(machine_key());
@@ -90,7 +77,6 @@ impl Project {
         format!("{name}-{hash}")
     }
 
-    /// Make the copy equal to the project. The caller holds the workspace's lock.
     pub async fn ship(&self, host: &Host, include: &[String], notes: &Notes) -> Result<(), String> {
         let files = self.files(include, notes).await?;
         let work = format!("$HOME/{}/{}", super::WORK, self.workspace());
@@ -104,9 +90,6 @@ impl Project {
             }
         };
 
-        // `touched` lists the paths of an attempt that did not finish, and `CHANGED` finds
-        // what jobs have changed or deleted since. The state of those is unknown, which an
-        // empty stamp says.
         let listing = format!(
             "for f in manifest touched; do cat $f 2>/dev/null; printf '\\0\\0'; done; {CHANGED}"
         );
@@ -118,7 +101,6 @@ impl Project {
             return Ok(());
         }
 
-        // Clear every path that will be written, as a folder may be where a file goes.
         let touched = lines(gone.iter().chain(&send).copied());
         let clear = format!(
             "cat > touched.new && [ $(($(wc -c < touched.new))) -eq {} ] || exit\n\
@@ -129,14 +111,10 @@ impl Project {
         run(&clear, &touched).await?;
         let empty = emptied(&gone, &files);
         if !empty.is_empty() {
-            // One with build output in it stays, as git leaves it here too.
             let input = lines(empty.iter().map(Vec::as_slice));
             run("cd tree && xargs -0 rmdir -- 2>/dev/null; exit 0", &input).await?;
         }
 
-        // The manifest goes last, so it arrives only if all the rest did. Files get the
-        // time of arrival (-m): it is later than any earlier build by that machine's own
-        // clock, which is what make and cargo compare.
         let unpack =
             format!("cd \"{work}\" && tar -xpmof - && mv manifest.new manifest && rm touched");
         let mut script = Script::start(host.shared(), &host.to_string(), &unpack, PATIENCE)
@@ -150,7 +128,6 @@ impl Project {
         let mut rest = Vec::new();
         let _ = tokio::io::AsyncReadExt::read_to_end(&mut script.stdout, &mut rest).await;
         let packed = packed.await.map_err(|e| e.to_string())?;
-        // Theirs first: when the disk is full there, all we see is a broken pipe.
         let out = script.ending.output(rest).await;
         match (out, packed) {
             (Ok(out), Ok(bytes)) if out.code == 0 => {
@@ -165,12 +142,10 @@ impl Project {
         }
     }
 
-    /// Everything git tracks or would add, except what looks like a secret.
     async fn files(&self, include: &[String], notes: &Notes) -> Result<Manifest, String> {
         let mut found = Manifest::new();
         let mut secret = Vec::new();
         let mut skipped = Vec::new();
-        // Submodules are listed as one entry, and get a pass of their own.
         let mut repos = vec![PathBuf::new()];
         while let Some(repo) = repos.pop() {
             let list = [
@@ -188,7 +163,6 @@ impl Project {
                     skipped.push(text.into_owned());
                     continue;
                 }
-                // Git also lists files that are deleted but not yet committed.
                 let Ok(meta) = self.root.join(&path).symlink_metadata() else {
                     continue;
                 };
@@ -217,14 +191,11 @@ impl Project {
                 ))
                 .await;
         }
-        // Filesystem clocks tick up to every 10 ms. Reading the files only after the next
-        // tick means that a change after the read always gets a new stamp.
         tokio::time::sleep(Duration::from_millis(20)).await;
         Ok(found)
     }
 }
 
-/// Write the files to send, then the manifest, as a tar archive.
 fn pack(
     root: &Path,
     mut files: Manifest,
@@ -237,7 +208,6 @@ fn pack(
         let path = Path::new(OsStr::from_bytes(name));
         match pack_one(&mut tar, root, path) {
             Ok(size) => bytes += size,
-            // Deleted since it was listed. The next run will find out.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 files.remove(name);
             }
@@ -275,14 +245,11 @@ fn pack_one(tar: &mut tar::Builder<impl Write>, root: &Path, path: &Path) -> io:
     let meta = file.metadata()?;
     header.set_mode(meta.permissions().mode() & 0o777);
     header.set_size(meta.len());
-    // The archive needs exactly the announced size, even if the file shrinks meanwhile.
     let content = file.chain(io::repeat(0)).take(meta.len());
     tar.append_data(&mut header, name, content)?;
     Ok(meta.len())
 }
 
-/// The change time covers content, mode and replacement, also where a tool sets the
-/// modification time back.
 fn stamp(meta: &Metadata) -> String {
     let (mode, size) = (meta.mode(), meta.size());
     format!("{mode:o}-{size}-{}.{}", meta.ctime(), meta.ctime_nsec())
@@ -290,7 +257,6 @@ fn stamp(meta: &Metadata) -> String {
 
 fn parse(listing: &[u8]) -> Manifest {
     let mut was = Manifest::new();
-    // Each list ends with an empty name, after the NUL that ends its last one.
     let mut names = listing.split(|b| *b == 0);
     for record in names.by_ref().take_while(|r| !r.is_empty()) {
         if let Some(at) = record.iter().position(|b| *b == b' ') {
@@ -306,8 +272,6 @@ fn parse(listing: &[u8]) -> Manifest {
     was
 }
 
-/// Folders that held something before and hold nothing now, deepest first. An empty one
-/// left behind can break a build, such as cargo's `members = ["crates/*"]`.
 fn emptied(gone: &[&[u8]], files: &Manifest) -> Vec<Vec<u8>> {
     let folders = |name: &[u8]| -> Vec<Vec<u8>> {
         let parents = Path::new(OsStr::from_bytes(name)).ancestors().skip(1);
@@ -317,7 +281,6 @@ fn emptied(gone: &[&[u8]], files: &Manifest) -> Vec<Vec<u8>> {
     let kept: BTreeSet<Vec<u8>> = files.keys().flat_map(|n| folders(n)).collect();
     let before: BTreeSet<Vec<u8>> = gone.iter().flat_map(|n| folders(n)).collect();
     let mut empty: Vec<Vec<u8>> = before.difference(&kept).cloned().collect();
-    // A folder is a prefix of what is in it, so it sorts before.
     empty.reverse();
     empty
 }
@@ -381,7 +344,6 @@ fn lines<'a>(all: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
 async fn git(folder: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut git = Command::new("git");
     git.arg("-C").arg(folder).args(args);
-    // Set inside git hooks, where they would point at another repository.
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
         git.env_remove(name);
     }
@@ -398,7 +360,6 @@ async fn git(folder: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-/// Something only this machine has. Host names repeat, and change with the network.
 fn machine_key() -> Vec<u8> {
     #[cfg(target_os = "macos")]
     {

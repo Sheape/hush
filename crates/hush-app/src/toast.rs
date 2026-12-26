@@ -1,5 +1,3 @@
-//! Short messages in the corner, from anywhere, without needing the window.
-
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 
@@ -26,7 +24,6 @@ impl Toasts {
     }
 }
 
-/// Any of the kit's notifications, for example one with an Undo button.
 pub fn show(notification: Notification, cx: &mut App) {
     toasts(cx).update(cx, |toasts, cx| {
         toasts.waiting.push(notification);
@@ -34,12 +31,10 @@ pub fn show(notification: Notification, cx: &mut App) {
     });
 }
 
-/// Something finished. Goes away by itself.
 pub fn done(message: impl Into<SharedString>, cx: &mut App) {
     show(Notification::success(message).autohide(true), cx);
 }
 
-/// Something failed. Say what happened and what to do; it stays until dismissed.
 pub fn failed(message: impl Into<SharedString>, cx: &mut App) {
     show(Notification::error(message).autohide(false), cx);
 }

@@ -1,5 +1,3 @@
-//! One machine: who it is, its cores, its memory, and what runs there.
-
 use super::{
     FleetView, charts, disconnect,
     grid::{self, CoreGrid},
@@ -31,15 +29,12 @@ use hush_core::{
     ids::MachineId,
 };
 
-/// Above this share of its memory a machine starts to suffer.
 const TIGHT: f32 = 0.93;
 
 fn key(id: MachineId) -> u64 {
     id.as_uuid().as_u128() as u64
 }
 
-/// Asleep when out of reach, at work when an agent or a job is there, worried when its
-/// memory runs out. Not from the load, which would have it change its face every second.
 fn mood(machine: &Of<Machine>, sample: Option<&MachineSample>, fleet: &Fleet) -> Mood {
     if !is_online(machine) {
         return match machine.status {
@@ -74,14 +69,12 @@ fn link(machine: &Machine) -> (IconName, String) {
     }
 }
 
-/// How the app reaches a machine that runs its own daemon.
 fn paired_address(daemon: DaemonId, cx: &App) -> Option<String> {
     let daemons = cx.daemons();
     let paired = daemons.read(cx).get(daemon)?.paired.as_ref()?;
     Some(paired.address.trim_start_matches("ws://").to_string())
 }
 
-/// Why nothing is known about a machine now, and whether pairing again would help.
 fn trouble(machine: &Of<Machine>, cx: &App) -> Option<(SharedString, bool)> {
     if !machine.online {
         let daemons = cx.daemons();
@@ -99,7 +92,6 @@ fn trouble(machine: &Of<Machine>, cx: &App) -> Option<(SharedString, bool)> {
     }
 }
 
-/// `note_macos` is for the first Mac on the page: it explains what cannot be known.
 pub fn card(
     id: MachineId,
     grid: &Entity<CoreGrid>,
@@ -164,7 +156,7 @@ pub fn card(
             .children(
                 fleet
                     .samples(id)
-                    .filter(|_| !is_touch(cx)) // no room for it beside the name
+                    .filter(|_| !is_touch(cx))
                     .map(|samples| charts::history(samples, cx)),
             )
             .child(
@@ -275,7 +267,6 @@ pub fn card(
             .min_w(px(300.))
             .child(content)
     };
-    // What ran there when it went away says nothing about now.
     let columns: Vec<AnyElement> = people
         .map(IntoElement::into_any_element)
         .into_iter()
@@ -331,7 +322,6 @@ fn note(text: &'static str, cx: &App) -> impl IntoElement {
     div().text_xs().text_color(cx.hush().faint).child(text)
 }
 
-/// The reason in full: it says what to do, down to the command to type.
 fn problem(
     id: MachineId,
     reason: SharedString,
@@ -410,7 +400,7 @@ fn menu(id: MachineId, cx: &mut Context<FleetView>) -> impl IntoElement + use<> 
                     ),
                 );
             if mine {
-                return menu; // the machine the app runs on is always there
+                return menu;
             }
             menu.separator().item(
                 menu_item("Remove", cx)
@@ -423,7 +413,6 @@ fn menu(id: MachineId, cx: &mut Context<FleetView>) -> impl IntoElement + use<> 
         })
 }
 
-/// A paired daemon that has not answered since the app started.
 pub fn unreached(id: DaemonId, cx: &mut Context<FleetView>) -> AnyElement {
     let daemons = cx.daemons();
     let daemons = daemons.read(cx);

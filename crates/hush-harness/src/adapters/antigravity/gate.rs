@@ -1,9 +1,3 @@
-//! Decides about the tool calls Antigravity's `PreToolUse` hook asks about.
-//!
-//! Underneath, `agy` runs in its own `request-review` mode, which in headless use
-//! denies whatever is not plainly harmless. So hush must say yes explicitly, and
-//! when the hook breaks nothing runs.
-
 use super::tools::{Names, is_edit, is_read, target};
 use crate::approval;
 use hush_core::{
@@ -18,14 +12,11 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// The hook's input.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Ask {
     pub conversation_id: String,
-    /// Differs from `conversation_id` in a subagent.
     pub root_conversation_id: String,
-    /// The `step_index` the call has in the stream.
     pub step_idx: u64,
     pub artifact_directory_path: String,
     pub tool_call: Call,
@@ -40,7 +31,6 @@ pub struct Call {
 }
 
 impl Ask {
-    /// The subagent that makes the call, or `None` for the session's own agent.
     pub fn subagent(&self) -> Option<&str> {
         (self.conversation_id != self.root_conversation_id).then_some(&*self.conversation_id)
     }
@@ -57,15 +47,9 @@ impl Ask {
 pub enum Verdict {
     Approve,
     Refuse(String),
-    Ask {
-        body: RequestBody,
-        /// What an "always" covers: this very command, file or tool.
-        grant: String,
-    },
+    Ask { body: RequestBody, grant: String },
 }
 
-/// Tools that change nothing outside the conversation. What a subagent does comes
-/// through the hook as well, so starting one needs no question.
 const HARMLESS: [&str; 15] = [
     "define_subagent",
     "command_status",
@@ -84,7 +68,6 @@ const HARMLESS: [&str; 15] = [
     "search_marketplace",
 ];
 
-/// Folders whose files make a program run commands of their own accord.
 const PROTECTED: [&str; 3] = [".git", ".agents", ".gemini"];
 
 const CANNOT_WRITE: &str = "This session may only read and plan. Describe the change in the plan \
@@ -94,9 +77,7 @@ const HANDS_OFF: &str = "This folder belongs to hush and must not be changed.";
 pub struct Gate {
     permission: Permission,
     pub names: Names,
-    /// Where hush's own files for this session are.
     folder: PathBuf,
-    /// MCP servers whose tools need no approval.
     trusted: Vec<String>,
     granted: HashSet<String>,
 }
@@ -121,7 +102,6 @@ impl Gate {
         self.granted.insert(grant);
     }
 
-    /// `preview` is the diff of an edit.
     pub fn judge(&self, ask: &Ask, preview: Option<&str>) -> Verdict {
         let Call { name, args, .. } = &ask.tool_call;
         if name == "ask_question" {
@@ -141,7 +121,6 @@ impl Gate {
         }
 
         let plan = self.permission == Permission::Plan;
-        // Plans and other documents Antigravity keeps for itself.
         let artifacts = Path::new(&ask.artifact_directory_path);
         let own = artifacts.is_absolute() && within(&real(artifacts));
         let in_project = within(&self.names.cwd);
@@ -158,7 +137,6 @@ impl Gate {
                 return Verdict::Refuse(CANNOT_WRITE.into());
             }
         } else if name == "manage_task" {
-            // Sending input is as good as running a command.
             if args["Action"] != "send_input" {
                 return Verdict::Approve;
             }
@@ -168,7 +146,6 @@ impl Gate {
         if plan && !is_read(name) && class != ToolClass::Web {
             return Verdict::Refuse(CANNOT_WRITE.into());
         }
-        // Neither changes what happens.
         let passing = ["toolSummary", "WaitMsBeforeAsync"];
         let exact = || {
             let mut args = args.clone();
@@ -178,7 +155,6 @@ impl Gate {
             args.to_string()
         };
         let named = approval::code(name);
-        // What an "always" remembers, and the same in words.
         let (subject, covers) = match (&mcp, &path, class) {
             (Some((server, tool)), ..) => {
                 let subject = format!("{server}/{tool}");
@@ -196,7 +172,6 @@ impl Gate {
                 };
                 (path, Some(words))
             }
-            // Where this leads cannot be told, so neither can the next one.
             _ if target(args).is_some() => (exact(), None),
             _ if class == ToolClass::Web || name == "manage_task" => {
                 (exact(), Some(format!("this exact use of {named}")))
@@ -229,10 +204,7 @@ impl Gate {
         Verdict::Ask { body, grant }
     }
 
-    /// Skills and tool descriptions, which `agy` itself points the model to. Its
-    /// folder also holds logs and state, so that is not open as a whole.
     fn is_customization(&self, ask: &Ask, path: &Option<PathBuf>) -> bool {
-        // <home>/.gemini/antigravity-cli/brain/<conversation>
         let artifacts = real(Path::new(&ask.artifact_directory_path));
         let Some(app) = artifacts.ancestors().nth(2) else {
             return false;
@@ -263,22 +235,18 @@ fn is_protected(path: &Path) -> bool {
     })
 }
 
-/// `path` with symbolic links followed as far as it exists.
 fn real(path: &Path) -> PathBuf {
     resolve(Path::new("/"), &path.to_string_lossy()).unwrap_or_else(|| path.into())
 }
 
-/// Where `path` really leads. `None` if that cannot be told.
 fn resolve(cwd: &Path, path: &str) -> Option<PathBuf> {
     let path = cwd.join(path);
     for base in path.ancestors() {
         if let Ok(found) = base.canonicalize() {
             let rest = path.strip_prefix(base).ok()?;
             let plain = rest.components().all(|c| matches!(c, Component::Normal(_)));
-            // Not `join`, which ends a path that exists in a slash.
             return plain.then(|| found.components().chain(rest.components()).collect());
         }
-        // A link that leads nowhere yet would be created where it points to.
         if base.is_symlink() {
             return None;
         }
@@ -316,13 +284,10 @@ fn questions(args: &Value) -> Verdict {
     }
 }
 
-/// What the hook prints. `auto_approve` still leaves the user's own deny rules in
-/// force; plain `allow` would hand the call to a check that denies.
 pub fn approve() -> Value {
     json!({"decision": "auto_approve"})
 }
 
-/// Unlike a denial by `agy` itself, this one does not end the turn.
 pub fn refuse(reason: &str) -> Value {
     json!({"decision": "deny", "reason": reason})
 }
@@ -330,8 +295,6 @@ pub fn refuse(reason: &str) -> Value {
 pub fn reply(body: &RequestBody, answer: &Answer) -> Value {
     match (body, answer) {
         (RequestBody::Approval { .. }, Answer::Allow { .. }) => approve(),
-        // Headless Antigravity answers its own question with nothing. A denial's reason
-        // is what reaches the model instead.
         (RequestBody::Question { questions }, Answer::Answers { answers }) => {
             let mut text = String::from("The user answered in hush.");
             for question in questions {
@@ -407,7 +370,6 @@ mod tests {
             }
         }
 
-        /// `y`es, `n`o or `?`, for Plan, Ask, AcceptEdits and Full.
         fn verdicts(&self, name: &str, args: Value) -> String {
             use Permission::*;
             [Plan, Ask, AcceptEdits, Full]
@@ -630,7 +592,6 @@ mod tests {
             reply(&approval, &Answer::Allow { always: false }),
             approve()
         );
-        // Anything unexpected must not pass for consent.
         for answer in [
             Answer::Dismiss,
             Answer::Deny { reason: None },

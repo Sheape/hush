@@ -1,10 +1,3 @@
-//! A file on the page: a picture, a video, a sound, a web page or anything else. The page
-//! has only a line of Markdown for it, the thread's own machine has the file.
-//!
-//! Agents write on the page too, so nothing here trusts what it finds. Only pictures of that
-//! machine load by themselves, everything else waits until the user asks for it. Nothing is
-//! ever loaded from the web, and no script in a page runs.
-
 mod adding;
 mod files;
 mod line;
@@ -38,22 +31,18 @@ use std::{
     time::Duration,
 };
 
-/// Larger pictures wait until the user asks for them.
 const BY_ITSELF: u64 = 20 << 20;
 
-/// Whether this paragraph is a file: one picture, or one link to something stored here.
 pub fn is(line: &str) -> bool {
     Line::read(line).is_some()
 }
 
 pub struct Media {
     thread: ThreadId,
-    /// As it is on the page.
     source: String,
     line: Option<Line>,
     stage: Stage,
     shown: Option<Shown>,
-    /// How large what is shown is, also while it is not in memory.
     shape: Option<Size<f32>>,
     work: Option<Work>,
     problem: Option<Problem>,
@@ -61,7 +50,6 @@ pub struct Media {
     captioning: bool,
     reading: bool,
     focus: FocusHandle,
-    /// There for as long as this is drawn.
     seat: WeakEntity<Seat>,
     leaving: Option<Subscription>,
     asking: Option<Task<()>>,
@@ -70,17 +58,14 @@ pub struct Media {
 
 #[derive(Default)]
 struct Seat {
-    /// While a view of the system is on screen.
     plain: Option<WithoutGlass>,
 }
 
 enum Stage {
     New,
-    /// The machine is asked what the file is.
     Asking(#[allow(dead_code)] Task<()>),
     Known(Attachment),
     Missing(SharedString),
-    /// Not a file of this thread.
     Elsewhere,
 }
 
@@ -88,14 +73,12 @@ enum Shown {
     Picture(Picture),
     Player(native::Player),
     Page {
-        /// `None` where the system has no view for it. Its words are shown then.
         view: Option<NativeView>,
         html: SharedString,
         source: bool,
     },
 }
 
-/// Something on its way from or to the machine.
 struct Work {
     says: &'static str,
     done: u64,
@@ -114,7 +97,6 @@ enum Again {
     Send(Arc<adding::Local>),
 }
 
-/// What the user wants the file for.
 #[derive(Clone)]
 enum Then {
     Picture,
@@ -146,8 +128,6 @@ impl Media {
         let _subscriptions = vec![
             cx.subscribe_in(&caption, window, Self::captioned),
             cx.on_focus_in(&focus, window, |_, _, cx| {
-                // The page would take its keys for the block that had the caret before. No
-                // field of its own has it, so the page hears of one that is not there.
                 cx.emit(PartEvent::Field(WeakEntity::new_invalid()));
                 cx.notify();
             }),
@@ -185,14 +165,11 @@ impl Media {
 
     fn kind(&self) -> Option<MediaKind> {
         self.file().map(|file| match file.kind {
-            // The machine knows whole pages only, and agents write parts of one. Showing it
-            // is as harmless whatever is in it.
             MediaKind::File if files::is_page(&file.name) => MediaKind::Html,
             kind => kind,
         })
     }
 
-    /// What it is called.
     fn name(&self) -> SharedString {
         let words = self
             .line
@@ -206,7 +183,6 @@ impl Media {
         }
     }
 
-    /// What is written under it. The name alone is not worth a caption.
     fn words(&self) -> &str {
         let words = self
             .line
@@ -228,7 +204,6 @@ impl Media {
         });
     }
 
-    /// Where it is drawn it is wanted, and only there.
     fn sit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let seat = window.use_keyed_state("seat", cx, |_, cx| {
             cx.on_release(|seat: &mut Seat, cx| {
@@ -255,7 +230,6 @@ impl Media {
         if seat.read(cx).plain.is_some() != native {
             let plain = native.then(|| WithoutGlass::hold(cx));
             seat.update(cx, |seat, _| seat.plain = plain);
-            // The message field may have been drawn already.
             cx.defer(|cx| cx.refresh_windows());
         }
         match &self.stage {
@@ -292,7 +266,6 @@ impl Media {
         cx.notify();
     }
 
-    /// Bring the file here and do with it what the user wants.
     fn get(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self.file().cloned() else {
             return;
@@ -327,7 +300,6 @@ impl Media {
     }
 
     fn progress(this: &WeakEntity<Self>, done: u64, cx: &mut App) {
-        // A file that is here already says so while this is being changed.
         let this = this.clone();
         cx.defer(move |cx| {
             let _ = this.update(cx, |this, cx| {
@@ -349,7 +321,6 @@ impl Media {
                 let this = cx.entity();
                 cx.defer(move |cx| picture::keep(&this, bytes, cx));
             }
-            // The user went elsewhere while it was on its way.
             Got::Play(_) if self.seat.upgrade().is_none() => {}
             Got::Play(path) | Got::Open(path) if cx.has_global::<PageFiles>() => {
                 if self.can_open(cx) {
@@ -377,7 +348,6 @@ impl Media {
         }
     }
 
-    /// The system reads the file on its own and tells only when asked.
     fn watch_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
             for _ in 0..100 {
@@ -417,7 +387,6 @@ impl Media {
         }
     }
 
-    /// Give up the memory of a picture, unless it is on screen.
     fn forget_picture(&mut self, cx: &mut App) -> bool {
         let out_of_view = self.seat.upgrade().is_none();
         if out_of_view {
@@ -435,7 +404,6 @@ impl Media {
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.work = None;
-        // A picture would only start again.
         self.problem = Some(Problem {
             says: "Stopped.".into(),
             again: Again::Get(self.wanted()),
@@ -444,7 +412,6 @@ impl Media {
         cx.notify();
     }
 
-    /// What pressing it does.
     fn wanted(&self) -> Then {
         match self.kind() {
             Some(MediaKind::Image) => match self.shown {
@@ -520,7 +487,6 @@ impl Media {
         if cx.has_global::<PageFiles>() {
             return self.get(Then::Export, window, cx);
         }
-        // An empty folder leaves it to the system, which knows the last one.
         let chosen = cx.prompt_for_new_path(Path::new(""), Some(&name));
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
             let chosen = chosen.await;
@@ -548,7 +514,6 @@ impl Media {
         }));
     }
 
-    /// Put another file in the place of this one.
     fn send(&mut self, local: Arc<adding::Local>, window: &mut Window, cx: &mut Context<Self>) {
         self.problem = None;
         let thread = self.thread;
@@ -675,7 +640,6 @@ impl Media {
     }
 }
 
-/// For the background: everything that reads or writes the file itself.
 async fn use_file(path: Arc<Path>, then: Then, svg: SvgRenderer) -> Result<Got, SharedString> {
     Ok(match then {
         Then::Picture => Got::Picture(picture::read(path, svg).await?),

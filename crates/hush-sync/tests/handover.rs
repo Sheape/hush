@@ -1,5 +1,3 @@
-//! A configuration on its way from one daemon to another.
-
 mod support;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -26,7 +24,6 @@ fn over_the_wire(source: &Source) -> Configuration {
     serde_json::from_str(&sent).unwrap()
 }
 
-/// The other daemon must come to the very plan that the first one would make.
 #[tokio::test]
 async fn what_arrives_plans_the_same_as_what_was_sent() {
     for lab in [Lab::local(), Lab::ssh()] {
@@ -52,7 +49,6 @@ async fn what_arrives_plans_the_same_as_what_was_sent() {
         lab.manifest(manifest);
         assert_eq!(errors(&lab.sync(true).await), [""; 0]);
 
-        // Now the machine has a skill that cannot be handed out any more.
         symlink("/etc", lab.config.join("skills/breaks/out")).unwrap();
         lab.manifest(&manifest.replace("\"x\"", "\"y\""));
         put(&skill.join("new.txt"), "new\n");
@@ -90,7 +86,6 @@ fn only_what_the_manifest_includes_is_handed_over() {
     let names: Vec<_> = sent.skills.iter().map(|s| &*s.name).collect();
     assert_eq!((names, sent.instructions), (vec!["wanted"], None));
 
-    // What is good here is good there, also with an override that has no use yet.
     let over = "[skills]\ninclude = [\"wanted\"]\n[skills.override.private]\ntargets = [\"linux\"]";
     lab.manifest(over);
     let sent = Source::load(&lab.config).unwrap().hand_over().unwrap();
@@ -113,7 +108,6 @@ fn a_configuration_that_is_too_large_says_what_makes_it_so() {
     for part in ["at most 8 MB", "`videos` with 7 MB"] {
         assert!(error.message.contains(part), "{}", error.message);
     }
-    // A client that does not keep to it is refused as well.
     let mut more = fits;
     let extra = file("more.bin", &vec![7; 2 << 20]);
     more.skills[0].files.push(extra);
@@ -128,7 +122,6 @@ fn part() -> impl Strategy<Value = &'static str> {
     ]
 }
 
-/// Paths of up to four parts: even one that were followed would end inside the lab.
 fn path() -> impl Strategy<Value = Vec<&'static str>> {
     prop_oneof![
         8 => prop::collection::vec(part(), 1..4),
@@ -151,7 +144,6 @@ proptest! {
         ..Default::default()
     })]
 
-    /// Whatever arrives, it is refused or stays inside the folders of its skills.
     #[test]
     fn nothing_that_arrives_leads_out_of_the_skills(
         skills in prop::collection::vec((name(), prop::collection::vec(path(), 0..4)), 0..3),
@@ -159,7 +151,6 @@ proptest! {
     ) {
         let lab = if ssh { Lab::ssh() } else { Lab::local() };
         let root = if ssh { lab.home.clone() } else { lab.home.parent().unwrap().into() };
-        // An absolute path, but one inside the lab.
         let real = |text: &str| text.replace("LAB", &root.display().to_string());
         let configuration = Configuration {
             manifest: "version = 1\n[skills]\ninclude = [\"*\"]\n".into(),
@@ -199,7 +190,6 @@ proptest! {
     }
 }
 
-/// Bad input that has a shape of its own.
 #[test]
 fn damaged_and_contradictory_configurations_are_refused() {
     let good = || Configuration {

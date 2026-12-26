@@ -1,5 +1,3 @@
-//! The single owner of state.
-
 mod client_requests;
 mod cores;
 mod fleet;
@@ -43,20 +41,15 @@ use tokio::{
 };
 use turns::Turn;
 
-/// Facts about the machine and installation the daemon runs in.
 #[derive(Debug, Clone)]
 pub struct Host {
     pub machine: MachineId,
     pub name: String,
-    /// Worktrees, session scratch files and uploaded images live below this.
     pub data_dir: PathBuf,
-    /// The `hush` program, run by harnesses as `hush mcp`.
     pub exe: PathBuf,
     pub socket: PathBuf,
-    /// Where the user keeps `fleet.toml` and the skills for all machines.
     pub config_dir: PathBuf,
     pub scopes: Scopes,
-    /// Builds here survive a jobserver, see [`hush_fleet::cores::make_reads_fifo`].
     pub jobserver: bool,
 }
 
@@ -64,10 +57,7 @@ pub use hush_net::server::{Caller, ConnId};
 
 type Answered = oneshot::Sender<Result<Response, Failure>>;
 
-/// Everything that can happen to the hub.
 pub enum Msg {
-    /// Attach a client. Its snapshot and its place in the push stream are fixed in
-    /// the same step, so it can neither miss an event nor see one twice.
     Connect {
         conn: ConnId,
         caller: Caller,
@@ -84,27 +74,22 @@ pub enum Msg {
         request: Request,
         reply: Answered,
     },
-    /// Look up an agent's bridge token.
     WhoIs {
         token: String,
         reply: oneshot::Sender<Option<AgentId>>,
     },
 
-    /// A session finished opening.
     Opened {
         agent: AgentId,
         session: u64,
         result: Result<mpsc::Sender<Command>, HarnessError>,
     },
-    /// Something a harness reported.
     Harness {
         agent: AgentId,
         session: u64,
         event: hush_harness::Event,
     },
-    /// Work done outside the hub that must now be recorded.
     Then(Box<dyn FnOnce(&mut Hub) + Send>),
-    /// What was found on this machine.
     Harnesses(Vec<HarnessStatus>),
     Tick,
     Shutdown {
@@ -130,15 +115,11 @@ pub struct Hub {
     waits: Vec<tools::Wait>,
     tokens: HashMap<String, AgentId>,
     clients: HashMap<ConnId, Client>,
-    /// How often agents set each other to work since the user last spoke in the thread.
     unprompted: HashMap<ThreadId, u32>,
-    /// Agents with messages from other agents that wait until fewer of them run.
     held_back: Vec<AgentId>,
-    /// Clients whose images are being written, and what they asked for since.
     saving: HashMap<ConnId, Vec<(Caller, Request, Answered)>>,
     inbox: mpsc::UnboundedSender<Msg>,
     tasks: Handle,
-    /// The task of each agent's latest session. The next one waits for it.
     ending: HashMap<AgentId, JoinHandle<()>>,
     fleet: fleet::Fleet,
     jobs: jobs::Jobs,
@@ -147,19 +128,13 @@ pub struct Hub {
     next_session: u64,
     checks: harnesses::Checks,
     watches: watch::Watches,
-    /// Held by every session's task, to wait for them when shutting down.
     sessions: mpsc::Sender<()>,
     all_ended: mpsc::Receiver<()>,
-    /// Set when the database failed. The hub stops rather than let what clients see
-    /// drift from what is stored; the service manager restarts it.
     broken: Option<String>,
 }
 
-/// Transcript items sent when a thread is opened or scrolled back.
 const PAGE: usize = 200;
 
-/// Sessions idle this long are closed to free their memory. The next prompt resumes
-/// them.
 const IDLE_CLOSE: Duration = Duration::from_secs(15 * 60);
 
 impl Hub {
@@ -230,7 +205,6 @@ impl Hub {
         Ok(hub)
     }
 
-    /// Make sure the machine the daemon runs on is in the fleet.
     fn introduce(&mut self) {
         let known = self.state.machines.get(&self.host.machine).cloned();
         let machine = Machine {
@@ -250,7 +224,6 @@ impl Hub {
         }
     }
 
-    /// Clean up after a daemon that did not shut down properly.
     fn pick_up(&mut self, abandoned: Vec<Agent>) {
         for agent in abandoned {
             if let Some(p) = agent.process {
@@ -264,7 +237,6 @@ impl Hub {
                 });
                 self.ending.insert(agent.id, task);
             }
-            // Told, but not started again: nobody may be there to pay attention.
             if let (true, AgentOrigin::Delegated, Some(parent)) =
                 (agent.status.is_active(), agent.origin, agent.parent)
             {
@@ -280,14 +252,11 @@ impl Hub {
         self.run.clone()
     }
 
-    /// Handle messages until shutdown. Call from a thread of its own.
     pub fn run(mut self, mut messages: mpsc::UnboundedReceiver<Msg>) -> Result<(), String> {
-        // Lets any code here start tasks and timers.
         let tasks = self.tasks.clone();
         let _entered = tasks.enter();
         while let Some(msg) = messages.blocking_recv() {
             if let Msg::Shutdown { done } = msg {
-                // Closing the command channels ends every harness.
                 self.live.clear();
                 self.jobs = Default::default();
                 drop(self.sessions);
@@ -352,7 +321,6 @@ impl Hub {
             Msg::Tick => self.tick(),
             Msg::Shutdown { .. } => unreachable!("handled by run"),
         }
-        // Whatever happened may have made room for them. Otherwise they go on waiting.
         for id in std::mem::take(&mut self.held_back) {
             self.pump(id);
         }
@@ -363,7 +331,6 @@ impl Hub {
             return Sync::None;
         }
         if let Some((_, seq)) = resume.filter(|(run, _)| *run == self.run) {
-            // Watches start afresh on this connection, each with its own page.
             match self.store.metadata_since(seq) {
                 Ok(Some(events)) => return Sync::Missed { events },
                 Ok(None) => {}
@@ -376,9 +343,6 @@ impl Hub {
         }
     }
 
-    // Changing state -----------------------------------------------------------
-
-    /// Store events, apply them and tell clients. The only way state changes.
     fn commit(&mut self, events: Vec<Event>) {
         let stored = match self.store.commit(events) {
             Ok(stored) => stored,
@@ -403,7 +367,6 @@ impl Hub {
         }
     }
 
-    /// Send to every user connection, or only to those with `thread` open.
     fn push(&mut self, push: Push, thread: Option<ThreadId>, except: Option<ConnId>) {
         let mut recipients = self.clients.iter().filter(|(conn, client)| {
             Some(**conn) != except
@@ -425,7 +388,6 @@ impl Hub {
         self.push_to(last, push);
     }
 
-    /// Send to one client, dropping it as [`Self::push`] does.
     fn push_to(&mut self, conn: ConnId, push: Push) {
         if let Some(client) = self.clients.get(&conn)
             && client.pushes.try_send(push).is_err()
@@ -445,7 +407,6 @@ impl Hub {
         self.broken.get_or_insert_with(|| error.to_string());
     }
 
-    /// Change an agent, storing it only if something differs.
     fn edit_agent(&mut self, id: AgentId, change: impl FnOnce(&mut Agent)) {
         let Some(before) = self.state.agents.get(&id) else {
             return;
@@ -453,7 +414,6 @@ impl Hub {
         let mut agent = before.clone();
         change(&mut agent);
         if agent != *before {
-            // Its program ending on its own later, or being cleaned up, is no news to anyone.
             let process = std::mem::replace(&mut agent.process, before.process);
             if agent != *before {
                 agent.updated_at = Timestamp::now();
@@ -476,7 +436,6 @@ impl Hub {
         }
     }
 
-    /// Add a finished item to an agent's transcript, in its current turn.
     fn add_item(&mut self, agent: AgentId, body: ItemBody) {
         let turn = self.live.get(&agent).and_then(|l| l.turn);
         self.add_item_to(agent, turn, body);
@@ -512,8 +471,6 @@ impl Hub {
         );
     }
 
-    // Reading state ------------------------------------------------------------
-
     fn agent(&self, id: AgentId) -> Result<&Agent, Failure> {
         self.state
             .agents
@@ -521,7 +478,6 @@ impl Hub {
             .ok_or_else(|| Failure::new(ErrorCode::NotFound, "That agent no longer exists."))
     }
 
-    /// A private folder for an agent's session files.
     fn scratch_dir(&self, id: AgentId) -> PathBuf {
         self.host.data_dir.join("agents").join(id.to_string())
     }
@@ -533,7 +489,6 @@ impl Hub {
             .is_some_and(|a| a.status.is_active())
     }
 
-    /// The harness as found on this machine, or why it cannot be used.
     fn usable_harness(&self, kind: HarnessKind) -> Result<&HarnessStatus, Failure> {
         let found = self
             .state
@@ -573,7 +528,6 @@ impl Hub {
             .unwrap_or_default()
     }
 
-    /// Whether this machine can run an agent as asked.
     fn check_spec(&self, spec: &hush_core::agent::AgentSpec) -> Result<(), Failure> {
         self.usable_harness(spec.harness)?;
         let asks = matches!(spec.permission, Permission::Ask | Permission::AcceptEdits);
@@ -591,7 +545,6 @@ impl Hub {
         let Some(machine) = self.state.machines.get(&self.host.machine) else {
             return;
         };
-        // One that is being updated can look broken for a moment.
         for status in &mut found {
             let known = machine.harnesses.iter().find(|h| h.kind == status.kind);
             if let Some(known) = known.filter(|h| self.config.updating.contains(&h.kind)) {
@@ -605,10 +558,6 @@ impl Hub {
         }
     }
 
-    // Outside work ---------------------------------------------------------------
-
-    /// Run `work` off the hub's thread, then `then` back on it with the result. `then` runs
-    /// in any case: if `work` panics it gets a failure to show, so nothing waits forever.
     fn spawn<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
@@ -617,7 +566,6 @@ impl Hub {
         self.follow_up(self.tasks.spawn(work), then);
     }
 
-    /// Like [`Self::spawn`], for work that waits for files.
     fn spawn_blocking<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
@@ -659,7 +607,6 @@ impl Hub {
         idle.into_iter().for_each(|id| self.close_session(id));
     }
 
-    /// Mark an agent as not running anything any more.
     fn set_status(&mut self, id: AgentId, status: AgentStatus) {
         self.edit_agent(id, |a| {
             a.status = status;
@@ -670,7 +617,6 @@ impl Hub {
     }
 }
 
-/// What a task returned, or a failure for the user if it panicked.
 async fn caught<T>(task: JoinHandle<T>) -> Result<T, Failure> {
     let bug = "This failed because of a bug in hush. Its log says more.";
     task.await.map_err(|_| Failure::new(ErrorCode::Failed, bug))

@@ -1,12 +1,3 @@
-//! The daemons this app is connected to, and everything views do with them.
-//!
-//! - Read: `cx.fleet()` borrows the merged state of all daemons for a frame.
-//! - Repaint: [`repaint_on`] in a view's constructor names the [`Topic`]s it shows.
-//!   The model never calls `notify`, so nothing repaints that did not ask.
-//! - Change: `cx.send(daemon, request)`, or `cx.call(..)` for the answer.
-//! - Extra data: `cx.watch_thread(..)`, `cx.watch_fleet()` and `cx.follow_job(..)`
-//!   keep transcripts, samples and job output coming while their guard lives.
-
 mod local;
 mod merged_state;
 mod removal;
@@ -40,33 +31,26 @@ use std::{
 };
 use tokio::runtime::Runtime;
 
-/// Updates reach views at most this often per daemon, however fast agents stream.
 const PACE: Duration = Duration::from_millis(16);
-/// How long a daemon gets to hear that this device leaves it.
 const UNPAIR: Duration = Duration::from_secs(5);
 
-/// One daemon, for as long as the app runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DaemonId(pub(crate) u32);
 
 impl DaemonId {
-    /// The daemon on this machine.
     pub const LOCAL: Self = Self(0);
 
-    /// Any daemon, for tests of what is worked out from several.
     pub const fn nth(at: u32) -> Self {
         Self(at)
     }
 }
 
-/// Something changed in one daemon's state. Emitted by [`Daemons`].
 #[derive(Debug, Clone)]
 pub struct Changed {
     pub daemon: DaemonId,
     pub changes: Changes,
 }
 
-/// Every daemon the app knows. One per app, reached through [`FleetExt`].
 pub struct Daemons {
     runtime: Option<Runtime>,
     secrets: Secrets,
@@ -83,10 +67,8 @@ impl Global for GlobalDaemons {}
 
 pub struct Daemon {
     pub id: DaemonId,
-    /// `None` for the one on this machine.
     pub paired: Option<Paired>,
     link: Link,
-    /// What stands in the way before a connection is even tried.
     local: LocalStart,
     _tasks: Vec<Task<()>>,
 }
@@ -100,23 +82,18 @@ enum LocalStart {
 }
 
 enum Link {
-    /// Its token is being fetched.
     Opening,
-    /// There is no token for it.
     Locked(String),
     Live(Connection),
     Demo(Box<View>),
 }
 
-/// A daemon on another machine, as remembered under the preference `daemons`. Its
-/// token is in [`Secrets`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Paired {
     pub machine: MachineId,
     pub address: String,
 }
 
-/// The daemons paired so far.
 pub fn paired(prefs: &Prefs) -> Vec<Paired> {
     prefs.get("daemons")
 }
@@ -164,13 +141,10 @@ impl Deref for Reading<'_> {
     }
 }
 
-/// Connect to the daemon on this machine, starting it if needed, and to every paired
-/// one.
 pub fn connect(socket: PathBuf, secrets: Secrets, cx: &mut App) {
     start(Some(socket), secrets, cx);
 }
 
-/// Connect to every paired daemon, on a device that runs none itself.
 pub fn connect_paired(keeper: Arc<dyn Keeper>, cx: &mut App) {
     start(None, Secrets::Kept(keeper), cx);
 }
@@ -207,7 +181,6 @@ fn start(socket: Option<PathBuf>, secrets: Secrets, cx: &mut App) {
     cx.set_global(GlobalDaemons(daemons));
 }
 
-/// Show these states instead of connecting anywhere. The first is the local daemon.
 pub(crate) fn pretend(views: Vec<View>, cx: &mut App) -> Entity<Daemons> {
     let daemons = cx.new(|cx| {
         let mut daemons = Daemons {
@@ -232,7 +205,6 @@ pub(crate) fn pretend(views: Vec<View>, cx: &mut App) -> Entity<Daemons> {
 }
 
 impl Daemons {
-    /// The local daemon first, then the paired ones.
     pub fn list(&self) -> &[Daemon] {
         &self.list
     }
@@ -249,7 +221,6 @@ impl Daemons {
         )
     }
 
-    /// Start the daemon on this machine unless it already answers.
     pub fn start_local(&mut self, cx: &mut Context<Self>) {
         let Some(runtime) = &self.runtime else { return };
         if self.get(DaemonId::LOCAL).is_none() {
@@ -279,7 +250,6 @@ impl Daemons {
         self.changed(DaemonId::LOCAL, [Topic::Status], cx);
     }
 
-    /// Try all connections now, as after the machine wakes.
     pub fn wake(&self) {
         for daemon in &self.list {
             if let Link::Live(connection) = &daemon.link {
@@ -288,8 +258,6 @@ impl Daemons {
         }
     }
 
-    /// Pair with the daemon at `endpoint` using a code from `hush pair` there, and
-    /// connect. A pairing link parses into both with `hush_net::PairingUrl`.
     pub fn pair(
         &mut self,
         endpoint: Endpoint,
@@ -334,7 +302,6 @@ impl Daemons {
         })
     }
 
-    /// Disconnect a paired daemon and delete its token, there too if it can be reached.
     pub fn forget(&mut self, id: DaemonId, cx: &mut Context<Self>) {
         let Some(at) = self.list.iter().position(|d| d.id == id) else {
             return;
@@ -384,7 +351,6 @@ impl Daemons {
         Watching { _wish: wish }
     }
 
-    /// Ask the daemons that can fulfil a wish now, and only them.
     fn grant(&self, wish: &Wish) {
         let able: Vec<DaemonId> = match wish.interest {
             Interest::Thread(thread) => {
@@ -409,7 +375,6 @@ impl Daemons {
         }
     }
 
-    /// Daemons connect, get paired and learn of threads after a view asked for data.
     fn grant_all(&mut self) {
         self.wishes.retain(|wish| wish.strong_count() > 0);
         for wish in self.wishes.iter().filter_map(Weak::upgrade) {
@@ -431,7 +396,6 @@ impl Daemons {
         }
     }
 
-    /// How daemons list this app among their devices.
     fn client_name(&self) -> String {
         match &self.secrets {
             Secrets::Kept(keeper) => keeper.device(),
@@ -457,8 +421,6 @@ impl Daemons {
         id
     }
 
-    /// Connect to a daemon paired earlier. Reading its token can wait for the user,
-    /// so that happens on another thread.
     fn unlock(&mut self, paired: Paired, cx: &mut Context<Self>) {
         let runtime = self.runtime.as_ref().expect("not a demo");
         let (secrets, machine) = (self.secrets.clone(), paired.machine);
@@ -512,8 +474,6 @@ impl Daemons {
                 let connection = connection.clone();
                 let mut answer =
                     Box::pin(async move { connection.call_within(limit, request).await });
-                // The first poll hands the request over, so requests keep their order
-                // and survive a dropped task.
                 match (&mut answer).now_or_never() {
                     Some(answer) => Task::ready(answer),
                     None => cx.spawn(async move |_, _| answer.await),
@@ -533,7 +493,6 @@ impl Daemons {
         }
     }
 
-    /// For the demo: as if a daemon went out of reach, or came back with `None`.
     pub(crate) fn lose(&mut self, id: DaemonId, reason: Option<String>, cx: &mut Context<Self>) {
         if let Some(daemon) = self.daemon(id) {
             daemon.local = reason.map_or(LocalStart::Settled, LocalStart::Failed);
@@ -541,7 +500,6 @@ impl Daemons {
         self.changed(id, [Topic::Everything, Topic::Status], cx);
     }
 
-    /// Change a demo daemon's state as its agents and machines would.
     pub(crate) fn play(
         &mut self,
         id: DaemonId,
@@ -563,7 +521,6 @@ impl Daemons {
 
 impl Drop for Daemons {
     fn drop(&mut self) {
-        // A plain drop would block the UI thread until blocking tasks finish.
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
         }
@@ -574,7 +531,6 @@ fn unavailable(message: impl Into<String>) -> Failure {
     Failure::new(ErrorCode::Offline, message)
 }
 
-/// Carries a connection's updates over to GPUI.
 fn pump(id: DaemonId, connection: &Connection, cx: &mut Context<Daemons>) -> Task<()> {
     let mut updates = connection.updates();
     cx.spawn(async move |this, cx| {
@@ -591,7 +547,6 @@ fn pump(id: DaemonId, connection: &Connection, cx: &mut Context<Daemons>) -> Tas
             if told.is_err() {
                 break;
             }
-            // Whatever arrives meanwhile adds up to one more update.
             cx.background_executor().timer(PACE).await;
         }
     })
@@ -609,41 +564,25 @@ fn client_name() -> String {
     }
 }
 
-/// What views use, on any `cx`.
 pub trait FleetExt {
-    /// The merged state of all daemons. Borrow it for a frame or a handler, no longer:
-    /// daemons' updates wait while it is held.
     fn fleet(&self) -> Fleet<'_>;
-    /// The daemons themselves: their status, pairing and forgetting.
     fn daemons(&self) -> Entity<Daemons>;
-    /// Ask a daemon for something. Keep the task until the answer comes: dropped with
-    /// it goes a request that still waits for a connection.
     fn call(&mut self, daemon: DaemonId, request: Request) -> Task<Result<Response, Failure>> {
         self.call_within(daemon, client::CALL_TIMEOUT, request)
     }
-    /// [`Self::call`] for what takes longer than half a minute, such as installing. When
-    /// `limit` passes, the failure is [`ErrorCode::OutcomeUnknown`].
     fn call_within(
         &mut self,
         daemon: DaemonId,
         limit: Duration,
         request: Request,
     ) -> Task<Result<Response, Failure>>;
-    /// [`Self::call`] when only a failure matters, which is shown as a toast.
     fn send(&mut self, daemon: DaemonId, request: Request);
-    /// Keep a thread's transcript in the fleet until the guard is dropped.
     fn watch_thread(&mut self, thread: ThreadId) -> Watching;
-    /// Collect machine samples until the guard is dropped.
     fn watch_fleet(&mut self) -> Watching;
-    /// Collect a job's output until the guard is dropped.
     fn follow_job(&mut self, daemon: DaemonId, job: JobId) -> Watching;
-    /// Fetch the page before a watched thread's oldest item. True when there is
-    /// nothing older.
     fn load_older(&self, thread: ThreadId) -> Task<Result<bool, Failure>>;
 }
 
-/// Keeps data coming until dropped, whichever daemons connect meanwhile. Hold it in
-/// the view that shows the data.
 #[must_use = "dropping it stops watching"]
 pub struct Watching {
     _wish: Rc<Wish>,
@@ -716,8 +655,6 @@ impl FleetExt for App {
     }
 }
 
-/// Repaint this view when any of `topics` changes in any daemon. Keep the
-/// subscription in a field.
 pub fn repaint_on<V: 'static>(
     topics: impl IntoIterator<Item = Topic>,
     cx: &mut Context<V>,
@@ -725,7 +662,6 @@ pub fn repaint_on<V: 'static>(
     on_change(topics, cx, |_, _, cx| cx.notify())
 }
 
-/// Like [`repaint_on`], but decide in `act` what to do.
 pub fn on_change<V: 'static>(
     topics: impl IntoIterator<Item = Topic>,
     cx: &mut Context<V>,

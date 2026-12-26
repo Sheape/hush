@@ -1,5 +1,3 @@
-//! That a client shows what the daemon has, whatever happens in between.
-
 mod common;
 
 use common::*;
@@ -13,38 +11,27 @@ use hush_protocol::*;
 use proptest::{collection::vec, prelude::*};
 use std::{collections::BTreeMap, time::Duration};
 
-/// Something that happens while a client is connected, or trying to be.
 #[derive(Debug, Clone)]
 enum Step {
-    /// Several commits in a row, as when agents stream.
     Commit(Vec<Change>),
     Watch(usize),
     Unwatch(usize),
     LoadOlder(usize),
-    /// The next page read is followed at once by this many new items.
     Busy(usize),
-    /// Delete a thread and go on in a new one.
     Delete(usize),
-    /// Change something through the client, which may or may not succeed.
     Rename(usize),
-    /// The network fails after this many bytes.
     Cut(usize),
-    /// The daemon decides the client is too slow.
     Drop,
     Wake,
-    /// The UI reads for this long.
     HoldView(u64),
     Sleep(u64),
-    /// Wait until the client is connected and shows what it watches.
     Settle,
 }
 
 #[derive(Debug, Clone)]
 enum Change {
     NewItem(usize, String),
-    /// Append to one of the latest items.
     Append(usize, usize, String),
-    /// Replace any item, however old.
     Replace(usize, usize, String),
     Title(usize, String),
 }
@@ -79,7 +66,6 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-/// Turns [`Change`]s into events that fit the store.
 struct Writer {
     threads: Vec<ThreadId>,
     items: Vec<Vec<(ItemId, String)>>,
@@ -212,7 +198,6 @@ async fn converges(history: usize, steps: Vec<Step>) {
     while let Some(call) = calls.join_next().await {
         call.unwrap();
     }
-    // Scrolled back to the start, a transcript is all there.
     for thread in watched {
         if !writer.threads.contains(&thread) {
             continue;
@@ -220,7 +205,6 @@ async fn converges(history: usize, steps: Vec<Step>) {
         let all = f.hub.run(move |hub| hub.transcript(thread)).await;
         eventually(async || {
             while !client.load_older(thread).await.map_err(|e| e.message)? {}
-            // A late cut may have the client load it all over again.
             match client.view().state.transcripts.get(&thread) {
                 Some(shown) if shown.items == all => Ok(()),
                 shown => Err(format!("{shown:#?}\nis not\n{all:#?}")),
@@ -233,8 +217,6 @@ async fn converges(history: usize, steps: Vec<Step>) {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 64, max_shrink_iters: 12, failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// Events, scrolling, drops at any byte and reconnects in any order: in the end
-    /// the client shows what the daemon has.
     #[test]
     fn a_client_always_converges(history in 0..20usize, steps in vec(step(), 1..60)) {
         tokio::runtime::Builder::new_multi_thread()
@@ -253,8 +235,6 @@ async fn an_answer_never_arrives_before_what_it_caused() {
         let (hub, thread) = (f.hub.clone(), ThreadId::new());
         tokio::spawn(async move {
             for n in 0..u64::MAX {
-                // Waits for its turn: otherwise it would fill the hub's inbox faster
-                // than the hub works it off, and every call would wait behind that.
                 let event = thread_event(thread, &n.to_string());
                 hub.run(|hub| hub.commit(vec![event])).await;
             }
@@ -274,7 +254,6 @@ async fn an_answer_never_arrives_before_what_it_caused() {
     }
     noise.abort();
 
-    // And requests are handled in the order they were made.
     let titles = (0..50).map(|n| n.to_string());
     let calls = titles.clone().map(|title| {
         client.call(Request::UpdateThread {
@@ -322,7 +301,6 @@ async fn a_call_cut_off_midway_says_the_outcome_is_unknown() {
     let client = Connection::open(options(tcp(proxy.addr), f.device().await));
     online(&client).await;
 
-    // It got there, but nobody hears back.
     let (failure, ()) = tokio::join!(client.call(Request::RefreshLimits), async {
         tokio::time::sleep(Duration::from_millis(100)).await;
         proxy.cut_after(0);
@@ -332,7 +310,6 @@ async fn a_call_cut_off_midway_says_the_outcome_is_unknown() {
     online(&client).await;
     let slow = client.call_within(Duration::from_millis(50), Request::RefreshLimits);
     assert_eq!(slow.await.unwrap_err().code, ErrorCode::OutcomeUnknown);
-    // Time running out does not cost the connection.
     client.call(Request::ListDevices).await.unwrap();
 }
 
@@ -342,7 +319,6 @@ async fn a_silent_network_is_noticed_by_both_ends() {
     let proxy = Proxy::new(f.tcp).await;
     let client = Connection::open(options(tcp(proxy.addr), f.device().await));
     online(&client).await;
-    // Quiet for longer than it takes to be declared dead, but not dead.
     let quiet = tokio::time::sleep(quick().heartbeat.dead * 2);
     let mut statuses = client.watch_status();
     tokio::select! {
@@ -366,7 +342,6 @@ async fn a_phone_can_ask_for_a_slower_heartbeat() {
     let f = Fixture::new().await;
     let proxy = Proxy::new(f.tcp).await;
     let mut options = options(tcp(proxy.addr), f.device().await);
-    // Slower than the daemon would otherwise put up with.
     options.heartbeat = Heartbeat::every(quick().heartbeat.dead * 2);
     let client = Connection::open(options);
     online(&client).await;
@@ -376,7 +351,6 @@ async fn a_phone_can_ask_for_a_slower_heartbeat() {
         () = tokio::time::sleep(quick().heartbeat.dead * 5) => {}
         _ = statuses.changed() => panic!("{:?}", client.status()),
     }
-    // Two pings each way and their answers, and one round that was just under way.
     let reads = proxy.reads() - before;
     assert!(reads <= 12, "the network was used {reads} times");
     client.call(Request::ListDevices).await.unwrap();
@@ -384,7 +358,6 @@ async fn a_phone_can_ask_for_a_slower_heartbeat() {
 
 #[tokio::test]
 async fn a_client_that_stops_reading_is_cut_off_and_the_daemon_never_waits() {
-    // Silence alone would take a minute to be noticed.
     let heartbeat = Heartbeat {
         dead: Duration::from_secs(60),
         ..quick().heartbeat
@@ -403,7 +376,6 @@ async fn a_client_that_stops_reading_is_cut_off_and_the_daemon_never_waits() {
     eventually(async || f.in_sync(&slow, &[]).await).await;
 
     proxy.set(Net::Silent);
-    // Samples alone never fill the queue, however many there are.
     let sample = |n: i64| Push::Sample {
         sample: serde_json::from_value(serde_json::json!({
             "machine": MachineId::from(uuid_of(1)), "at": n, "cores": vec![1.5; 200],
@@ -451,7 +423,6 @@ async fn only_the_last_watch_closes_job_output() {
     let mut second = client.follow_job(job);
     second.ready().await.unwrap();
     drop(first);
-    // A subsequent call has reached the daemon, so any close has too.
     client.call(Request::GetManifest).await.unwrap();
     assert!(f.hub.run(move |hub| hub.following(job)).await);
     drop(second);

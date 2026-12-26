@@ -1,5 +1,3 @@
-//! Conversations and experiments in folders of their own, and what the Inbox says.
-
 use futures_util::FutureExt as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Point, TestAppContext, Window,
@@ -63,7 +61,7 @@ impl Desk {
 
     fn with([width, height]: [f32; 2], prefs: Prefs, install: impl FnOnce(&mut App)) -> Self {
         let cx = TestAppContext::single();
-        cx.executor().allow_parking(); // for the scripted daemon's threads
+        cx.executor().allow_parking();
         let opened = cx.update(|cx| {
             hush_app::init(prefs, cx);
             install(cx);
@@ -94,7 +92,6 @@ impl Desk {
         done.expect("the window is open")
     }
 
-    /// Twice, because focus moves after a page is shown.
     fn draw(&mut self) {
         for _ in 0..2 {
             self.cx.run_until_parked();
@@ -196,7 +193,6 @@ impl Desk {
         self.happen(Event::Agent { agent });
     }
 
-    /// Start something on `page`.
     fn begin(&mut self, page: Route, words: &str) -> (ProjectId, ThreadId) {
         self.go(page);
         if self.shows("new-experiment") {
@@ -570,14 +566,10 @@ fn quiet_checks_and_watches_stay_out_of_the_way() {
     assert_eq!(desk.read(|cx| inbox_items(cx).len()), before + 1);
 }
 
-// A daemon that fails half way ----------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Threads {
     Start,
-    /// It says why not.
     Refuse,
-    /// They start, and then the connection breaks before the answer.
     Vanish,
 }
 
@@ -585,7 +577,6 @@ struct Script {
     store: Store,
     clients: HashMap<ConnId, mpsc::Sender<Push>>,
     threads: Threads,
-    /// Never answered.
     hung: Vec<oneshot::Sender<Answer>>,
 }
 
@@ -723,7 +714,6 @@ struct Half {
 
 impl Half {
     fn new(threads: Threads) -> Self {
-        // Directly below /tmp: a socket path has room for about 100 characters.
         let dir = tempfile::Builder::new()
             .prefix("hush-app")
             .tempdir_in("/tmp")

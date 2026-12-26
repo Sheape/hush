@@ -1,5 +1,3 @@
-//! Whatever happens to the runs of several daemons, the page follows.
-
 use gpui_kit::TestAppContext;
 use hush_app::{
     config::model::{self, Count},
@@ -21,14 +19,11 @@ use std::cell::RefCell;
 
 #[derive(Debug, Clone)]
 enum Happens {
-    /// Anyone can begin one, on any device.
     Begins(usize, usize),
-    /// The next change of the run is over.
     Moves(usize, bool),
     Ends(usize, bool),
     GoesAway(usize),
     IsBack(usize),
-    /// The user applies what is on screen, or puts away what came of it.
     Applies,
     Dismisses,
 }
@@ -87,7 +82,6 @@ fn run_of(at: usize, cx: &mut TestAppContext) -> Option<Run> {
 
 fn play(happens: &Happens, count: usize, online: &mut [bool; 2], cx: &mut TestAppContext) {
     let change = |at: usize, change: &dyn Fn(&mut Run), cx: &mut TestAppContext| {
-        // Nothing is heard of a daemon that is away.
         let run = run_of(at, cx).filter(|run| run.ended_at.is_none() && online[at]);
         if let Some(mut run) = run {
             change(&mut run);
@@ -96,7 +90,6 @@ fn play(happens: &Happens, count: usize, online: &mut [bool; 2], cx: &mut TestAp
     };
     match *happens {
         Happens::Begins(at, steps) => {
-            // It does one at a time. While it is away, nobody hears of a new one.
             let is_free = run_of(at, cx).is_none_or(|run| run.ended_at.is_some());
             if is_free && online[at] {
                 let run = run(format!("theirs {count}"), steps);
@@ -146,7 +139,6 @@ fn play(happens: &Happens, count: usize, online: &mut [bool; 2], cx: &mut TestAp
     cx.run_until_parked();
 }
 
-/// As often as one likes, also while another is away in the middle of its run.
 #[gpui_kit::test]
 fn what_was_put_away_stays_away(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -188,7 +180,6 @@ fn the_page_follows_whatever_happens(cx: &mut TestAppContext) {
         cx.update(|cx| {
             prefs::set("config_hidden_runs", &(), cx);
             demo::install(cx);
-            // Look at machines as if the page were there.
             hush_app::nav::go(hush_app::nav::Route::Config, cx);
             model::get(cx);
         });
@@ -211,7 +202,6 @@ fn the_page_follows_whatever_happens(cx: &mut TestAppContext) {
                 let shown: Vec<_> = shown.iter().map(|run| run.it.clone()).collect();
                 (config.applying, config.looking, shown)
             });
-            // It says how far everyone in reach is, and is never stuck.
             let wanted = (!going.is_empty()).then(|| {
                 let over = |count: &Count| count.done + count.failed;
                 let all = |count: &Count| count.tried();
@@ -222,7 +212,6 @@ fn the_page_follows_whatever_happens(cx: &mut TestAppContext) {
             });
             prop_assert_eq!(applying.map(|a| (a.done, a.total)), wanted);
             prop_assert!(!looking);
-            // What goes on is always there to see.
             for (at, run) in runs.iter().enumerate() {
                 let Some(run) = run else { continue };
                 if online[at] && run.ended_at.is_none() {

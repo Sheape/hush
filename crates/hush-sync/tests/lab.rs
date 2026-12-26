@@ -1,6 +1,3 @@
-//! The made-up machines are sealed: no test can reach the files of whoever runs it.
-//! Nothing here applies a plan, and the way out leads to a decoy.
-
 mod support;
 
 use hush_core::harness::HarnessKind;
@@ -42,7 +39,6 @@ async fn both_guards_notice_every_way_out() {
     }
 }
 
-/// Only the first guard can tell, so nothing is planned with these.
 #[test]
 fn programs_from_elsewhere_are_noticed() {
     for ssh in [false, true] {

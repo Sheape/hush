@@ -49,7 +49,6 @@ impl Thread {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let composer = Composer::mount(window, tx);
-        // No GPUI updates from inside AppKit's event dispatch.
         cx.spawn(async move |this, cx| {
             while let Some(message) = rx.recv().await {
                 if this
@@ -245,8 +244,6 @@ impl Render for Thread {
             .flex_col()
             .child(header)
             .child(feed)
-            // Dim the underlying text near the scroll edge. Clear glass lets
-            // the glyphs through even when the editor has its own text.
             .child(
                 div()
                     .absolute()

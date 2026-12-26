@@ -1,18 +1,8 @@
-//! How well a line of the palette fits what was typed.
-//!
-//! Every word of the query must be found somewhere in the line. How it is found counts:
-//! a whole word before the start of one, initials (`nt` for New thread), the middle of
-//! a word, and last letters that are merely in order. A find in the title counts more
-//! than one in the text beside it.
-
 use std::ops::Range;
 
-/// Text made ready to be searched many times. Every letter is one lower-case `char`, so
-/// that places in it are also places in the original.
 #[derive(Debug, Clone)]
 pub struct Text {
     letters: Vec<char>,
-    /// Whether a word begins at each letter.
     begins: Vec<bool>,
 }
 
@@ -40,7 +30,6 @@ fn small(c: char) -> char {
     c.to_lowercase().next().unwrap_or(c)
 }
 
-/// The words of what was typed.
 pub fn words(query: &str) -> Vec<Vec<char>> {
     let words = query.split_whitespace();
     words
@@ -48,30 +37,22 @@ pub fn words(query: &str) -> Vec<Vec<char>> {
         .collect()
 }
 
-/// A line that fits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fit {
-    /// More is better.
     pub points: f32,
-    /// Which letters of the title were found, to be shown strong. In order and apart.
     pub marks: Vec<Range<usize>>,
 }
 
 const WHOLE_WORD: f32 = 100.;
 const WORD_START: f32 = 85.;
 const INITIALS: f32 = 65.;
-/// For initials of the whole title.
 const ALL_INITIALS: f32 = 12.;
 const INSIDE: f32 = 45.;
 const IN_ORDER: f32 = 20.;
-/// For what begins the title.
 const FIRST: f32 = 15.;
-/// Of a find beside the title.
 const BESIDE: f32 = 0.6;
-/// Fewer letters than this are in order nearly everywhere.
 const IN_ORDER_FROM: usize = 3;
 
-/// `None` if a word is found nowhere. Without words everything fits alike.
 pub fn fit(words: &[Vec<char>], title: &Text, beside: &[Text]) -> Option<Fit> {
     let mut points = 0.;
     let mut letters: Vec<usize> = Vec::new();
@@ -80,7 +61,6 @@ pub fn fit(words: &[Vec<char>], title: &Text, beside: &[Text]) -> Option<Fit> {
         let best_beside = beside
             .iter()
             .filter_map(|text| find(word, text))
-            // Keywords and names are short. Letters in order there mean nothing.
             .filter(|(points, _)| *points > IN_ORDER + FIRST)
             .map(|(points, _)| points * BESIDE)
             .max_by(f32::total_cmp);
@@ -95,7 +75,6 @@ pub fn fit(words: &[Vec<char>], title: &Text, beside: &[Text]) -> Option<Fit> {
     }
     let count = words.len().max(1) as f32;
     let typed: usize = words.iter().map(Vec::len).sum();
-    // Of two that fit alike the shorter one is meant.
     let share = typed as f32 / title.letters.len().max(typed).max(1) as f32;
     Some(Fit {
         points: points / count + 10. * share,
@@ -103,7 +82,6 @@ pub fn fit(words: &[Vec<char>], title: &Text, beside: &[Text]) -> Option<Fit> {
     })
 }
 
-/// How well one word fits, and the letters that were found.
 fn find(word: &[char], text: &Text) -> Option<(f32, Vec<usize>)> {
     let from = |at: usize| text.letters[at..].starts_with(word);
     let places = 0..text.letters.len();
@@ -132,7 +110,6 @@ fn find(word: &[char], text: &Text) -> Option<(f32, Vec<usize>)> {
     in_order(word, text)
 }
 
-/// Each letter begins a word, and no word between them is left out.
 fn initials(word: &[char], text: &Text) -> Option<(f32, Vec<usize>)> {
     let starts: Vec<usize> = (0..text.letters.len())
         .filter(|at| text.begins[*at])
@@ -153,7 +130,6 @@ fn initials(word: &[char], text: &Text) -> Option<(f32, Vec<usize>)> {
     Some((INITIALS + first + all, run.to_vec()))
 }
 
-/// The letters in order, from the start of a word and not strewn too widely.
 fn in_order(word: &[char], text: &Text) -> Option<(f32, Vec<usize>)> {
     if word.len() < IN_ORDER_FROM {
         return None;
@@ -195,7 +171,6 @@ fn joined(mut letters: Vec<usize>) -> Vec<Range<usize>> {
     marks
 }
 
-/// The same places as bytes of `text`, which is what drawing wants.
 pub fn as_bytes(text: &str, marks: &[Range<usize>]) -> Vec<Range<usize>> {
     let mut starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     starts.push(text.len());

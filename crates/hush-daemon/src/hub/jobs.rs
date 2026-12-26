@@ -1,5 +1,3 @@
-//! Commands run on fleet machines for agents, and their output.
-
 use super::{Answered, ConnId, Hub, Msg, fleet::sentence, tools::answer};
 use hush_core::{
     agent::{Message, MessageKind},
@@ -31,9 +29,7 @@ use tokio::sync::mpsc;
 pub(super) struct Jobs {
     running: HashMap<JobId, Running>,
     next_read: u64,
-    /// Jobs of agents that may only act with the user's consent.
     pub asked: HashMap<RequestId, Asked>,
-    /// Agents whose jobs the user no longer wants to be asked about, until hush restarts.
     allowed: HashSet<AgentId>,
 }
 
@@ -59,11 +55,9 @@ enum Watch {
 
 struct Running {
     handle: Option<JobHandle>,
-    /// Bytes of output so far.
     written: u64,
     watchers: HashMap<ConnId, Watch>,
     waiting: Option<Waiting>,
-    /// The agent was stopped, so the result must not wake it.
     quiet: bool,
 }
 
@@ -73,21 +67,16 @@ pub(super) struct Asked {
     waiting: Option<Waiting>,
 }
 
-/// An agent's tool call that wants to know how it ends.
 struct Waiting {
     reply: Answered,
     until: Timestamp,
 }
 
-/// Longest a tool call waits. The shortest limit among the harnesses is 60 s.
 const MAX_WAIT: u32 = 45;
-/// Output sent to a client at once. The rest stays readable in the file.
 const PAGE: u64 = 512 << 10;
 const LOG_MAX: u64 = 64 << 20;
-/// What the agent sees of the output: the end, where the errors are.
 const TAIL: usize = 12_000;
 const KEPT: usize = 50;
-/// Jobs one agent may have running or waiting for the user.
 const MAX_OPEN: usize = 20;
 
 const LATER: &str = "The result will be sent to you when it ends. Do not poll or sleep. Carry on \
@@ -248,7 +237,6 @@ impl Hub {
         }
     }
 
-    /// Send an agent something hush found out for it.
     fn tell(&mut self, agent: AgentId, text: String) {
         let message = Message::from_agent(agent, MessageKind::Result, text);
         self.deliver(agent, message);
@@ -283,7 +271,6 @@ impl Hub {
         )
     }
 
-    /// Output from `offset` on, or the end of it if that is much.
     pub(super) fn job_output(&mut self, conn: ConnId, id: JobId, offset: u64, reply: Answered) {
         if !self.state.jobs.contains_key(&id) {
             let why = "That job is no longer kept.";
@@ -309,7 +296,6 @@ impl Hub {
                 read.flatten()
                     .map(|(offset, text)| Response::JobOutput { offset, text, done });
             let running = hub.jobs.running.get_mut(&id);
-            // A close or another open may have overtaken this read.
             if running
                 .as_ref()
                 .is_some_and(|r| r.watchers.get(&conn) != Some(&reading))
@@ -317,7 +303,6 @@ impl Hub {
                 return drop(reply.send(answer));
             }
             if running.as_ref().map(|r| r.written) != end {
-                // More came meanwhile. What is pushed from now on must follow on the answer.
                 hub.jobs.close_output(conn, id);
                 return hub.job_output(conn, id, offset, reply);
             }
@@ -335,12 +320,10 @@ impl Hub {
 
     pub(super) fn cancel_job(&mut self, id: JobId) {
         if let Some(running) = self.jobs.running.get_mut(&id) {
-            // Its last event follows once the processes are gone.
             running.handle = None;
         }
     }
 
-    /// End what an agent has running elsewhere, without telling it.
     pub(super) fn stop_jobs_of(&mut self, agent: AgentId) {
         for (id, running) in &mut self.jobs.running {
             let job = self.state.jobs.get(id);
@@ -357,7 +340,6 @@ impl Hub {
         }
     }
 
-    /// Its tool calls are over, so results must come to it as messages.
     pub(super) fn stop_waiting(&mut self, agent: AgentId) {
         self.waits.retain(|w| w.caller != agent);
         for (id, running) in &mut self.jobs.running {
@@ -375,7 +357,6 @@ impl Hub {
         }
     }
 
-    /// Jobs end with the daemon that started them.
     pub(super) fn pick_up_jobs(&mut self) {
         let jobs = self.state.jobs.values();
         let cut_off: Vec<_> = jobs.filter(|j| !j.state.is_over()).cloned().collect();
@@ -398,8 +379,6 @@ impl Hub {
             self.commit(vec![Event::JobRemoved { job }]);
         }
     }
-
-    // From agents --------------------------------------------------------------------
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn job_tool(
@@ -477,18 +456,14 @@ impl Hub {
         }
     }
 
-    /// hush runs the command, so the harness's own sandbox and approvals do not see it.
     fn ask_about_job(&mut self, agent: AgentId, job: RunJob, waiting: Waiting) {
         let id = RequestId::new();
         let machine = &self.state.machines[&job.machine].name;
-        // Quoted, so that no name can pass for something else.
         let place = format!("Run on {machine}, with the files of {:?}.", job.cwd);
         let fetch = job.fetch.iter().map(|path| format!("{path:?}"));
         let fetch = fetch.collect::<Vec<_>>().join(", ");
-        // These replace files here, which the command alone does not show.
         let fetch = (!fetch.is_empty()).then(|| format!("Copy back {fetch}."));
         let command = command_line(&job.argv);
-        // An agent can also name the machine it runs on.
         let always = "Commands that this agent runs through hush, on any machine and this one \
                       too, until hush restarts.";
         let request = request::Request {
@@ -550,7 +525,6 @@ impl Hub {
         Ok(Response::Done)
     }
 
-    /// Let go of tool calls that have waited long enough.
     pub(super) fn settle_jobs(&mut self) {
         let now = Timestamp::now();
         let due = |waiting: &mut Option<Waiting>| {
@@ -570,7 +544,6 @@ impl Hub {
         }
     }
 
-    /// Another machine for a job, by cores to spare.
     fn least_busy(&self) -> Result<MachineId, String> {
         let machines = self.state.machines.values();
         let open = machines.filter(|m| {
@@ -583,16 +556,13 @@ impl Hub {
 }
 
 struct News {
-    /// Where `text` begins in the log.
     offset: u64,
     text: String,
     state: Option<JobState>,
-    /// The end of all output. Only with the last state.
     tail: String,
 }
 
 impl News {
-    /// The last there is, when nobody can say how the job ended.
     fn lost(reason: &str) -> Self {
         let reason = reason.into();
         News {
@@ -604,7 +574,6 @@ impl News {
     }
 }
 
-/// Write a job's output to its log and report it in batches.
 async fn follow(mut events: mpsc::Receiver<JobEvent>, mut log: File, report: impl Fn(News)) {
     let mut batch = vec![];
     let mut written = 0;
@@ -641,7 +610,6 @@ async fn follow(mut events: mpsc::Receiver<JobEvent>, mut log: File, report: imp
         }
         if let Err(error) = log.write_all(text.as_bytes()) {
             tracing::warn!(%error, "cannot write a job's log");
-            // Offsets must match the file.
             full = true;
             text.clear();
         }
@@ -663,12 +631,10 @@ async fn follow(mut events: mpsc::Receiver<JobEvent>, mut log: File, report: imp
         if over {
             return;
         }
-        // Joins the output of chatty commands. What piles up meanwhile slows them down.
         tokio::time::sleep(Duration::from_millis(33)).await;
     }
 }
 
-/// Text from about `offset` to `end`, or to the end of the file.
 fn read_log(path: &Path, offset: u64, end: Option<u64>) -> io::Result<(u64, String)> {
     let file = File::open(path)?;
     let end = match end {
@@ -678,7 +644,6 @@ fn read_log(path: &Path, offset: u64, end: Option<u64>) -> io::Result<(u64, Stri
     let mut start = offset.min(end).max(end.saturating_sub(PAGE));
     let mut bytes = vec![0; (end - start) as usize];
     file.read_exact_at(&mut bytes, start)?;
-    // A cut can fall inside a character.
     let inside = |b: &&u8| **b & 0b1100_0000 == 0b1000_0000;
     let skip = bytes.iter().take(3).take_while(inside).count();
     start += skip as u64;

@@ -1,5 +1,3 @@
-//! Every harness on every machine: whether it can work, and what to know about it.
-
 use super::heading;
 use crate::{
     fleet::{self, FleetExt as _, Topic},
@@ -42,7 +40,6 @@ impl Harnesses {
         }
     }
 
-    /// Ask the harnesses themselves again, as after signing in.
     fn check(&mut self, cx: &mut Context<Self>) {
         let daemons = cx.daemons();
         let online = daemons.read(cx).list().iter().filter(|d| d.is_online());
@@ -117,7 +114,6 @@ impl Harnesses {
             AuthState::SignedOut => (Tone::Waiting, "Not signed in".into()),
             AuthState::Unknown => (Tone::Quiet, "Sign-in unknown".into()),
         };
-        // Said in full below.
         let trouble = status
             .problem
             .as_ref()
@@ -323,7 +319,6 @@ impl Render for Harnesses {
     }
 }
 
-/// A command for the user to run. hush never does.
 fn in_terminal(
     at: usize,
     kind: HarnessKind,
@@ -365,7 +360,6 @@ fn in_terminal(
         )
 }
 
-/// What a user would miss, in their words.
 fn lacks(can: &Capabilities) -> Vec<&'static str> {
     [
         (

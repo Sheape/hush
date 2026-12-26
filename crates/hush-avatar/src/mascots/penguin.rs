@@ -1,5 +1,3 @@
-//! The penguin: round, pear-shaped and pleased with itself.
-
 use super::{
     Mood, Pose,
     props::{LAPTOP, SWEAT},
@@ -10,7 +8,6 @@ use crate::{
     pen::Mark::{self, *},
 };
 
-/// A shade off ink, so the outline and flippers still show.
 const COAT: Tone = Tone::Paint(0x3D405B);
 const BEAK: Tone = Tone::Paint(0xF9B44E);
 const BLUSH: Tone = Tone::Paint(0xF7B5B5);

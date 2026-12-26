@@ -1,6 +1,3 @@
-//! What stands in for a page while something is still missing: a daemon, a harness or
-//! a project. It says which, and what to do next.
-
 use crate::{
     fleet::{DaemonId, FleetExt as _, Status},
     nav::{self, Route},
@@ -27,16 +24,10 @@ use hush_core::harness::{HarnessKind, HarnessStatus};
 use hush_net::{Endpoint, PairingUrl};
 use hush_protocol::Request;
 
-/// The first thing that is missing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Missing {
-    /// Nothing yet: the daemon is being started or connected to.
     Starting,
-    Daemon {
-        reason: SharedString,
-    },
-    /// No harness can be used on any machine. Those that are there, and why not; if there
-    /// are none, all that can be installed.
+    Daemon { reason: SharedString },
     Harness(Vec<(HarnessKind, Blocked)>),
     Project,
 }
@@ -45,7 +36,7 @@ impl Missing {
     pub fn now(cx: &App) -> Option<Self> {
         let route = nav::current(cx);
         if route == Route::Settings {
-            return None; // where devices are paired and harnesses are looked at
+            return None;
         }
         let daemons = cx.daemons();
         let daemons = daemons.read(cx).list();
@@ -54,7 +45,6 @@ impl Missing {
             return Self::daemon(daemons.iter().map(|d| (d.id, d.status())));
         }
         let new_thread = matches!(route, Route::NewThread | Route::NewThreadIn(_));
-        // A scratch folder of the assistant is no project of the user's.
         if !new_thread
             || fleet
                 .projects()
@@ -68,7 +58,6 @@ impl Missing {
             .filter(|machine| machine.online)
             .flat_map(|machine| &machine.harnesses)
             .collect();
-        // Before the machine was looked at there are none, not even missing ones.
         if !looked.is_empty() && !looked.iter().any(|harness| harness.usable()) {
             let why =
                 |h: &&HarnessStatus| Some((h.kind, blocked(h.kind, std::slice::from_ref(h))?));
@@ -76,8 +65,7 @@ impl Missing {
             if looked.iter().any(|harness| harness.path.is_some()) {
                 found.retain(|(_, why)| *why != Blocked::NotInstalled);
             }
-            // The same on another machine. One that works is enough to begin.
-            found.sort_by_key(|(kind, _)| *kind); // stable
+            found.sort_by_key(|(kind, _)| *kind);
             found.dedup_by_key(|(kind, _)| *kind);
             return Some(Self::Harness(found));
         }
@@ -91,7 +79,6 @@ impl Missing {
                 Status::Online { .. } => return None,
                 Status::Connecting => return Some(Self::Starting),
                 Status::Offline { reason } | Status::Unauthorized { message: reason } => {
-                    // Why this machine's does not run matters most: it can be started.
                     if id == DaemonId::LOCAL || why.is_none() {
                         why = Some(reason.into());
                     }
@@ -104,7 +91,6 @@ impl Missing {
 
 pub struct FirstRun {
     missing: Missing,
-    /// The form for another machine is open.
     connecting: bool,
     address: Entity<InputState>,
     code: Entity<InputState>,
@@ -210,7 +196,6 @@ impl FirstRun {
                     .aria_label("Pairing link or address")
                     .disabled(busy),
             )
-            // A link has the code in it.
             .when(!by_link, |this| {
                 this.child(Input::new(&self.code).aria_label("Code").disabled(busy))
             })
@@ -251,7 +236,6 @@ impl FirstRun {
         window: &Window,
         cx: &App,
     ) -> impl IntoElement {
-        // The buttons below it must stay on screen.
         let room = window.viewport_size().height - px(352.);
         let muted = cx.theme().muted_foreground;
         let rows = found.iter().map(|(kind, blocked)| {
@@ -398,7 +382,6 @@ impl Render for FirstRun {
     }
 }
 
-/// Text with commands in backticks, which are shown strong instead.
 fn coded(text: &str, cx: &App) -> StyledText {
     let strong = HighlightStyle {
         color: Some(cx.theme().foreground),
@@ -417,7 +400,6 @@ fn coded(text: &str, cx: &App) -> StyledText {
     StyledText::new(plain).with_highlights(marks)
 }
 
-/// Have every machine look for its harnesses, and whether they are signed in.
 fn look_again(cx: &mut App) {
     let daemons = cx.daemons();
     let online = daemons.read(cx).list().iter().filter(|d| d.is_online());

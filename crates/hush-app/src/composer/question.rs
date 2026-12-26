@@ -1,5 +1,3 @@
-//! The questions of one request: options to pick, words to write, or both.
-
 use crate::{theme::ActiveHush as _, ui::ForFingers as _};
 use gpui_kit::{
     component::{
@@ -22,7 +20,6 @@ pub enum FormEvent {
 
 pub struct Form {
     questions: Vec<Asked>,
-    /// How tall it may get before it scrolls.
     pub room: Pixels,
     _subscriptions: Vec<Subscription>,
 }
@@ -30,7 +27,6 @@ pub struct Form {
 struct Asked {
     question: Question,
     chosen: Vec<bool>,
-    /// For free text. A secret never leaves it except as the answer.
     words: Option<Entity<InputState>>,
 }
 
@@ -40,7 +36,6 @@ impl Form {
     pub fn new(questions: Vec<Question>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut _subscriptions = Vec::new();
         let questions = questions.into_iter().enumerate().map(|(at, question)| {
-            // A question nobody could answer would hold up the agent for good.
             let words = (question.free_text || question.options.is_empty()).then(|| {
                 let hint = match (question.secret, question.options.is_empty()) {
                     (true, _) => "Not shown and not kept",
@@ -72,7 +67,6 @@ impl Form {
         }
     }
 
-    /// Put the cursor in the first field, if there is nothing to pick before it.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let first = self.questions.first();
         let words = first.filter(|a| a.question.options.is_empty());
@@ -83,7 +77,6 @@ impl Form {
         true
     }
 
-    /// Writing an answer to a question with one answer takes back the picked option.
     fn wrote(&mut self, at: usize, cx: &mut Context<Self>) {
         let asked = &mut self.questions[at];
         let empty = asked
@@ -115,7 +108,6 @@ impl Form {
         cx.notify();
     }
 
-    /// `None` until every question has an answer.
     pub fn answers(&self, cx: &App) -> Option<Vec<(String, Vec<String>)>> {
         let answer = |asked: &Asked| {
             let options = asked.question.options.iter().zip(&asked.chosen);
@@ -124,7 +116,7 @@ impl Form {
                 .map(|(option, _)| option.label.clone());
             let words = asked.words.as_ref().map(|w| w.read(cx).value());
             let words = words.map(|w| match asked.question.secret {
-                true => w.to_string(), // spaces may belong to it
+                true => w.to_string(),
                 false => w.trim().to_string(),
             });
             let all: Vec<String> = chosen.chain(words.filter(|w| !w.is_empty())).collect();

@@ -1,6 +1,3 @@
-//! What a running server knows: agents, models, logins and plugins. None of it holds
-//! credentials.
-
 use super::{
     decode::model_name,
     http::{CallError, Client, encode},
@@ -17,9 +14,7 @@ use std::{collections::HashMap, path::Path, time::Duration};
 use tokio::time::{Instant, sleep};
 
 const POLL: Duration = Duration::from_millis(100);
-/// Agents load first. Without them no permission rules can be made.
 const AGENTS: Duration = Duration::from_secs(60);
-/// Models come from the network when no copy is stored.
 const MODELS: Duration = Duration::from_secs(20);
 
 pub struct Catalog {
@@ -34,13 +29,11 @@ fn list(value: &Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 
-/// The query that says which folder a request is about.
 pub fn location(folder: &Path) -> String {
     let folder = encode(&folder.display().to_string(), "");
     format!("location%5Bdirectory%5D={folder}")
 }
 
-/// Refuse versions with another interface.
 pub async fn check_version(client: &Client) -> Result<(), HarnessError> {
     const OLD: &str = "OpenCode 2 or newer is needed; update it with `opencode upgrade`.";
     let info = match client.call("GET", "/api/info", None).await {
@@ -55,14 +48,12 @@ pub async fn check_version(client: &Client) -> Result<(), HarnessError> {
     }
 }
 
-/// `opencode v2.6.7` and `2.6.7` are both 2.
 pub fn major(version: &str) -> Option<u32> {
     let number = version.rsplit(' ').next()?.trim_start_matches('v');
     number.split('.').next()?.parse().ok()
 }
 
 impl Catalog {
-    /// Wait for the server to load. `wanted` is the model that should be there.
     pub async fn load(
         client: &Client,
         folder: &Path,
@@ -94,7 +85,6 @@ impl Catalog {
                     .any(|m| model_name(m).as_deref() == Some(wanted)),
                 None => !models.is_empty(),
             };
-            // The model may not exist at all; OpenCode then says so when it is used.
             if found || started.elapsed() > MODELS {
                 break models;
             }
@@ -109,12 +99,10 @@ impl Catalog {
         })
     }
 
-    /// The agent sessions use unless told otherwise. OpenCode lists it first.
     pub fn default_agent(&self) -> Option<&str> {
         self.agents.first()?["id"].as_str()
     }
 
-    /// The rules an agent has, its configured ones included.
     pub fn rules(&self, agent: &str) -> Vec<Value> {
         let agent = self.agents.iter().find(|a| a["id"] == agent);
         agent.map(|a| list(&a["permissions"])).unwrap_or_default()
@@ -134,9 +122,7 @@ impl Catalog {
         risk(provider, &self.integrations, &self.plugins)
     }
 
-    /// How requests name a model, and whether it offers the effort asked for.
     pub fn reference(&self, name: &str, effort: Option<Effort>) -> Option<(Value, bool)> {
-        // Model ids may contain slashes themselves.
         let (provider, id) = name.split_once('/')?;
         let mut reference = json!({"providerID": provider, "id": id});
         let Some(effort) = effort else {
@@ -187,7 +173,6 @@ impl Catalog {
         let connected = integrations
             .iter()
             .filter(|i| i["connections"].as_array().is_some_and(|c| !c.is_empty()));
-        // Not the connections' labels: those can be email addresses.
         let names: Vec<&str> = connected
             .filter_map(|i| i["name"].as_str().or(i["id"].as_str()))
             .collect();
@@ -195,7 +180,6 @@ impl Catalog {
             false => AuthState::SignedIn {
                 method: Some(names.join(", ")),
             },
-            // OpenCode offers some models to everyone.
             true if !self.models.is_empty() => AuthState::SignedIn {
                 method: Some("Free models, no login".into()),
             },
@@ -226,7 +210,6 @@ fn efforts(model: &Value) -> Vec<Effort> {
     ids.filter_map(effort).collect()
 }
 
-/// The allowance of an OpenCode Go plan, or `None` without one.
 pub fn limits(answer: &Value) -> Option<PlanLimits> {
     let go = &answer["data"]["go"];
     let hour = 3600;
@@ -260,7 +243,6 @@ pub fn limits(answer: &Value) -> Option<PlanLimits> {
     })
 }
 
-/// FNV-1a, which gives the same key on every machine and in every hush version.
 fn account_key(id: &str) -> String {
     let hash = format!("opencode\n{id}")
         .bytes()

@@ -1,7 +1,3 @@
-//! A table on the page of a thread, changed as a user would. What counts is the Markdown
-//! that the daemon gets. Import kit types by name: `use gpui_kit::*` shadows Rust's
-//! `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Pixels, Point,
     TestAppContext, Window, WindowBounds, WindowOptions, px, size, test::TestWindowExt as _,
@@ -22,7 +18,6 @@ use std::time::Duration;
 
 const LOCAL: DaemonId = DaemonId::LOCAL;
 
-/// Written by hand, with a line that is too short and one that is too long.
 const CREW: &str = "\
 Before
 
@@ -274,7 +269,6 @@ async fn a_spreadsheet_is_pasted_over_the_cells(cx: &mut TestAppContext) {
     assert_eq!(lines[3], "|  | two<br>lines | say \"hi\" |");
     desk.press("secondary-z");
     assert_eq!(desk.saved().await, SMALL);
-    // Words alone go where the caret is.
     desk.cell(0, 0);
     desk.paste("bc");
     assert_eq!(desk.saved().await, SMALL.replace("| a |", "| abc |"));
@@ -317,7 +311,6 @@ async fn a_table_that_is_read_cannot_be_changed(cx: &mut TestAppContext) {
     assert_eq!(desk.saved().await, CREW);
 }
 
-/// Whatever is done to it, every line keeps as many cells as there are columns.
 #[gpui_kit::test]
 async fn it_stays_a_table(cx: &mut TestAppContext) {
     let keys = vec![

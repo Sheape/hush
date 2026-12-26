@@ -1,6 +1,3 @@
-//! The window: title bar, rail, the current route, and a thread's side panel.
-//! It decides what is on screen; what is inside each pane is its feature's business.
-
 pub mod chrome;
 mod first_run;
 mod limits;
@@ -52,13 +49,8 @@ actions!(
     ]
 );
 
-/// The least that is left for the page beside a side panel. In a smaller window the
-/// panel lies over the page instead, for as long as it is wanted.
 const PAGE_MIN: f32 = 520.;
-/// In a narrower window the rail lies over the page instead.
 const RAIL_MIN: Pixels = px(1100.);
-/// Around the panels. Their widths in the layout have it at the outer side, and half of
-/// it at the inner one.
 const GAP: Pixels = px(10.);
 
 pub(crate) fn init(cx: &mut App) {
@@ -89,7 +81,6 @@ pub(crate) fn init(cx: &mut App) {
 pub fn window_options(cx: &App) -> WindowOptions {
     let mut options = gpui_kit::component::TitleBar::window_options();
     if let Some(bar) = &mut options.titlebar {
-        // Centred in our title bar, which is taller than the component's own.
         bar.traffic_light_position = Some(point(px(20.), px(25.)));
     }
     WindowOptions {
@@ -99,7 +90,6 @@ pub fn window_options(cx: &App) -> WindowOptions {
     }
 }
 
-/// Stored under the preference `workspace`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Layout {
     sidebar: f32,
@@ -119,14 +109,12 @@ impl Default for Layout {
     }
 }
 
-/// A panel that lies over the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Drawer {
     Rail,
     Side,
 }
 
-/// How the width is divided while the same panels are shown.
 struct Panes {
     shown: (bool, bool),
     state: Entity<ResizableState>,
@@ -141,17 +129,13 @@ pub struct Shell {
     current: Page,
     kept: Kept,
     first_run: Entity<FirstRun>,
-    /// What stands in for the page, if something is.
     missing: Option<Missing>,
     over: Option<Drawer>,
     drawer: FocusHandle,
-    /// Where the way back to the projects leads.
     last: Route,
     focus: FocusHandle,
     notifier: Option<Entity<notify::Notifier>>,
-    /// What is talked about in the side panel.
     talk: Option<ItemId>,
-    /// Whether a task is handed over there.
     handing: bool,
     _talk: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -187,7 +171,6 @@ impl Shell {
                     cx.daemons().read(cx).wake();
                 }
             }),
-            // When what had the focus is gone, shortcuts must go on working.
             cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
         ];
         let mut this = Self {
@@ -216,7 +199,6 @@ impl Shell {
         this
     }
 
-    /// Tell the user through `system` what happens while the window is not in front.
     pub fn notify_through(
         &mut self,
         system: Rc<dyn notify::System>,
@@ -227,7 +209,6 @@ impl Shell {
         self.notifier = Some(cx.new(|cx| notify::Notifier::new(system, sidebar, window, cx)));
     }
 
-    /// Follow the navigator.
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let route = nav::current(cx);
         if nav::scope(cx) == Scope::Projects {
@@ -256,8 +237,6 @@ impl Shell {
         }
     }
 
-    /// Who starts to talk about something or hands over a task wants to see the panel where
-    /// that happens, and who carries someone the page below it.
     fn watch_talk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.current.focused.clone();
         self.talk = focused.as_ref().and_then(|it| it.read(cx).talk);
@@ -292,14 +271,12 @@ impl Shell {
         }
     }
 
-    /// Whether the rail stands beside the page.
     fn has_rail(&self, window: &Window, cx: &App) -> bool {
         self.layout.show_sidebar
             && nav::scope(cx) == Scope::Projects
             && window.viewport_size().width >= RAIL_MIN
     }
 
-    /// Whether the window is too small for the side panel to stand beside the page.
     fn is_small(&self, window: &Window, cx: &App) -> bool {
         let rail = match self.has_rail(window, cx) {
             true => self.layout.sidebar,
@@ -313,8 +290,6 @@ impl Shell {
         self.current.side.is_some() && self.missing.is_none()
     }
 
-    /// The kit squeezes a panel that it first draws after others. Starting over with the
-    /// widths of the layout gives each its own.
     fn panes(&mut self, shown: (bool, bool), cx: &mut Context<Self>) -> Entity<ResizableState> {
         if let Some(panes) = self.panes.as_ref().filter(|panes| panes.shown == shown) {
             return panes.state.clone();
@@ -333,7 +308,6 @@ impl Shell {
     }
 
     fn remember_sizes(&mut self, sizes: Vec<f32>, cx: &mut Context<Self>) {
-        // A pane that is not shown is 0 wide.
         let shown = |at: usize| sizes.get(at).copied().filter(|width| *width > 0.);
         if let Some(width) = shown(0) {
             self.layout.sidebar = width;
@@ -388,7 +362,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Without its panel, or the same words could not open it again.
     fn end_talk(&self, cx: &mut Context<Self>) {
         let focused = self.current.focused.as_ref();
         if let Some(focused) = focused.filter(|_| self.talk.is_some() || self.handing) {
@@ -421,7 +394,6 @@ impl Shell {
             .update(cx, |sidebar, cx| act(sidebar, window, cx));
     }
 
-    /// What the sidebar can do from anywhere in the window.
     fn sidebar_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &SearchThreads, window, cx| {
             this.in_sidebar(window, cx, Sidebar::focus_search);
@@ -465,12 +437,10 @@ impl Shell {
     }
 }
 
-/// A cached view skips render, layout and paint until it is notified; without that, a
-/// change in one pane would redraw all of them. Its box must have a definite size.
 pub fn cached(view: impl Into<AnyView>, window: &Window) -> AnyElement {
     let view = view.into();
     if window.is_a11y_active() {
-        view.into_any_element() // screen readers lose replayed nodes
+        view.into_any_element()
     } else {
         view.cached(StyleRefinement::default().size_full())
             .into_any_element()
@@ -482,8 +452,6 @@ impl Render for Shell {
         probe::rendered("shell", cx);
         let main = match self.missing {
             Some(_) => cached(self.first_run.clone(), window),
-            // These cache their own parts. A cache around them would redraw them all
-            // whenever one of them changes.
             None if matches!(self.current.route, Route::Thread(_) | Route::Config) => {
                 self.current.main.clone().into_any_element()
             }
@@ -562,8 +530,6 @@ impl Render for Shell {
                         .rounded(px(20.))
                         .child(cached(view, window)),
                 );
-            // The page below is out of reach until the panel is closed.
-            // Late, because the composer is painted late too.
             deferred(div().absolute().inset_0().child(back).child(panel)).with_priority(1)
         });
         let pane = |view: AnyElement| {
@@ -620,7 +586,6 @@ impl Render for Shell {
     }
 }
 
-/// The gap between two panels shows that it can be dragged once the pointer is there.
 fn handle() -> ResizeHandleRenderer {
     Rc::new(|handle, _, cx| {
         let shown = match handle.state() {

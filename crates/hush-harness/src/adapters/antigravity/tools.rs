@@ -1,5 +1,3 @@
-//! How Antigravity's tools are named and shown.
-
 use crate::{approval, prompt::one_line};
 use hush_core::transcript::ToolClass;
 use serde_json::Value;
@@ -7,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 const TITLE: usize = 200;
 
-/// Both the current names and the older ones `init` still lists.
 pub fn is_edit(name: &str) -> bool {
     matches!(
         name,
@@ -28,7 +25,6 @@ pub fn is_read(name: &str) -> bool {
     )
 }
 
-/// The file or folder a tool works on.
 pub fn target(args: &Value) -> Option<&str> {
     let is_path = |key: &str| {
         ["Path", "Directory", "File"]
@@ -39,16 +35,13 @@ pub fn target(args: &Value) -> Option<&str> {
     args.find_map(|(key, value)| value.as_str().filter(|_| is_path(key)))
 }
 
-/// What is needed to name a call the way the user knows it.
 #[derive(Debug, Clone, Default)]
 pub struct Names {
     pub cwd: PathBuf,
-    /// MCP servers hush attached.
     pub servers: Vec<String>,
 }
 
 impl Names {
-    /// The server and tool of an MCP call, which comes in two shapes.
     pub fn mcp(&self, name: &str, args: &Value) -> Option<(String, String)> {
         let arg = |key: &str| args[key].as_str().unwrap_or_default().to_string();
         match name {
@@ -57,7 +50,6 @@ impl Names {
             _ => {}
         }
         let rest = name.strip_prefix("mcp_")?;
-        // Server names may contain underscores as well, so try the known ones first.
         let known = self
             .servers
             .iter()
@@ -111,8 +103,6 @@ impl Names {
         }
     }
 
-    /// What an edit would do to its file, as a unified diff. The stream names only the
-    /// file, so this comes from the hook's arguments and must run before the edit.
     pub fn preview(&self, name: &str, args: &Value) -> Option<String> {
         let text = |key: &str| args[key].as_str();
         approval::diff_of(approval::read_file, &self.cwd, target(args)?, |old| {

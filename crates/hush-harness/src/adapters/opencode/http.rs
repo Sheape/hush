@@ -1,5 +1,3 @@
-//! Just enough HTTP for one OpenCode server on this machine.
-
 use crate::HarnessError;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::{BodyExt, Full};
@@ -13,21 +11,17 @@ use serde_json::Value;
 use std::{fmt, time::Duration};
 use tokio::{net::TcpStream, time::timeout};
 
-/// Generous, because a server that is still loading plugins answers late.
 const ANSWER: Duration = Duration::from_secs(10);
-/// The server sends a comment every 15 s, so longer silence means the stream is dead.
 const SILENCE: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone)]
 pub struct Client {
-    /// `127.0.0.1:port`.
     authority: String,
     authorization: String,
 }
 
 #[derive(Debug)]
 pub struct CallError {
-    /// `None` when the server did not answer at all.
     pub status: Option<u16>,
     pub message: String,
 }
@@ -61,7 +55,6 @@ impl Client {
         }
     }
 
-    /// Send a request and return the JSON answer, `Null` if there is none.
     pub async fn call(
         &self,
         method: &str,
@@ -86,7 +79,6 @@ impl Client {
                 });
             }
             if !json && !body.is_empty() {
-                // OpenCode answers paths it does not know with its web page.
                 return Err(CallError {
                     status: Some(404),
                     message: format!("this version does not know {method} {path}"),
@@ -97,7 +89,6 @@ impl Client {
         timeout(ANSWER, exchange).await.map_err(unreachable)?
     }
 
-    /// Subscribe to the server's events.
     pub async fn events(&self) -> Result<Events, CallError> {
         let connect = self.send("GET", "/api/event", None);
         let response = timeout(ANSWER, connect).await.map_err(unreachable)??;
@@ -113,7 +104,6 @@ impl Client {
         })
     }
 
-    /// One connection per request: they are few and local.
     async fn send(
         &self,
         method: &str,
@@ -126,7 +116,6 @@ impl Client {
         let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .map_err(unreachable)?;
-        // Ends when the response body is read or dropped.
         tokio::spawn(connection);
         let mut request = Request::builder()
             .method(method)
@@ -153,7 +142,6 @@ fn is(response: &Response<Incoming>, mime: &str) -> bool {
     kind.is_some_and(|k| k.as_bytes().starts_with(mime.as_bytes()))
 }
 
-/// Percent-encode everything but unreserved characters and those in `keep`.
 pub fn encode(text: &str, keep: &str) -> String {
     text.bytes()
         .map(|b| match b {
@@ -170,7 +158,6 @@ pub struct Events {
 }
 
 impl Events {
-    /// The next event, or `None` once the stream has ended for any reason.
     pub async fn next(&mut self) -> Option<Value> {
         loop {
             if let Some(event) = self.lines.next_event() {
@@ -184,11 +171,9 @@ impl Events {
     }
 }
 
-/// Splits a stream into events. OpenCode sends only `data:` lines and comments.
 #[derive(Default)]
 struct Lines {
     buffer: Vec<u8>,
-    /// How much of `buffer` was searched without finding a line end.
     searched: usize,
     data: Vec<u8>,
 }

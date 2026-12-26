@@ -1,5 +1,3 @@
-//! Stands in for the `hush` program in live tests: `relay relay <socket>`.
-
 use std::{io, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {

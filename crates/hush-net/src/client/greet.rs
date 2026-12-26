@@ -1,5 +1,3 @@
-//! Reaching a daemon and being let in.
-
 use crate::{
     Endpoint, Heartbeat, MAX_FRAME, Reach,
     link::{self, Seen, Socket, Stream},
@@ -37,8 +35,6 @@ pub fn hello(
     }
 }
 
-/// Fails with the daemon's refusal, or with [`ErrorCode::Offline`] and why it could
-/// not be reached.
 pub async fn greet(
     endpoint: &Endpoint,
     hello: &Hello,
@@ -54,8 +50,6 @@ pub async fn greet(
     let sent = socket.send(Message::text(hello)).await;
     sent.map_err(|e| offline(e.to_string()))?;
 
-    // No time limit as long as bytes arrive: the state may be large and the network
-    // slow.
     let mut check = heartbeat.check();
     let text = loop {
         tokio::select! {

@@ -1,6 +1,3 @@
-//! Hairstyles, in up to three layers: behind the body, over the shoulders but
-//! under the head, and in front of the face.
-
 use crate::{
     curve::{Node, through},
     palette::Tone,
@@ -13,15 +10,10 @@ pub struct Hair {
     pub back: &'static [Mark],
     pub mid: &'static [Mark],
     pub front: &'static [Mark],
-    /// The near ear shows, so it can wear an earring.
     pub ear: bool,
-    /// No hair hangs behind the ear, where a long earring would get lost.
     pub nape_clear: bool,
-    /// Falls over the brows, so none are drawn.
     pub fringe: bool,
-    /// Lies close enough to the skull for headphones.
     pub close: bool,
-    /// May be worn with a beard.
     pub beard: bool,
 }
 
@@ -43,12 +35,10 @@ const COVERED: Hair = Hair {
     ..PLAIN
 };
 
-/// Hair pulled back tight, under every bun, tail and puff.
 const SLEEK: &[Node] = through![
     79 115 K, 67 98, 66 74, 82 51, 112 39, 144 42, 166 60, 173 88 K, 164 82, 148 71, 126 67, 106 72, 93 86, 88 108 K
 ];
 
-/// What shows of loose hair behind the neck. The front layer draws its sides.
 const NAPE: Mark = Shape(
     Tone::Hair,
     through![72 90 K, 68 154 K, 96 164, 122 166, 150 163, 176 152 K, 174 90 K],
@@ -59,14 +49,12 @@ const LONG_NAPE: Mark = Fill(
 );
 
 pub static HAIR: &[Hair] = &[
-    // bald
     Hair {
         weight: 4,
         front: &[Line(Tone::Shine, 5.0, through![90 72, 100 62, 113 58])],
         close: true,
         ..PLAIN
     },
-    // buzz
     Hair {
         weight: 4,
         front: &[Shape(
@@ -79,7 +67,6 @@ pub static HAIR: &[Hair] = &[
         close: true,
         ..PLAIN
     },
-    // crop
     Hair {
         weight: 5,
         front: &[
@@ -97,7 +84,6 @@ pub static HAIR: &[Hair] = &[
         close: true,
         ..PLAIN
     },
-    // side-part
     Hair {
         weight: 5,
         front: &[
@@ -113,7 +99,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // quiff
     Hair {
         weight: 5,
         front: &[
@@ -129,7 +114,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // messy
     Hair {
         weight: 5,
         front: &[
@@ -147,7 +131,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // slick
     Hair {
         weight: 4,
         front: &[
@@ -165,7 +148,6 @@ pub static HAIR: &[Hair] = &[
         close: true,
         ..PLAIN
     },
-    // curly-top
     Hair {
         weight: 5,
         front: &[
@@ -183,7 +165,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // afro
     Hair {
         weight: 5,
         front: &[
@@ -202,7 +183,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // mop
     Hair {
         weight: 5,
         front: &[
@@ -221,7 +201,6 @@ pub static HAIR: &[Hair] = &[
         fringe: true,
         ..PLAIN
     },
-    // high-top
     Hair {
         weight: 3,
         front: &[
@@ -241,7 +220,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // mohawk
     Hair {
         weight: 2,
         front: &[
@@ -261,7 +239,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // receding
     Hair {
         weight: 3,
         front: &[
@@ -281,7 +258,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // pixie
     Hair {
         weight: 4,
         front: &[
@@ -298,7 +274,6 @@ pub static HAIR: &[Hair] = &[
         beard: false,
         ..PLAIN
     },
-    // undercut
     Hair {
         weight: 3,
         front: &[
@@ -319,7 +294,6 @@ pub static HAIR: &[Hair] = &[
         beard: false,
         ..PLAIN
     },
-    // mullet
     Hair {
         weight: 2,
         back: &[Shape(
@@ -340,7 +314,6 @@ pub static HAIR: &[Hair] = &[
         nape_clear: false,
         ..PLAIN
     },
-    // bob
     Hair {
         weight: 5,
         back: &[NAPE],
@@ -360,7 +333,6 @@ pub static HAIR: &[Hair] = &[
         fringe: true,
         ..COVERED
     },
-    // long-fringe
     Hair {
         weight: 4,
         back: &[LONG_NAPE],
@@ -380,7 +352,6 @@ pub static HAIR: &[Hair] = &[
         fringe: true,
         ..COVERED
     },
-    // flip
     Hair {
         weight: 4,
         back: &[NAPE],
@@ -406,7 +377,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // long
     Hair {
         weight: 5,
         back: &[LONG_NAPE],
@@ -427,7 +397,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // waves
     Hair {
         weight: 5,
         back: &[LONG_NAPE],
@@ -445,7 +414,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // ponytail
     Hair {
         weight: 5,
         back: &[
@@ -468,7 +436,6 @@ pub static HAIR: &[Hair] = &[
         beard: false,
         ..PLAIN
     },
-    // top-knot
     Hair {
         weight: 4,
         back: &[Shape(
@@ -488,7 +455,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // space-buns
     Hair {
         weight: 3,
         back: &[
@@ -516,7 +482,6 @@ pub static HAIR: &[Hair] = &[
         beard: false,
         ..PLAIN
     },
-    // puffs
     Hair {
         weight: 3,
         back: &[
@@ -542,7 +507,6 @@ pub static HAIR: &[Hair] = &[
         beard: false,
         ..PLAIN
     },
-    // low-bun
     Hair {
         weight: 3,
         back: &[
@@ -571,7 +535,6 @@ pub static HAIR: &[Hair] = &[
         nape_clear: false,
         ..PLAIN
     },
-    // cornrows
     Hair {
         weight: 3,
         back: &[
@@ -595,7 +558,6 @@ pub static HAIR: &[Hair] = &[
         nape_clear: false,
         ..PLAIN
     },
-    // braids
     Hair {
         weight: 4,
         mid: &[
@@ -617,7 +579,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // side-braid
     Hair {
         weight: 3,
         mid: &[
@@ -637,7 +598,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // big-curls
     Hair {
         weight: 5,
         back: &[Curls(
@@ -661,7 +621,6 @@ pub static HAIR: &[Hair] = &[
         ],
         ..COVERED
     },
-    // locs
     Hair {
         weight: 4,
         back: &[
@@ -689,7 +648,6 @@ pub static HAIR: &[Hair] = &[
         ear: false,
         ..PLAIN
     },
-    // side-swept
     Hair {
         weight: 4,
         back: &[Shape(
@@ -712,9 +670,7 @@ pub static HAIR: &[Hair] = &[
     },
 ];
 
-/// What shows beneath a hat. Everything stays below y 80 or inside the skull.
 pub static TUCKED: &[Hair] = &[
-    // tucked-short
     Hair {
         weight: 5,
         front: &[Shape(
@@ -724,13 +680,11 @@ pub static TUCKED: &[Hair] = &[
         close: true,
         ..PLAIN
     },
-    // tucked-none
     Hair {
         weight: 3,
         close: true,
         ..PLAIN
     },
-    // tucked-curls
     Hair {
         weight: 3,
         front: &[
@@ -747,7 +701,6 @@ pub static TUCKED: &[Hair] = &[
         ],
         ..PLAIN
     },
-    // tucked-long
     Hair {
         weight: 4,
         back: &[LONG_NAPE],
@@ -764,7 +717,6 @@ pub static TUCKED: &[Hair] = &[
         ],
         ..COVERED
     },
-    // tucked-bob
     Hair {
         weight: 4,
         back: &[NAPE],
@@ -781,7 +733,6 @@ pub static TUCKED: &[Hair] = &[
         ],
         ..COVERED
     },
-    // tucked-braids
     Hair {
         weight: 3,
         mid: &[

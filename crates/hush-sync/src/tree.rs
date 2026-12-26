@@ -1,5 +1,3 @@
-//! A skill's files, held in memory.
-
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -8,11 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Large enough for skills with scripts and pictures, small enough to hold and send.
 pub const MAX_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
 
-/// Says that hush wrote the folder, and holds its hash.
 pub const MARKER: &str = ".hush";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -22,15 +18,10 @@ pub struct Tree {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    File {
-        bytes: Vec<u8>,
-        executable: bool,
-    },
-    /// Only found on machines. hush writes contents, never links.
+    File { bytes: Vec<u8>, executable: bool },
     Link(String),
 }
 
-/// Left behind by running or looking at a skill.
 fn is_litter(name: &str) -> bool {
     matches!(name, ".git" | ".DS_Store" | "__pycache__" | MARKER) || name.starts_with("._")
 }
@@ -43,7 +34,6 @@ impl Tree {
         self.entries.iter().map(|(p, e)| (p.as_str(), e))
     }
 
-    /// `path` is relative, below the skill's folder. Litter is ignored.
     pub fn insert(&mut self, path: &str, entry: Entry) -> Result<(), String> {
         let path = path.strip_prefix("./").unwrap_or(path);
         let plain = |part: &str| !matches!(part, "" | "." | "..");
@@ -59,7 +49,6 @@ impl Tree {
         Ok(())
     }
 
-    /// The tree as hush writes it, with the file that says so.
     pub fn marked(&self) -> Self {
         let mut tree = self.clone();
         let bytes = format!("{}\n", self.hash()).into_bytes();
@@ -88,13 +77,10 @@ impl Tree {
         hex(&hash.finalize())
     }
 
-    /// What is in a folder, links as links.
     pub fn read(dir: &Path) -> io::Result<Self> {
         Reader::new(dir, false).read()
     }
 
-    /// A skill to hand out: links are replaced by what they point to, and refused if
-    /// that lies outside the skill, since other machines would not have it.
     pub fn load(dir: &Path) -> io::Result<Self> {
         let tree = Reader::new(&dir.canonicalize()?, true).read()?;
         match tree.get("SKILL.md") {
@@ -132,7 +118,6 @@ impl Reader {
     }
 
     fn dir(&mut self, dir: &Path, prefix: &str, depth: usize) -> io::Result<()> {
-        // A link to a folder above itself never ends.
         if depth > 32 {
             return Err(io::Error::other("nested too deeply"));
         }

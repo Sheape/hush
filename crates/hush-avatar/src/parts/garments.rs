@@ -1,6 +1,3 @@
-//! Clothes, from the collar down. The circle crop hides most of what is below
-//! y 225, so the interest is at the neckline.
-
 use crate::{
     curve::{Node, through},
     palette::Tone,
@@ -11,7 +8,6 @@ pub struct Garment {
     pub weight: u32,
     pub back: &'static [Mark],
     pub marks: &'static [Mark],
-    /// Still looks right when a hijab or a long beard hides the collar.
     pub plain: bool,
 }
 
@@ -32,14 +28,12 @@ const RIB: Mark = Line(
 );
 
 pub static GARMENTS: &[Garment] = &[
-    // tee
     Garment {
         weight: 5,
         back: &[],
         marks: &[Shape(Tone::Cloth, BODY), RIB],
         plain: true,
     },
-    // stripes
     Garment {
         weight: 5,
         back: &[],
@@ -74,7 +68,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: true,
     },
-    // turtleneck
     Garment {
         weight: 4,
         back: &[],
@@ -90,7 +83,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: true,
     },
-    // shirt
     Garment {
         weight: 5,
         back: &[],
@@ -109,7 +101,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // bow-tie
     Garment {
         weight: 2,
         back: &[],
@@ -135,7 +126,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // hoodie
     Garment {
         weight: 5,
         back: &[Shape(
@@ -153,7 +143,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: true,
     },
-    // blazer
     Garment {
         weight: 3,
         back: &[],
@@ -178,7 +167,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // overalls
     Garment {
         weight: 3,
         back: &[],
@@ -198,7 +186,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // scarf
     Garment {
         weight: 3,
         back: &[],
@@ -217,7 +204,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // scoop
     Garment {
         weight: 3,
         back: &[],
@@ -232,7 +218,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: false,
     },
-    // knit
     Garment {
         weight: 4,
         back: &[],
@@ -250,7 +235,6 @@ pub static GARMENTS: &[Garment] = &[
         ],
         plain: true,
     },
-    // beads
     Garment {
         weight: 2,
         back: &[],

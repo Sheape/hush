@@ -1,5 +1,3 @@
-//! Machines without a daemon, jobs on them and their configuration, over a fake ssh.
-
 mod support;
 
 use hush_core::{
@@ -52,7 +50,6 @@ fn job(argv: &[&str], fetch: &[&str], timeout_secs: u32) -> AgentTool {
     }
 }
 
-/// An agent that calls one tool when told to go, and repeats whatever it hears.
 fn caller(tool: AgentTool) -> Script {
     script(move |turn| {
         let tool = tool.clone();
@@ -98,7 +95,6 @@ async fn a_machine_is_measured_watched_and_removed() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
     let worker = Machine::new();
     let id = add(&world, &worker).await;
-    // Adding it twice changes the entry instead of adding another.
     assert_eq!(add(&world, &worker).await, id);
     assert_eq!(world.state().machines.len(), 2);
 
@@ -149,7 +145,6 @@ async fn a_machine_is_measured_watched_and_removed() {
     assert_eq!(world.state().machines.len(), 1);
 }
 
-/// The fake machine is this one, so its daemon would call itself the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_has_one_id_with_or_without_a_daemon() {
     let worker = Machine::new();
@@ -224,7 +219,6 @@ async fn a_long_job_reports_later_and_its_output_can_be_followed() {
         "{said:?}"
     );
 
-    // What was pushed continues what was read, and equals the file.
     for (job, offset, more) in &world.seen.lock().unwrap().output {
         assert_eq!((*job, *offset), (id, text.len() as u64));
         text.push_str(more);
@@ -239,7 +233,6 @@ async fn a_long_job_reports_later_and_its_output_can_be_followed() {
     };
     assert_eq!(text, all);
     assert!(all.contains("läuft 6"), "{all}");
-    // Starting inside a character skips to the next one.
     let inside = all.find('ä').unwrap() as u64 + 1;
     let Response::JobOutput { offset, text, .. } = world.call(from(inside)).await.unwrap() else {
         panic!("no output")
@@ -304,7 +297,6 @@ async fn closing_job_output_during_a_read_stays_closed_until_reopened() {
     let mut other = connect();
     follow().await.unwrap().unwrap();
 
-    // On this single-thread runtime no read can report back until the next await.
     let first = world.ask(open.clone());
     let second = world.ask(open.clone());
     world.call(close.clone()).await.unwrap();
@@ -328,7 +320,6 @@ async fn closing_job_output_during_a_read_stays_closed_until_reopened() {
     let reopened = world.ask(open.clone());
     let late = follow();
     world.inbox.send(Msg::Disconnect { conn }).unwrap();
-    // Reuse its id so a leaked watch would be visible on the new connection.
     let mut fresh = connect();
     late.await.unwrap().unwrap();
     old.await.unwrap().unwrap();
@@ -399,7 +390,6 @@ async fn a_job_needs_the_same_consent_as_any_command() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_an_agent_ends_its_job_and_leaves_it_alone() {
-    // In a tool call that waits for the job, and after a turn, when the result would wake it.
     for (timeout_secs, turns) in [(45, 0), (0, 1)] {
         stop_with_a_job(timeout_secs, turns).await;
     }
@@ -426,7 +416,6 @@ async fn stop_with_a_job(timeout_secs: u32, turns: usize) {
     assert_eq!(said(&world, thread).await.len(), turns);
 }
 
-/// A call can arrive as the turn ends. Answering must not leave the agent "at work".
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_asked_after_the_turn_leaves_the_agent_at_rest() {
     let world = World::new(script(|_| async { Completed })).await;
@@ -491,7 +480,6 @@ async fn a_user_claim_outlives_turns_and_restarts_while_an_agents_does_not() {
 async fn configuration_is_planned_shown_and_applied_to_a_worker() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
     let worker = Machine::new();
-    // The only harness there, and it only knows its version.
     worker.install("claude", "#!/bin/sh\necho '2.1.0 (Claude Code)'\n");
     let id = add(&world, &worker).await;
 
@@ -538,7 +526,6 @@ async fn configuration_is_planned_shown_and_applied_to_a_worker() {
     assert_eq!(refused.unwrap_err().code, ErrorCode::Outdated);
     let (_, mut pushes) = world.fresh(None).await;
     world.call(apply(new.id.clone())).await.unwrap();
-    // By the time of the answer the run is on its way to every client.
     let mut sent = std::iter::from_fn(|| pushes.try_recv().ok());
     let begun = |push: Push| match push {
         Push::Event(event) => matches!(event.event, Event::Sync { run } if run.plan == new.id),
@@ -559,8 +546,6 @@ async fn configuration_is_planned_shown_and_applied_to_a_worker() {
     world.check_replica().await;
 }
 
-/// Jobs and samples of a machine go over its link, so a second address must not take over.
-/// All fake machines are this one, so two of them are one machine with two addresses.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_address_of_a_known_machine_is_refused() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
@@ -591,8 +576,6 @@ async fn another_address_of_a_known_machine_is_refused() {
     );
 }
 
-/// Reading a log can take long, on a slow or sleeping disk. Here it is a pipe that nobody
-/// writes to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_log_that_is_slow_to_read_does_not_hold_up_the_daemon() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
@@ -622,13 +605,11 @@ async fn a_log_that_is_slow_to_read_does_not_hold_up_the_daemon() {
         offset: 0,
     });
     world.call(Request::GetManifest).await.unwrap();
-    // Lets the reader go.
     let write = move || std::fs::OpenOptions::new().write(true).open(log).map(drop);
     tokio::task::spawn_blocking(write).await.unwrap().unwrap();
     output.await.unwrap().unwrap();
 }
 
-/// The folder of the link may be on another file system, or one that cannot be written to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_linked_manifest_is_saved_where_the_link_leads() {
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -664,7 +645,6 @@ async fn a_linked_manifest_is_saved_where_the_link_leads() {
     );
 }
 
-/// A daemon whose own machine is the fake one, and which knows some others.
 async fn living_on(
     worker: &Machine,
     dir: Arc<tempfile::TempDir>,
@@ -791,15 +771,12 @@ async fn a_refreshed_pick_only_changes_the_reviewed_machine() {
     }
 }
 
-/// A daemon whose own machine is the fake one, with Claude Code 1.0.0 from an npm that takes
-/// its time, and a manifest that wants 2.0.0.
 async fn outdated(worker: &Machine, script: Script) -> World {
     let package = worker
         .home
         .join("lib/node_modules/@anthropic-ai/claude-code/claude");
     fake_ssh::script_file(&package, "#!/bin/sh\ncat \"$HOME/version\"\n");
     std::fs::write(worker.home.join("version"), "1.0.0\n").unwrap();
-    // Waits for the file `go`, which holds its exit code, or for the test to be over.
     worker.install(
         "npm",
         "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\n\
@@ -808,7 +785,6 @@ async fn outdated(worker: &Machine, script: Script) -> World {
          [ \"$code\" != 0 ] || echo 2.0.0 > \"$HOME/version\"\nexit \"$code\"\n",
     );
     std::os::unix::fs::symlink(&package, worker.home.join("first/claude")).unwrap();
-    // This very test once ran the real npm. Never again: ask the way an update would.
     let host = hush_fleet::ssh::Host::new(&worker.name, None).unwrap();
     let found = hush_sync::Target::Ssh(host)
         .run("command -v npm", PATIENCE)
@@ -821,7 +797,6 @@ async fn outdated(worker: &Machine, script: Script) -> World {
     );
 
     let dir = Arc::new(tempfile::tempdir().unwrap());
-    // Once the update is over, the hub looks for the program itself.
     static INSTALLED: std::sync::Once = std::sync::Once::new();
     INSTALLED.call_once(|| {
         fake_ssh::script_file(&fake_ssh::seal().join("bin/claude"), "#!/bin/sh\n");
@@ -852,13 +827,11 @@ fn apply(plan: sync::PlanId) -> Request {
     }
 }
 
-/// The latest run, once it is over.
 async fn ended(world: &World) -> sync::Run {
     let over = |s: &State| s.sync.clone().filter(|run| run.ended_at.is_some());
     world.until("the sync to end", over).await
 }
 
-/// Apply a plan and wait until that is over.
 async fn applied(world: &World, plan: sync::PlanId) -> sync::Run {
     assert!(matches!(
         world.call(apply(plan.clone())).await,
@@ -878,12 +851,10 @@ fn states(run: &sync::Run) -> Vec<StepState> {
     run.steps.iter().map(|s| s.state.clone()).collect()
 }
 
-/// Lets the scripted npm of [`outdated`] finish.
 fn go(worker: &Machine, code: i32) {
     std::fs::write(worker.home.join("go"), format!("{code}\n")).unwrap();
 }
 
-/// Until the scripted npm of [`outdated`] is at work.
 async fn updating(world: &World, worker: &Machine) {
     let calls = worker.home.join("calls");
     let begun = async {
@@ -916,7 +887,6 @@ async fn agents_wait_while_their_harness_is_updated() {
         world.call(apply(plan.id)).await.unwrap();
         updating(&world, &worker).await;
 
-        // Others go on, and one that waits can be stopped.
         let free = world
             .thread(Orchestration::Solo { agent: codex() }, "go")
             .await;
@@ -977,7 +947,6 @@ async fn a_harness_with_a_session_is_not_updated() {
     let world = outdated(&worker, script(|_| async { Completed })).await;
     let plan = plan_here(&world).await;
     assert_eq!(plan.machines[0].changes.len(), 1, "{plan:?}");
-    // It starts after the plan was made, and stays open for the next message.
     world.thread(solo(Permission::Full), "go").await;
     world.settled().await;
     match states(&applied(&world, plan.id).await).as_slice() {
@@ -994,14 +963,11 @@ async fn a_harness_with_a_session_is_not_updated() {
     assert!(!worker.home.join("calls").exists(), "npm was called");
 }
 
-/// Claude Code's file as it writes it, with the server `web`.
 fn claude_json(command: &str) -> String {
     let state = json!({"mcpServers": {"web": {"command": command}}});
     serde_json::to_string_pretty(&state).unwrap()
 }
 
-/// A manifest that wants the update of [`outdated`], a server where the user has another,
-/// and instructions.
 async fn with_more_to_do(worker: &Machine) -> World {
     let world = outdated(worker, script(|_| async { Completed })).await;
     std::fs::write(worker.home.join(".claude.json"), claude_json("mine")).unwrap();
@@ -1016,14 +982,12 @@ async fn with_more_to_do(worker: &Machine) -> World {
     world
 }
 
-/// Who applies a plan may close the app, and look at it from another one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sync_goes_on_without_the_app_and_is_shown_to_whoever_connects() {
     let worker = Machine::new();
     let world = with_more_to_do(&worker).await;
     let plan = plan_here(&world).await;
     let picked = vec![];
-    // Another app, which is gone before it hears back.
     let (reply, answer) = tokio::sync::oneshot::channel();
     drop(answer);
     let call = hush_daemon::hub::Msg::Call {
@@ -1063,7 +1027,6 @@ async fn a_sync_goes_on_without_the_app_and_is_shown_to_whoever_connects() {
         [StepState::Running, left.clone(), StepState::Waiting]
     );
 
-    // Another plan can be looked at, and has to wait.
     let next = plan_here(&world).await;
     for id in [plan.id, next.id] {
         let refused = world.call(apply(id)).await.unwrap_err();
@@ -1102,7 +1065,6 @@ async fn a_sync_that_a_restart_cut_short_is_over() {
     let refused = world.call(apply(plan.id)).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::Outdated, "{refused:?}");
 
-    // The npm of the old daemon was on its own by then.
     go(&worker, 0);
     let updated = async {
         while std::fs::read_to_string(worker.home.join("version")).unwrap() != "2.0.0\n" {
@@ -1118,7 +1080,6 @@ async fn a_sync_that_a_restart_cut_short_is_over() {
     assert!(run.steps.iter().all(over), "{run:?}");
 }
 
-/// Looking at a plan is enough for hush to know what the user has set up that way.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_plan_shows_to_agree_is_noted_down_once_somebody_saw_it() {
     let worker = Machine::new();
@@ -1135,7 +1096,6 @@ async fn what_a_plan_shows_to_agree_is_noted_down_once_somebody_saw_it() {
     std::fs::write(&file, claude_json("web")).unwrap();
     let record = worker.home.join(".local/state/hush/applied.json");
 
-    // Nobody waits for this one.
     drop(world.ask(plan_of(here())));
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!record.exists(), "recorded without the user");
@@ -1177,7 +1137,6 @@ fn contents(dir: &std::path::Path, all: &mut Vec<u8>) {
     }
 }
 
-/// The app carries the configuration of one daemon to another, which keeps nothing of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_daemons_configuration_reaches_the_machine_of_another() {
     use std::os::unix::fs::PermissionsExt;
@@ -1215,7 +1174,6 @@ async fn one_daemons_configuration_reaches_the_machine_of_another() {
             machines,
             configuration,
         };
-        // As it travels.
         let sent = serde_json::to_string(&request).unwrap();
         serde_json::from_str::<Request>(&sent).unwrap()
     };
@@ -1227,7 +1185,6 @@ async fn one_daemons_configuration_reaches_the_machine_of_another() {
         }
     };
     let made = plan().await;
-    // Not the one that has a daemon of its own.
     let machines: Vec<_> = made.machines.iter().map(|m| m.machine).collect();
     assert_eq!(machines, [here()]);
     let changes = &made.machines[0].changes;
@@ -1259,7 +1216,6 @@ async fn one_daemons_configuration_reaches_the_machine_of_another() {
     }
     assert!(plan().await.machines[0].changes.is_empty());
 
-    // Its own configuration is still none.
     for request in [Request::GetConfiguration, request(vec![], None)] {
         assert_eq!(
             second.call(request).await.unwrap_err().code,
@@ -1289,12 +1245,10 @@ async fn one_daemons_configuration_reaches_the_machine_of_another() {
     );
 }
 
-/// Even the largest configuration reaches a client that is a little behind.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_largest_configuration_fits_a_frame() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
     let config = world.dir.path().join("config");
-    // Quotes and backslashes take the most room for their size.
     let file = |name: &str, bytes: Vec<u8>| {
         let path = config.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1317,7 +1271,6 @@ async fn the_largest_configuration_fits_a_frame() {
     );
 }
 
-/// The hints and the installers of hush-sync name some of the same packages.
 #[tokio::test(flavor = "multi_thread")]
 async fn install_hints_name_the_packages_that_a_sync_installs() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
@@ -1347,7 +1300,6 @@ async fn install_hints_name_the_packages_that_a_sync_installs() {
     }
 }
 
-/// Arguments a model could send for a schema.
 fn arguments(schema: &Value) -> BoxedStrategy<Value> {
     if let Some(choices) = schema["enum"].as_array() {
         return prop::sample::select(choices.clone()).boxed();
@@ -1370,7 +1322,6 @@ fn arguments(schema: &Value) -> BoxedStrategy<Value> {
                 .map(|(name, schema)| {
                     let name = name.clone();
                     let value = match &*name {
-                        // Ids and core lists have a form of their own, told in words.
                         "cores" => Just(json!("0-3,8")).boxed(),
                         "job" | "task"
                             if schema["description"].as_str().unwrap().contains("id") =>
@@ -1402,8 +1353,6 @@ fn arguments(schema: &Value) -> BoxedStrategy<Value> {
     }
 }
 
-/// The schemas shown to models are written by hand, apart from the type that reads the
-/// arguments.
 #[test]
 fn whatever_fits_a_tools_schema_is_understood() {
     let runtime = tokio::runtime::Runtime::new().unwrap();

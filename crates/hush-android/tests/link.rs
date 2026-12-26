@@ -1,5 +1,3 @@
-//! What a phone does while nobody looks at it, against a whole daemon with pretend agents.
-
 #[path = "../../hush-fleet/tests/support/fake_ssh.rs"]
 mod fake_ssh;
 mod support;
@@ -31,14 +29,12 @@ use std::{
 };
 use tokio::{sync::oneshot, time::Instant};
 
-/// Notifications and keys, as Android would hold them.
 #[derive(Debug, Default)]
 struct FakePhone(Mutex<Held>);
 
 #[derive(Debug, Default)]
 struct Held {
     tokens: BTreeMap<MachineId, String>,
-    /// `None` for one that an earlier process put up.
     notices: BTreeMap<RequestId, Option<Notice>>,
     failed: Vec<RequestId>,
     says: Option<String>,
@@ -93,14 +89,12 @@ struct World {
     address: String,
     phone: Arc<FakePhone>,
     paired: Paired,
-    /// Someone at a computer.
     desk: Connection,
     _stop: oneshot::Sender<()>,
 }
 
 async fn world() -> World {
     fake_ssh::seal();
-    // The first folder on the sealed PATH belongs to the tests.
     let path = std::env::var_os("PATH").unwrap();
     support::pretend_installed(&std::env::split_paths(&path).next().unwrap());
     let dir = tempfile::Builder::new()
@@ -146,9 +140,7 @@ async fn world() -> World {
 }
 
 impl World {
-    /// The process, as Android starts it for the service.
     fn link(&self) -> &'static Arc<Link> {
-        // It lives as long as the process, and its threads cannot be waited for in here.
         Box::leak(Box::new(Link::start(
             self.phone.clone(),
             vec![self.paired.clone()],
@@ -191,7 +183,6 @@ impl World {
         until("a notification", async || self.phone.notices().pop()).await
     }
 
-    /// Wait until the agent has said this.
     async fn heard(&self, thread: ThreadId, words: &str) {
         until(words, async || {
             let page = self.desk.call(Request::OpenThread { thread }).await.ok()?;
@@ -260,7 +251,6 @@ async fn what_is_answered_elsewhere_is_withdrawn() {
     until("withdrawal", async || world.phone.is_clear().then_some(())).await;
 }
 
-/// Android ends the process, and a press on the notification starts a new one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_process_answers_and_clears_what_the_last_one_showed() {
     let world = world().await;
@@ -293,7 +283,6 @@ async fn nothing_is_announced_to_someone_who_looks_at_the_app() {
     .await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(world.phone.is_clear());
-    // Only what is new counts after that.
     link.in_front(false);
     world.thread("run three").await;
     assert_eq!(world.notice().await.text, "three");
@@ -322,7 +311,6 @@ async fn the_service_says_what_it_listens_to_until_nothing_is_left() {
         says.starts_with("Connected to ").then_some(())
     })
     .await;
-    // The window asks for the same connection, and does not get a second one.
     let token = Credential::Device(link.token(world.paired.machine).unwrap());
     let options = Options::new(world.address.parse().unwrap(), token, "window");
     let same = link.open(world.paired.machine, options);
@@ -336,7 +324,6 @@ async fn the_service_says_what_it_listens_to_until_nothing_is_left() {
     assert_eq!((&held.says, held.tokens.len()), (&None, 0));
 }
 
-/// The window and the service share one connection, and the machine hears of it on that.
 #[gpui_kit::test]
 fn a_machine_removed_in_the_app_no_longer_lists_the_phone(cx: &mut TestAppContext) {
     let tokio = tokio::runtime::Runtime::new().unwrap();
@@ -349,7 +336,7 @@ fn a_machine_removed_in_the_app_no_longer_lists_the_phone(cx: &mut TestAppContex
     let file = world.dir.path().join("app.json");
     let known = serde_json::json!({ "daemons": [&world.paired] });
     std::fs::write(&file, known.to_string()).unwrap();
-    cx.executor().allow_parking(); // real threads wake this test
+    cx.executor().allow_parking();
     cx.update(|cx| {
         hush_app::init(Prefs::load(file.clone()), cx);
         fleet::connect_paired(world.link().clone(), cx);
@@ -384,12 +371,11 @@ fn a_machine_removed_in_the_app_no_longer_lists_the_phone(cx: &mut TestAppContex
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    cx.run_until_parked(); // the app saves its list, which needs the folder
+    cx.run_until_parked();
     let saved = std::fs::read_to_string(&file).unwrap();
     assert!(!saved.contains("ws://"), "{saved}");
 }
 
-/// The service stops itself when there is nothing to listen to, and asks right away.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_process_knows_at_once_that_it_has_machines() {
     let phone = Arc::new(FakePhone::default());
@@ -400,7 +386,6 @@ async fn a_new_process_knows_at_once_that_it_has_machines() {
     let says = || phone.0.lock().unwrap().says.clone();
     let _link = Box::leak(Box::new(Link::start(phone.clone(), vec![paired])));
     assert!(says().is_some());
-    // Its key is gone, and only the user can change that.
     let again = "127.0.0.1 has to be paired again";
     until(again, async || {
         (says().as_deref() == Some(again)).then_some(())
@@ -411,7 +396,6 @@ async fn a_new_process_knows_at_once_that_it_has_machines() {
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
 
-    /// A yes in a notification must not cover something that the notification left out.
     #[test]
     fn a_notice_that_can_be_answered_shows_everything(
         title in "[a-z …(]{1,40}",
@@ -419,7 +403,6 @@ proptest! {
     ) {
         let (text, complete) = everything_allowed(&title, detail.as_deref());
         if complete {
-            // What could deceive the reader is spelled out.
             let odd = |c: char| c.is_control() && c != '\n' || c == '\u{202e}';
             let shown = |part: &str| {
                 let mut words = part.split(|c: char| c.is_whitespace() || odd(c));

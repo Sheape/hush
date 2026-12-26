@@ -1,5 +1,3 @@
-//! What a client knows, and how a UI reads it.
-
 use crate::lock;
 use hush_core::{event::Event, fleet::MachineSample, ids::*, state::State};
 use hush_protocol::DaemonRun;
@@ -13,22 +11,15 @@ use tokio::sync::{Notify, watch};
 
 use super::Status;
 
-/// Two minutes at one a second.
 const SAMPLES_KEPT: usize = 120;
-/// A job log longer than this loses its beginning.
 const LOG_MAX: usize = 2 << 20;
 
-/// Everything a client knows about its daemon.
 #[derive(Debug, Default)]
 pub struct View {
     pub state: State,
-    /// Set once connected.
     pub daemon: Option<DaemonInfo>,
-    /// Watched threads whose transcript is loaded back to its first item.
     pub complete: BTreeSet<ThreadId>,
-    /// Recent readings per machine, oldest first, while the fleet is watched.
     pub samples: BTreeMap<MachineId, VecDeque<MachineSample>>,
-    /// Output of the jobs being followed.
     pub logs: BTreeMap<JobId, JobLog>,
 }
 
@@ -41,7 +32,6 @@ pub struct DaemonInfo {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct JobLog {
-    /// Bytes of output missing from the front of `text`.
     pub start: u64,
     pub text: String,
 }
@@ -51,7 +41,6 @@ impl JobLog {
         self.start + self.text.len() as u64
     }
 
-    /// Returns false, changing nothing, if output before `offset` is missing.
     pub(super) fn add(&mut self, offset: u64, text: &str) -> bool {
         let Some(known) = self.end().checked_sub(offset) else {
             return false;
@@ -84,8 +73,6 @@ impl View {
         samples.push_back(sample);
     }
 
-    /// Replace the state but keep transcripts on screen, except of threads that are
-    /// gone. Returns the old state, which can take a while to free.
     #[must_use = "drop it after releasing the lock"]
     pub(super) fn reset(&mut self, state: State) -> State {
         let mut old = std::mem::replace(&mut self.state, state);
@@ -100,12 +87,9 @@ impl View {
     }
 }
 
-/// A part of the [`View`] that changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Topic {
-    /// The state was replaced: redraw all of it.
     Everything,
-    /// The connection's [`Status`].
     Status,
     Projects,
     Threads,
@@ -129,7 +113,6 @@ impl Topic {
         match event {
             Event::Project { .. } => Self::Projects,
             Event::Thread { .. } => Self::Threads,
-            // These take more than one kind of thing with them.
             Event::ThreadDeleted { .. } | Event::MachineRemoved { .. } => Self::Everything,
             Event::Agent { .. } => Self::Agents,
             Event::Item { item } => Self::Transcript(item.thread),
@@ -146,7 +129,6 @@ impl Topic {
     }
 }
 
-/// Topics that changed since the last look.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Changes(BTreeSet<Topic>);
 
@@ -168,8 +150,6 @@ impl FromIterator<Topic> for Changes {
     }
 }
 
-/// One listener's changes. They pile up as a set, not a queue, so a listener that
-/// looks rarely misses nothing and costs nothing.
 pub struct Updates(Arc<Subscriber>);
 
 #[derive(Default)]
@@ -179,8 +159,6 @@ struct Subscriber {
 }
 
 impl Updates {
-    /// Wait for something to change. The first call returns at once with
-    /// [`Topic::Everything`]. `None` once the connection has been dropped.
     pub async fn next(&mut self) -> Option<Changes> {
         loop {
             {
@@ -196,13 +174,11 @@ impl Updates {
         }
     }
 
-    /// What changed since the last look, for a UI that checks once per frame.
     pub fn take(&mut self) -> Changes {
         Changes(std::mem::take(&mut lock(&self.0.state).0))
     }
 }
 
-/// Read access to the [`View`]. Hold it for as long as a frame takes, not longer.
 pub struct ViewRef<'a>(RwLockReadGuard<'a, View>);
 
 impl Deref for ViewRef<'_> {
@@ -231,11 +207,6 @@ impl Shared {
         ViewRef(self.view.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Change the view. Only the connection's task calls this.
-    ///
-    /// It tries for the lock instead of queueing for it, so a reader never waits
-    /// behind a writer that waits for another reader, and a thread that reads twice
-    /// at once cannot deadlock. The cost is that the network waits for the UI.
     pub async fn update<R>(&self, change: impl FnOnce(&mut View) -> R) -> R {
         loop {
             match self.view.try_write() {

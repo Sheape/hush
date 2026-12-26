@@ -1,11 +1,6 @@
 use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
 use hush_core::harness::HarnessKind;
 
-/// hush's own mark for a harness, not a vendor's logo. Show the harness's name on
-/// hover, or beside it.
-///
-/// Two nested Cs, an open codex, a ball that floats, a pen stroke, open brackets, a
-/// circle and its diameter, and water getting deeper.
 #[derive(IntoElement)]
 pub struct HarnessGlyph {
     kind: HarnessKind,
@@ -14,7 +9,6 @@ pub struct HarnessGlyph {
 }
 
 impl HarnessGlyph {
-    /// 16 px, in the text colour of quiet things.
     pub fn new(kind: HarnessKind) -> Self {
         Self {
             kind,

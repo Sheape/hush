@@ -17,8 +17,6 @@ use hush_core::{
 
 use proptest::prelude::*;
 
-// Recordings.
-
 fn decoder_with(trusted: &[&str], permission: Permission) -> Decoder {
     let trusted = trusted.iter().map(|s| s.to_string()).collect();
     Decoder::new("/Users/dev/project".into(), trusted, permission)
@@ -28,7 +26,6 @@ fn decoder() -> Decoder {
     decoder_with(&[], Permission::Ask)
 }
 
-/// Replay both directions of a recording, then end the process.
 fn replay_with(mut decoder: Decoder, name: &str) -> Vec<Event> {
     let mut events = vec![Event::Process { pid: 1 }];
     for line in fixture(&format!("codex/{name}.jsonl")) {
@@ -47,7 +44,6 @@ fn replay(name: &str) -> Vec<Event> {
     replay_with(decoder(), name)
 }
 
-/// The last state of every tool call.
 fn calls(events: &[Event]) -> Vec<ToolCall> {
     let mut calls: Vec<ToolCall> = vec![];
     for event in events {
@@ -71,7 +67,6 @@ fn outcomes(events: &[Event]) -> Vec<TurnOutcome> {
     ends.collect()
 }
 
-/// Usage of the main agent or of one subagent, after checking that keys are unique.
 fn used(events: &[Event], who: Option<&str>) -> (usize, Tokens) {
     let mut keys = vec![];
     let mut sum = Tokens::default();
@@ -145,7 +140,6 @@ fn a_command_shows_all_its_output_and_exit_code() {
         call.title,
         r#"printf "one\n"; sleep 2; printf "two\n"; ls nope"#
     );
-    // The first line never came as a delta.
     assert_eq!(
         call.output,
         "one\ntwo\nls: nope: No such file or directory\n"
@@ -255,8 +249,6 @@ fn usage_counts_each_response_once() {
     let (count, tokens) = used(&replay("two_turns"), None);
     assert_eq!((count, tokens.input + tokens.cache_read), (2, 24_198));
 
-    // Resuming and forking repeat the count of an earlier turn. Only the turn that ran
-    // here counts, though the context is known from the start.
     let events = replay("resume_fork_read_delete");
     let expected = Tokens {
         input: 21,
@@ -315,11 +307,9 @@ fn mcp_calls_and_their_approval() {
     };
     let events = replay("mcp_tool_approval");
     assert_eq!(requests(&events)[0].1, expected);
-    // Codex names the tool, but not which call of it.
     assert_eq!(asked_about(&events), [None]);
 }
 
-/// The replies sent without asking the user, checking that nobody was asked.
 fn automatic(mut decoder: Decoder, name: &str) -> Vec<Value> {
     let mut replies = vec![];
     for line in fixture(&format!("codex/{name}.jsonl")) {
@@ -345,7 +335,6 @@ fn permissions_settle_requests_without_asking() {
     let tool = "mcp_tool_approval";
     assert_eq!(automatic(trusted, tool), std::slice::from_ref(&accept));
     assert_eq!(automatic(with(Permission::Full), tool), [accept]);
-    // Reading may need a tool that changes nothing here, so Plan lets the user decide.
     assert_eq!(
         requests(&replay_with(with(Permission::Plan), tool)).len(),
         1
@@ -360,12 +349,10 @@ fn permissions_settle_requests_without_asking() {
         assert_eq!(requests(&asked).len(), 1);
     }
 
-    // A real question reaches the user even from a trusted server.
     let trusted = decoder_with(&["hush_fixture"], Permission::Full);
     assert_eq!(requests(&replay_with(trusted, "mcp_elicitation")).len(), 1);
 }
 
-/// Replay until Codex asks something, answer it, and return the question and reply.
 fn ask(name: &str, answer: Answer) -> (RequestBody, Value) {
     let mut decoder = decoder();
     for line in fixture(&format!("codex/{name}.jsonl")) {
@@ -600,7 +587,6 @@ fn a_subagent_may_outlive_the_turn_but_not_the_session() {
     decoder.stop();
     decoder.to_stop.clear();
     events.extend(decoder.decode(&send("turn/completed", turn(&main, "completed"))));
-    // A stop reaches a subagent that only starts afterwards.
     events.extend(decoder.decode(&send("turn/started", turn(&child, "inProgress"))));
     assert_eq!(decoder.to_stop, [(child.clone(), "t".to_string())]);
     let item = json!({"type": "commandExecution", "id": "c", "command": "ls"});
@@ -679,9 +665,6 @@ fn an_overruled_reviewer_is_reported() {
     assert!(notices(&events)[0].contains("auto review"));
 }
 
-// Account.
-
-/// The response to the request with this method.
 fn response(method: &str) -> Value {
     let lines = fixture("codex/account_rate_limits_models.jsonl");
     let asked = lines.iter().find(|l| l["msg"]["method"] == method).unwrap();
@@ -695,7 +678,6 @@ fn response(method: &str) -> Value {
 fn plan_limits_are_named_by_length() {
     let limits = limits::Limits::read(&response("account/rateLimits/read")).plan_limits();
     assert_eq!(limits.plan.as_deref(), Some("Pro"));
-    // This account's only window is weekly, and comes first.
     let [week] = &limits.windows[..] else {
         panic!("{:?}", limits.windows);
     };
@@ -745,7 +727,6 @@ fn account_and_models() {
     ];
     assert_eq!(astra.efforts, known);
 
-    // hush can price every model offered, bar the two without a published price.
     let tokens = Tokens {
         input: 1,
         ..Tokens::default()
@@ -756,8 +737,6 @@ fn account_and_models() {
     let unpriced: Vec<_> = unpriced.map(|m| m.id.as_str()).collect();
     assert_eq!(unpriced, ["gpt-reserve", "codex-auto-review"]);
 }
-
-// What hush sends.
 
 fn launch(program: &Path, dir: &Path) -> Launch {
     Launch {
@@ -804,7 +783,6 @@ fn threads_open_read_only_with_the_user_as_reviewer() {
     assert_eq!(params["threadId"], "t1");
     assert_eq!(params["excludeTurns"], true);
     assert_eq!(params["model"], "gpt-6-luna");
-    // Even with full access: the sandbox here decides about the trust entry.
     assert_eq!(params["sandbox"], "read-only");
     assert_eq!(params["developerInstructions"], "Be brief.");
     let server = json!({"command": "/bin/hush", "args": ["mcp"], "env": {"KEY": "v"}});
@@ -846,16 +824,12 @@ fn log_lines_lose_their_colours() {
     assert_eq!(last_line(log), "2026 ERROR bad key");
 }
 
-// A stand-in for Codex.
-
 const OPENED: &str = r#"result=dict(thread=dict(id="T"), model="fake-1", reasoningEffort="low")"#;
 
 async fn fake(script: &str) -> (Session, tempfile::TempDir) {
     fake_opening(OPENED, script, None).await
 }
 
-/// Answers the handshake, with `opened` for the thread, then runs `script` for every
-/// message with `m` as message.
 async fn fake_opening(
     opened: &str,
     script: &str,
@@ -894,7 +868,6 @@ for line in iter(sys.stdin.readline, ""):
     (session.unwrap(), dir)
 }
 
-/// The messages with this method that hush sent to the stand-in.
 fn received(dir: &tempfile::TempDir, method: &str) -> Vec<Value> {
     let text = std::fs::read_to_string(dir.path().join("sent.jsonl")).unwrap();
     let all = text.lines().map(|l| serde_json::from_str(l).unwrap());
@@ -922,7 +895,6 @@ proptest! {
 
     #[test]
     fn turns_never_mix(rounds in rounds(&["ok", "swift"], &["hang"])) {
-        // The answer to an interrupt comes with the next prompt.
         let script = r#"
 at = globals().setdefault("at", dict(n=0, running=None, owed=[]))
 def turn(what, **more): event("turn/" + what, turn=dict(id=at["running"], **more))
@@ -945,8 +917,6 @@ if method == "turn/interrupt" and m["params"]["turnId"] == at["running"]:
     }
 }
 
-/// Codex starts a subagent's thread and its turn separately, so a stop and even the
-/// next prompt can come in between.
 #[tokio::test]
 async fn a_subagent_that_starts_after_the_next_prompt_is_still_stopped() {
     let script = r#"
@@ -1054,7 +1024,6 @@ if method == "thread/backgroundTerminals/terminate":
     events.extend(close(&mut session).await);
     check_contract(&events);
     assert_eq!(calls(&events)[0].status, ToolStatus::Cancelled);
-    // Not the one an earlier turn left running on purpose.
     let ended = received(&dir, "thread/backgroundTerminals/terminate");
     let params: Vec<_> = ended.iter().map(|m| &m["params"]).collect();
     assert_eq!(params, [&json!({"threadId": "T", "processId": "2"})]);
@@ -1182,7 +1151,6 @@ if method == "turn/start":
     assert_eq!(sent, expected.map(|(m, e)| (json!(m), json!(e))));
 }
 
-/// Codex has no way back to a default it did not name, and says nothing about it.
 #[tokio::test]
 async fn a_choice_that_cannot_be_withdrawn_is_reported_with_what_stays() {
     let script = r#"
@@ -1194,7 +1162,6 @@ if method == "turn/start":
     let (mut session, dir) = fake_opening(OPENED, script, first).await;
     let high = Some(Effort::High);
     let mut told = vec![];
-    // Before the first turn the thread has the model it was opened with.
     collect(&mut session, |e| matches!(e, Event::Ready { .. })).await;
     for asked in [
         choice(None, None),
@@ -1247,7 +1214,6 @@ async fn a_thread_that_does_not_open_ends_the_session() {
     say(&session, "hi").await;
     let events = collect(&mut session, closed).await;
     check_contract(&events);
-    // The prompt may arrive before or after the refusal.
     assert!(
         outcomes(&events)
             .iter()
@@ -1257,15 +1223,12 @@ async fn a_thread_that_does_not_open_ends_the_session() {
     assert_eq!(events.last(), Some(&Event::Closed { error }));
 }
 
-// The real thing.
-
 fn cheap(launch: &mut Launch, permission: Permission) {
     launch.spec.model = Some("gpt-6-luna".into());
     launch.spec.effort = Some(Effort::Low);
     launch.spec.permission = permission;
 }
 
-/// Say something, wait for the turn to end and check that it completed.
 async fn turn(session: &mut Session, text: &str) -> Vec<Event> {
     say(session, text).await;
     let events = collect(session, ended).await;
@@ -1280,8 +1243,6 @@ async fn close(session: &mut Session) -> Vec<Event> {
     events
 }
 
-/// The user's settings as a hash, because they may hold secrets and a failing
-/// assertion prints what it compares.
 fn config_hash() -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let home = std::env::var_os("CODEX_HOME").map(PathBuf::from);
@@ -1299,7 +1260,6 @@ fn config_hash() -> u64 {
 async fn live_text_and_resume_leave_the_users_config_alone() {
     let before = config_hash();
     let codex = Codex::default();
-    // The two permissions whose sandbox would make Codex trust the project.
     let (mut session, _dir) = live(&codex, |l| cheap(l, Permission::AcceptEdits)).await;
     let mut events = turn(&mut session, "Remember the word teal. Reply with just: ok").await;
     events.extend(close(&mut session).await);
@@ -1320,7 +1280,6 @@ async fn live_text_and_resume_leave_the_users_config_alone() {
     events.extend(close(&mut session).await);
     check_contract(&events);
     assert_eq!(texts(&events).join(" ").to_lowercase(), "teal");
-    // The first session's response was not counted again.
     assert_eq!(used(&events, None).0, 1);
     assert_eq!(config_hash(), before);
 }
@@ -1465,7 +1424,6 @@ async fn live_probe_and_limits() {
     assert!(!limits.windows.is_empty() && limits.account.is_some());
 }
 
-/// As Codex joins a command line.
 fn quoted(script: &str) -> String {
     format!("'{}'", script.replace('\'', "'\"'\"'"))
 }
@@ -1486,7 +1444,6 @@ fn approvals_show_everything() {
             ask("item/commandExecution/requestApproval", Value::Null, params)
         });
     }
-    // This runs `rm` before the shell that `bash -lc` starts.
     let RequestBody::Approval { title, .. } = ask(
         "item/commandExecution/requestApproval",
         Value::Null,

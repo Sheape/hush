@@ -1,5 +1,3 @@
-//! Above the table: which days, the totals with what they mean, and the bars.
-
 use super::{
     chart, days,
     ledger::{Measure, Sums},
@@ -59,7 +57,6 @@ impl Kind {
     }
 }
 
-/// The kinds there is any usage of.
 pub fn kinds(sums: &Sums) -> impl Iterator<Item = Kind> + use<> {
     let sums = *sums;
     [Kind::Paid, Kind::Covered, Kind::Unclear]
@@ -97,7 +94,7 @@ fn figure(label: &str, value: String, detail: String, widest: f32, cx: &App) -> 
 fn costs(tab: &SpendingTab, cx: &App) -> Vec<AnyElement> {
     let mut shown: Vec<Kind> = kinds(&tab.whole.total).collect();
     if !shown.contains(&Kind::Paid) {
-        shown.insert(0, Kind::Paid); // "nothing" is good to know
+        shown.insert(0, Kind::Paid);
     }
     let figure = |kind: Kind| {
         let total = kind.of(&tab.shown.total);
@@ -123,7 +120,6 @@ fn tokens(tab: &SpendingTab, cx: &App) -> Vec<AnyElement> {
     ]
 }
 
-/// Only what is on screen gets explained.
 pub fn explanation(total: &Sums) -> Option<String> {
     let all = [total.paid, total.covered, total.unclear];
     let mut parts = Vec::new();
@@ -144,7 +140,6 @@ pub fn summary(
     let measure = tab.measure();
     let title: SharedString = match tab.day {
         Some(day) => days::long(day).into(),
-        // While a new choice is being asked for, the old one is still what is shown.
         None => format!("Last {} days", tab.days().len()).into(),
     };
     let button = |id, icon, tooltip, action: &dyn Action| {
@@ -254,7 +249,6 @@ pub fn summary(
         })
 }
 
-/// How the bars tell apart who pays.
 fn kinds_legend(total: &Sums, cx: &App) -> impl IntoElement {
     let color = cx.theme().muted_foreground;
     h_flex()

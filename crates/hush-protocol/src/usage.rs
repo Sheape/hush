@@ -1,5 +1,3 @@
-//! Usage history for charts.
-
 use hush_core::{harness::HarnessKind, ids::*, time::Timestamp, usage::UsageTotal};
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +6,6 @@ pub struct Query {
     pub from: Timestamp,
     pub to: Timestamp,
     pub by: Vec<Group>,
-    /// For day boundaries: the viewer's offset from UTC.
     #[serde(default)]
     pub utc_offset_secs: i32,
     #[serde(default)]
@@ -30,11 +27,9 @@ pub enum Group {
     OnPlan,
 }
 
-/// One combination of the requested groups; the others are `None`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Row {
-    /// `YYYY-MM-DD` in the viewer's time zone.
     pub day: Option<String>,
     pub harness: Option<HarnessKind>,
     pub model: Option<String>,
@@ -42,8 +37,6 @@ pub struct Row {
     pub machine: Option<MachineId>,
     pub thread: Option<ThreadId>,
     pub agent: Option<AgentId>,
-    /// Whether a subscription covers it. `None` also when grouped by it but the
-    /// harness did not say.
     pub on_plan: Option<bool>,
     pub total: UsageTotal,
 }

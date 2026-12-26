@@ -1,5 +1,3 @@
-//! Check the environment delivered by the offline runner, before any test setup.
-
 #[path = "support/fake_ssh.rs"]
 mod fake_ssh;
 

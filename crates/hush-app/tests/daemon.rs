@@ -1,5 +1,3 @@
-//! The app's fleet model against real servers, over a socket and over TCP.
-
 #[path = "../../hush-net/tests/common/mod.rs"]
 mod common;
 
@@ -22,7 +20,6 @@ use std::{
 use tokio::runtime::Runtime;
 
 fn start(server: &Fixture, dir: &Path, cx: &mut TestAppContext) {
-    // Real threads wake these tests, so the deterministic executor may park.
     cx.executor().allow_parking();
     let prefs = Prefs::load(dir.join("app.json"));
     let secrets = Secrets::File(dir.join("tokens.json"));
@@ -35,7 +32,6 @@ fn start(server: &Fixture, dir: &Path, cx: &mut TestAppContext) {
 fn until(cx: &mut TestAppContext, what: &str, holds: impl Fn(&App) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        // GPUI's timers are fake here, the network's are real.
         cx.executor().advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
         if cx.update(|cx| holds(cx)) {
@@ -125,7 +121,6 @@ async fn a_paired_daemon_is_remembered_until_forgotten(cx: &mut TestAppContext) 
     };
     until(cx, "threads of both show", both);
 
-    // As after a restart: the token comes from the file.
     start(&server, dir.path(), cx);
     until(cx, "both connect again", both);
     let id = cx.update(|cx| cx.fleet().thread(other.thread).unwrap().daemon);

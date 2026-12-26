@@ -1,6 +1,3 @@
-//! What a thread is about: its title, how its agents work together, where, and the
-//! issues and pull requests it belongs to.
-
 use super::{
     AddLink, Focused, RenameThread, ShowChat, ShowMap, ShowPage, StopEverything, View, forms,
     is_active, stop_everything,
@@ -36,9 +33,7 @@ use hush_core::{
 };
 use hush_protocol::Request;
 
-/// Fixed, so that nothing below moves when links come and go.
 pub const HEIGHT: f32 = 62.;
-/// Below this, the tabs are only their icons.
 const NARROW: Pixels = px(620.);
 
 pub struct Header {
@@ -46,11 +41,8 @@ pub struct Header {
     focused: Entity<Focused>,
     chips: ScrollHandle,
     details: bool,
-    /// Of the tabs, for the arrow keys.
     tabs: [FocusHandle; 3],
-    /// Answers that came while the user looked at something else.
     unread: usize,
-    /// While the title is being changed.
     title: Option<(Entity<InputState>, Subscription)>,
     _subscriptions: [Subscription; 3],
 }
@@ -165,7 +157,6 @@ impl Header {
                 .aria_label(format!("{label}{more}"))
                 .track_focus(&self.tabs[at])
                 .children(note)
-                // Without words it has a tooltip already.
                 .when(!narrow && !touch, |this| {
                     this.tooltip(move |window, cx| {
                         let tip = match view {
@@ -241,7 +232,6 @@ impl Header {
             .update(cx, |focused, cx| focused.show(view, thread, cx));
     }
 
-    /// Let the user change the title in place.
     pub fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(title) = cx.fleet().thread(self.thread).map(|t| t.title.clone()) else {
             return;
@@ -343,7 +333,6 @@ fn explain(mode: &Orchestration) -> &'static str {
     }
 }
 
-/// Where an agent works. hush only shows it.
 pub fn place(checkout: &Checkout, folder: &str) -> AnyElement {
     let (icon, what) = if checkout.worktree {
         (IconName::FolderGit2, "Worktree")
@@ -361,12 +350,10 @@ pub fn place(checkout: &Checkout, folder: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// Something about the thread that is only there to be read.
 fn quiet(id: &'static str) -> Stateful<Div> {
     h_flex().flex_none().text_size(rems(0.8)).id(id)
 }
 
-/// How its agents work together, and how far a review has come.
 fn mode(thread: &Thread) -> String {
     let mode = &thread.orchestration;
     match (mode, &thread.run) {
@@ -377,7 +364,6 @@ fn mode(thread: &Thread) -> String {
     }
 }
 
-/// A link opens in the browser. Its menu changes it.
 fn link(at: usize, link: &Link, thread: ThreadId, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let icon = match link.kind() {
@@ -459,10 +445,8 @@ fn link(at: usize, link: &Link, thread: ThreadId, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Lets chips fade out at an edge that hides more of them.
 fn fades(chips: &ScrollHandle, background: Hsla) -> impl IntoElement + use<> {
     let chips = chips.clone();
-    // Drawn after them, so it knows how far they reach in this very frame.
     canvas(
         |_, _, _| {},
         move |area, _, window, _| {
@@ -526,7 +510,6 @@ impl Header {
                     .into_any_element(),
             ];
             let lanes = matches!(thread.orchestration, Orchestration::Lanes { .. });
-            // Each lane has its own, shown above it.
             let agent = (!lanes).then(|| self.focused.read(cx).recipient(thread.lead));
             if let Some(agent) = agent.and_then(|id| fleet.agent(id))
                 && let Some(checkout) = &agent.checkout
@@ -625,7 +608,6 @@ impl Header {
                     .flex_none()
                     .icon(IconName::Plus)
                     .accessibility_label("Link an issue or pull request")
-                    // Say what it is for until there is an example beside it.
                     .when(alone, |this| this.label("Link"))
                     .tooltip_with_action("Link an issue or pull request", &AddLink, None)
                     .on_click(move |_, window, cx| forms::link(id, None, window, cx)),

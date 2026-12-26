@@ -1,5 +1,3 @@
-//! Accepting connections.
-
 use super::{
     Error, Inner, auth,
     conn::{self, Peer},
@@ -22,15 +20,10 @@ use tokio::{
     time::Instant,
 };
 
-/// Connections of one listener that have not authenticated yet. More are turned
-/// away, so nobody can use up the daemon's file descriptors without a token.
 const MAX_WAITING: usize = 64;
-/// Of those, how many may come from one address, so that one cannot take all places.
 const MAX_WAITING_EACH: usize = 8;
-/// How often to log that connections are turned away.
 const COMPLAIN_EVERY: Duration = Duration::from_secs(60);
 
-/// Who is waiting to authenticate.
 #[derive(Clone, Default)]
 struct Waiting(Arc<Mutex<Vec<Peer>>>);
 
@@ -56,7 +49,6 @@ impl Waiting {
     }
 }
 
-/// A place among those waiting, given up when dropped.
 pub struct Place {
     waiting: Waiting,
     peer: Peer,
@@ -71,7 +63,6 @@ impl Drop for Place {
     }
 }
 
-/// The claim on a socket path. Dropping it removes the socket, then the claim.
 struct Claim {
     socket: PathBuf,
     _lock: File,
@@ -84,7 +75,6 @@ impl Drop for Claim {
 }
 
 fn claim(path: &Path) -> Result<Claim, Error> {
-    // Before anything is created. The system's own message names a constant in C.
     if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {
         return Err(Error::PathTooLong(path.into()));
     }
@@ -120,7 +110,6 @@ fn claim(path: &Path) -> Result<Claim, Error> {
         TryLockError::Error(e) => Error::io(locking())(e),
     })?;
 
-    // With the lock held, whatever is at the path was left by a daemon that died.
     match fs::symlink_metadata(path) {
         Ok(found) if !found.file_type().is_socket() => {
             return Err(Error::NotASocket(path.into()));
@@ -175,7 +164,6 @@ pub async fn tcp(server: &Arc<Inner>, addr: SocketAddr) -> Result<SocketAddr, Er
 enum Listener {
     Unix {
         listener: UnixListener,
-        /// The user this daemon runs as.
         me: u32,
         _claim: Claim,
     },
@@ -187,8 +175,6 @@ impl Listener {
         match self {
             Self::Unix { listener, me, .. } => {
                 let (stream, _) = listener.accept().await?;
-                // The permissions already keep others out; this also covers file
-                // systems that ignore them.
                 let them = stream.peer_cred()?.uid();
                 if them != *me && them != 0 {
                     return Err(io::ErrorKind::PermissionDenied.into());
@@ -197,7 +183,6 @@ impl Listener {
             }
             Self::Tcp(listener) => {
                 let (stream, peer) = listener.accept().await?;
-                // Fails if the other side has already hung up, which reading will show.
                 let _ = stream.set_nodelay(true);
                 Ok((Box::new(stream), Peer::Tcp(peer.ip())))
             }
@@ -212,7 +197,6 @@ fn is_gone(error: &io::Error) -> bool {
     )
 }
 
-/// Serve what `listener` accepts until the server stops.
 fn serve(server: &Arc<Inner>, listener: Listener) {
     let owner = server.clone();
     let task = tokio::spawn(async move {
@@ -234,11 +218,8 @@ fn serve(server: &Arc<Inner>, listener: Listener) {
                         tracing::warn!(?peer, "too many connections are waiting to sign in");
                     }
                 }
-                // Whoever only looks whether a daemon is there hangs up at once. macOS then
-                // calls the connection an invalid argument.
                 Err(error) if is_gone(&error) => {}
                 Err(error) => {
-                    // Usually out of file descriptors, which passes.
                     tracing::warn!(%error, "cannot accept a connection");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }

@@ -1,5 +1,3 @@
-//! The tools hush gives agents over MCP, and the text that explains them.
-
 use super::{Answered, Hub};
 use hush_core::{
     agent::*,
@@ -15,7 +13,6 @@ use hush_protocol::{AgentTool, ErrorCode, Failure, Response, ToolSpec};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
-/// A `wait_agents` call that has not been answered yet.
 pub(super) struct Wait {
     pub caller: AgentId,
     agents: Vec<AgentId>,
@@ -23,19 +20,14 @@ pub(super) struct Wait {
     reply: Answered,
 }
 
-/// Under the shortest MCP tool timeout among the harnesses, which is 60 s.
 const MAX_WAIT: Duration = Duration::from_secs(45);
 
-/// Everything an agent leaves in the state goes to every client that connects, and what
-/// does not fit into one message to them would lock the user out.
 const MAX_CALL: usize = 64 << 10;
 const MAX_NOTE: usize = 16 << 10;
 const MAX_LINKS: usize = 50;
 const MAX_TASKS: usize = 100;
-/// Of the messages waiting for one agent.
 const MAX_QUEUED: usize = 256 << 10;
 
-/// Said in every result of `spawn_agent`, because that is when models are tempted.
 const NEXT: &str = "It works in the background and its result will be sent to you when it \
      finishes. Do not poll or sleep. Carry on with other work, or end your turn if there is none.";
 
@@ -51,13 +43,11 @@ impl Hub {
         if let Some((token, _)) = self.tokens.iter().find(|(_, a)| **a == id) {
             return token.clone();
         }
-        // Two UUIDv4s from the system's random source: 244 bits.
         let token = format!("{}{}", random_id(), random_id());
         self.tokens.insert(token.clone(), id);
         token
     }
 
-    /// Which tools an agent gets, and instructions on when to use them.
     pub(super) fn offered_tools(&self, id: AgentId) -> (Vec<ToolSpec>, String) {
         let Some(agent) = self.state.agents.get(&id) else {
             return (vec![], String::new());
@@ -126,7 +116,6 @@ impl Hub {
             _ => {}
         }
         tools.extend(common_tools());
-        // Harnesses cache this list at launch. Sharing can change during a turn.
         tools.push(read_page_tool());
         text.push_str(
             "\nThe user's machines form a fleet with a limited number of CPU cores. Before a \
@@ -143,7 +132,6 @@ impl Hub {
         (tools, text)
     }
 
-    /// The workers an agent may spawn, if any.
     fn spawning(&self, id: AgentId) -> Result<(&[AgentSpec], SpawnLimits), &'static str> {
         let agent = &self.state.agents[&id];
         let (workers, limits) = match &self.state.threads[&agent.thread].orchestration {
@@ -225,8 +213,6 @@ impl Hub {
         answer(reply, result);
     }
 
-    /// Why an agent may not use a tool that was not in its list. Models try what they know
-    /// from elsewhere.
     fn not_offered(&self, caller: AgentId, tool: &AgentTool) -> Option<String> {
         let who = match tool {
             AgentTool::Offered => return None,
@@ -246,15 +232,11 @@ impl Hub {
         (!known).then(|| format!("`{}` is only for {who}.", name.as_str().unwrap_or_default()))
     }
 
-    /// Whether the user stopped it or its harness is gone. A call it made before can still
-    /// be on its way, and must not start anything.
     fn is_stopped(&self, id: AgentId) -> bool {
         let status = self.state.agents[&id].status;
         let live = self.live.get(&id);
         status == AgentStatus::Stopped || live.is_none_or(|l| l.stopping)
     }
-
-    // Delegation -----------------------------------------------------------------
 
     pub(super) fn start_worker(
         &mut self,
@@ -324,8 +306,6 @@ impl Hub {
             cwd: parent.cwd.clone(),
             checkout: parent.checkout.clone(),
         };
-        // Recorded before the worktree exists, so that several spawned at once count
-        // towards the limits.
         self.commit_agent(agent);
         id
     }
@@ -357,12 +337,10 @@ impl Hub {
         }
         let project = PathBuf::from(&self.state.agents[&caller].cwd);
         let (path, branch) = self.worktree_place(id);
-        // Even if hush is cut off now, it must never work in its parent's folder.
         self.edit_agent(id, |a| a.cwd = path.display().to_string());
         self.spawn(
             async move { crate::git::add_worktree(&project, &path, &branch).await },
             move |hub, made| match made.map_err(|e| e.message).flatten() {
-                // Git can take long enough for the user to stop it or delete the thread.
                 _ if !hub.is_active(id) => {
                     answer(reply, Err("It was stopped before it started.".into()));
                 }
@@ -434,7 +412,6 @@ impl Hub {
                 })?,
         }
         .clone();
-        // An agent cannot hand out more freedom than it has.
         spec.permission = least(spec.permission, agent.spec.permission);
         self.check_spec(&spec)?;
         Ok(spec)
@@ -491,10 +468,8 @@ impl Hub {
             .any(|m| m.kind == MessageKind::Result && m.from == Some(child))
     }
 
-    /// Answer the waits whose agents have all finished, or whose time is up.
     pub(super) fn settle_waits(&mut self) {
         let now = Timestamp::now();
-        // A harness told to stop no longer listens, so results would be lost on it.
         let stopping = |id: &AgentId| self.live.get(id).is_some_and(|l| l.stopping);
         let (ready, waiting): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.waits).into_iter().partition(|w| {
@@ -504,9 +479,8 @@ impl Hub {
         self.waits = waiting;
         for wait in ready {
             if wait.reply.is_closed() || !self.state.agents.contains_key(&wait.caller) {
-                continue; // The results stay queued and arrive when its turn ends.
+                continue;
             }
-            // Reading a result here takes it off the queue, so it is not sent twice.
             let queued = &self.state.agents[&wait.caller].queued;
             let taken: Vec<Message> = queued
                 .iter()
@@ -561,7 +535,6 @@ impl Hub {
             .join("\n")
     }
 
-    /// Find an agent of the caller's thread by id or name.
     fn colleague(&self, caller: AgentId, wanted: &str) -> Result<AgentId, String> {
         let thread = self.state.agents[&caller].thread;
         let wanted = wanted.trim();
@@ -580,14 +553,12 @@ impl Hub {
             self.state.threads[&self.state.agents[&caller].thread].orchestration,
             Orchestration::Team { .. }
         );
-        // Lanes must stay independent, or comparing them means nothing.
         if !team && !related(to, caller) && !related(caller, to) {
             return Err(
                 "You can only message agents you started or the one that started you.".into(),
             );
         }
         let name = self.state.agents[&to].persona.name.clone();
-        // The user may have lowered the caller's permission since it started this one.
         let allowed = |a: AgentId| rank(self.state.agents[&a].spec.permission);
         if related(to, caller) && allowed(to) > allowed(caller) {
             return Err(format!(
@@ -628,8 +599,6 @@ impl Hub {
         self.interrupt(id);
         Ok(format!("Stopping {name}."))
     }
-
-    // The team board ----------------------------------------------------------------
 
     fn list_tasks(&self, caller: AgentId) -> String {
         let thread = self.state.agents[&caller].thread;
@@ -783,7 +752,6 @@ fn least(a: Permission, b: Permission) -> Permission {
     if rank(a) <= rank(b) { a } else { b }
 }
 
-/// Higher for more freedom.
 fn rank(permission: Permission) -> u8 {
     match permission {
         Permission::Plan => 0,
@@ -793,7 +761,6 @@ fn rank(permission: Permission) -> u8 {
     }
 }
 
-/// `codex` or `codex/gpt-6-luna`: what an agent calls a kind of worker.
 fn worker_name(spec: &AgentSpec) -> String {
     match &spec.model {
         Some(model) => format!("{}/{model}", spec.harness.slug()),
@@ -893,7 +860,6 @@ fn team_tools() -> Vec<ToolSpec> {
             &["task", "state"],
         ),
     ];
-    // A team member that may also delegate already has this one.
     tools.push(message_tool());
     tools
 }

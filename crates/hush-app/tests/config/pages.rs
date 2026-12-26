@@ -1,5 +1,3 @@
-//! The whole window on demo data, with the keyboard and the mouse.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Point, Size, TestAppContext, Window,
     WindowBounds, WindowOptions,
@@ -27,7 +25,6 @@ pub const LARGE: Size<gpui_kit::Pixels> = Size {
     height: px(900.),
 };
 
-/// The shell on the fleet that `connect` provides.
 pub async fn open(
     route: Route,
     wanted: Size<gpui_kit::Pixels>,
@@ -79,7 +76,6 @@ fn press(keys: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
     draw(window, cx);
 }
 
-/// Dialogs leave with an animation.
 async fn no_dialog(window: AnyWindowHandle, cx: &mut TestAppContext) {
     use gpui_kit::test::TestAppContextExt as _;
     cx.wait_for(window, Duration::from_secs(2), |window, cx| {
@@ -121,7 +117,6 @@ async fn a_conflict_is_applied_only_when_picked(cx: &mut TestAppContext) {
     let steps = runs.iter().flat_map(|run| &run.steps);
     let mut done = steps.filter(|s| s.state == StepState::Done);
     assert!(done.any(|step| step.change == "mcp/codex/issues"));
-    // Looked again by itself: what failed and what was not picked is still there.
     let after = config(cx, |config| {
         let accepted = config.review.as_ref().unwrap().accept();
         (accepted.total(), accepted.kept)
@@ -155,12 +150,10 @@ async fn the_keyboard_reaches_every_change(cx: &mut TestAppContext) {
     let window = open(Route::Config, LARGE, demo::install, cx).await;
     let conflicts = config(cx, |config| config.review.as_ref().unwrap().conflicts());
     act(window, cx, |window, cx| window.click("config-overview", cx));
-    // Down through everything, picking wherever there is a choice.
     for _ in 0..60 {
         press("down", window, cx);
         press("space", window, cx);
     }
-    // The last one was toggled again and again: an odd count leaves it on or off.
     let kept = config(cx, |config| config.review.as_ref().unwrap().accept().kept);
     assert!(kept <= 1, "{kept} of {conflicts} were never reached");
     press("up", window, cx);
@@ -198,7 +191,6 @@ async fn typing_and_saving_plans_again(cx: &mut TestAppContext) {
     let plan = config(cx, |config| {
         config.review.as_ref().unwrap().shares().to_vec()
     });
-    // From the row of a tool to its place in the text.
     click("row-Tool-just", window, cx);
     act(window, cx, |window, cx| window.input("# newer\n", cx));
     draw(window, cx);
@@ -264,12 +256,10 @@ async fn the_first_manifest_comes_from_a_machine_or_the_example(cx: &mut TestApp
         assert!(!config.import_notes.is_empty());
         assert!(config.review.is_some());
     });
-    // Remembered for the next start.
     let home: Option<hush_core::ids::MachineId> = cx.update(|cx| prefs::get("config_home", cx));
     assert!(home.is_some());
 }
 
-/// The commented lines of the example are as valid as the others.
 #[test]
 fn the_whole_example_is_valid() {
     let all: Vec<String> = config::EXAMPLE
@@ -295,14 +285,12 @@ async fn a_small_window_has_everything_too(cx: &mut TestAppContext) {
         assert!(window.try_find("config-overview").is_some());
         assert!(window.try_find("save-manifest").is_none(), "one at a time");
     });
-    // The way from a row to the text changes the tab.
     click("row-Harness-Claude Code", window, cx);
     act(window, cx, |window, _| {
         assert!(window.try_find("save-manifest").is_some());
     });
 }
 
-/// How often the views rendered while `f` ran.
 fn renders(
     views: &[&'static str],
     cx: &mut TestAppContext,
@@ -336,7 +324,6 @@ async fn agents_at_work_do_not_wake_these_pages(cx: &mut TestAppContext) {
     }
 }
 
-/// A keystroke, or a clock beside the button, must not draw the whole matrix again.
 #[gpui_kit::test]
 async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
     let window = open(Route::Config, LARGE, demo::install, cx).await;
@@ -346,7 +333,6 @@ async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(checked(cx), "now");
-    // Not with the keyboard: the test's own keys draw everything.
     let write = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             model::get(cx).update(cx, |config, cx| {
@@ -355,7 +341,6 @@ async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
-    // That there are unsaved edits is news for both.
     write(cx);
     let views = ["config_overview", "config_manifest"];
     let woken = renders(&views, cx, write);
@@ -382,8 +367,6 @@ async fn each_side_is_drawn_only_for_itself(cx: &mut TestAppContext) {
     assert_eq!(checked(cx), "1m");
 }
 
-// Settings ------------------------------------------------------------------------------
-
 fn tab(at: usize, window: AnyWindowHandle, cx: &mut TestAppContext) {
     act(window, cx, |window, cx| {
         window.within("settings-tabs").click(at, cx);
@@ -408,7 +391,6 @@ async fn appearance_changes_at_once_and_is_remembered(cx: &mut TestAppContext) {
     act(window, cx, |_, cx| {
         assert!(cx.theme().font_size > size);
         assert_eq!(theme::text_size(cx), TextSize::Largest);
-        // The other variant has it as well.
         theme::toggle(cx);
         assert!(cx.theme().is_dark() && cx.theme().font_size > size);
     });
@@ -421,7 +403,6 @@ async fn appearance_changes_at_once_and_is_remembered(cx: &mut TestAppContext) {
     act(window, cx, |_, cx| assert!(!cx.reduce_motion()));
 }
 
-/// The test platform's system is light and cannot be made to change.
 #[gpui_kit::test]
 async fn the_system_decides_only_when_told_to(cx: &mut TestAppContext) {
     let window = open(Route::Settings, LARGE, demo::install, cx).await;

@@ -1,5 +1,3 @@
-//! Choosing a message with the keys, to copy it.
-
 use super::{Transcript, draw, find, rows::What};
 use crate::{bind, fleet::FleetExt as _};
 use gpui_kit::{
@@ -24,16 +22,12 @@ pub fn init(cx: &mut App) {
 pub struct Picked {
     pub item: ItemId,
     focus: FocusHandle,
-    /// What had the focus before.
     back: Option<FocusHandle>,
-    /// The end was followed, and is again afterwards.
     followed: bool,
     _blur: Subscription,
 }
 
 impl Transcript {
-    /// Mark the latest message, or the first on screen of a reader further up, and let
-    /// the keys move the mark.
     pub fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let scroller = self.scroller.read(cx);
         let (up, top) = (scroller.is_scrolled_up(), scroller.logical_scroll_top());
@@ -115,7 +109,6 @@ impl Transcript {
         }
     }
 
-    /// While a message is being picked: takes the keys and says which there are.
     pub(super) fn picking(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let picked = self.picked.as_ref()?;
         let text = self.text_of(picked.item, cx).unwrap_or_default();

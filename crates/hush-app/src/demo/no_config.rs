@@ -1,5 +1,3 @@
-//! The demo on a phone, which has no Config page.
-
 use hush_core::event::Event;
 use hush_net::client::View;
 use hush_protocol::{ErrorCode, Failure, Request, Response};

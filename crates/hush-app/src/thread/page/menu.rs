@@ -1,6 +1,3 @@
-//! The list of what a line can become, opened with `/`, and of what can be done with
-//! blocks. Both are searched by writing.
-
 use super::{
     ThreadPage,
     block_editor::To,
@@ -22,7 +19,6 @@ use gpui_kit::{
 use hush_protocol::page::MediaKind;
 
 pub enum For {
-    /// A block with `/` at `start`. Without the sign, all of its words are searched for.
     Line {
         id: BlockId,
         start: usize,
@@ -37,7 +33,6 @@ pub struct Menu {
     query: String,
     at: usize,
     scroll: ScrollHandle,
-    /// Where it was opened, in the window.
     place: Point<Pixels>,
 }
 
@@ -55,9 +50,7 @@ enum Does {
 struct Entry {
     icon: IconName,
     label: &'static str,
-    /// How to write it without the menu.
     hint: &'static str,
-    /// Other words it is found by.
     words: &'static str,
     does: Does,
 }
@@ -275,7 +268,6 @@ impl ThreadPage {
         cx.notify();
     }
 
-    /// Follow what is written after the sign, and close once that is something else.
     pub(super) fn search(&mut self, cx: &mut Context<Self>) {
         let Some(Menu {
             what: For::Line { id, start, plain },
@@ -306,14 +298,12 @@ impl ThreadPage {
             menu.at = 0;
             menu.scroll.scroll_to_item(0);
         }
-        // `and/or` and paths are no search.
         if menu.entries().is_empty() && (plain || menu.query.contains(' ') || menu.query.len() > 12)
         {
             self.menu = None;
         }
     }
 
-    /// Returns whether the key was for the menu.
     pub(super) fn menu_key(
         &mut self,
         key: &str,
@@ -344,7 +334,6 @@ impl ThreadPage {
         true
     }
 
-    /// Letters for the menu of blocks, which has no field.
     pub(super) fn menu_letters(&mut self, letters: Option<&str>, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.menu else {
             return;
@@ -529,7 +518,6 @@ impl ThreadPage {
         Some(deferred(place).with_priority(1).into_any_element())
     }
 
-    /// An empty line below this block, with the menu open for it.
     pub(super) fn add_below(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_writing(cx) {
             return;

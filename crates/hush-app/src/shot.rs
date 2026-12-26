@@ -1,6 +1,3 @@
-//! The demo rendered offscreen: no window, no permission to record the screen. Real
-//! text shaping and real Metal (WGPU on Linux). For screenshots and measurements.
-
 use crate::{Assets, demo, prefs::Prefs, theme};
 use futures_util::FutureExt as _;
 use gpui_kit::{test::TestWindowExt as _, *};
@@ -12,7 +9,6 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// `build` returns the view to show, exactly as for `open_window`.
     pub fn open<V: Render>(
         size: Size<Pixels>,
         appearance: theme::Appearance,
@@ -21,7 +17,6 @@ impl Stage {
         Self::open_after(|_| {}, size, appearance, build)
     }
 
-    /// The same, with `before` run ahead of `hush_app::init`.
     pub fn open_after<V: Render>(
         before: impl FnOnce(&mut App),
         size: Size<Pixels>,
@@ -38,8 +33,6 @@ impl Stage {
             crate::init(Prefs::default(), cx);
             demo::install(cx);
             theme::set(appearance, cx);
-            // Transitions jump to their final state instead of being captured
-            // half way, or never advancing on the fake clock.
             cx.set_reduce_motion(true);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), size))),
@@ -58,7 +51,6 @@ impl Stage {
         stage
     }
 
-    /// Drive the UI: `window.click("send", cx)`, `window.input("hi", cx)`, ...
     pub fn act<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
         let result = self
             .cx
@@ -72,15 +64,12 @@ impl Stage {
         self.cx.update(|cx| f(cx))
     }
 
-    /// Run queued work, then draw. Several frames, because images decode in the
-    /// background on first use and overlays measure themselves before showing.
     pub fn settle(&mut self) {
         for _ in 0..4 {
             self.frame();
         }
     }
 
-    /// Run queued work, then draw once.
     pub fn frame(&mut self) {
         self.cx.run_until_parked();
         let _ = self
@@ -88,7 +77,6 @@ impl Stage {
             .update_window(self.window, |_, window, cx| window.render_frame(cx));
     }
 
-    /// Let the fake clock run and draw what changed, as a real window would.
     pub fn run(&mut self, by: Duration) {
         self.cx
             .update_window(self.window, |_, window, _| {
@@ -99,7 +87,6 @@ impl Stage {
         self.cx.run_until_parked();
     }
 
-    /// The screen's next refresh, so that animations move, `by` later.
     pub fn next_frame(&mut self, by: Duration) {
         let _ = self
             .cx
@@ -107,13 +94,11 @@ impl Stage {
         self.run(by);
     }
 
-    /// Advance GPUI timers without waiting.
     pub fn advance(&mut self, by: Duration) {
         self.cx.advance_clock(by);
         self.settle();
     }
 
-    /// The PNG is at the test platform's scale factor, 2x.
     pub fn save(&mut self, path: impl AsRef<Path>) -> Result<()> {
         self.cx.capture_screenshot(self.window)?.save(path)?;
         Ok(())

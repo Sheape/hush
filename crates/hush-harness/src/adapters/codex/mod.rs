@@ -1,9 +1,3 @@
-//! Codex, driven through one `codex app-server` per session: JSON-RPC over stdio.
-//! See `docs/research/codex.md`.
-//!
-//! Codex takes any model name and fails at the next turn if it does not know it, so
-//! hush can report such a model only as a failed turn, not as refused.
-
 mod decode;
 mod limits;
 mod requests;
@@ -35,7 +29,6 @@ use tokio::time::{Instant, sleep_until, timeout};
 const LOGIN: &str = "codex login";
 
 pub struct Codex {
-    /// How long a turn may take to stop once told to.
     stop_grace: Duration,
 }
 
@@ -58,13 +51,10 @@ impl Harness for Codex {
             interrupt: true,
             steer: true,
             approvals: true,
-            // From MCP servers. The model's own question tool exists only in Codex's
-            // plan mode, which hush does not use.
             questions: true,
             native_subagents: true,
             mcp: true,
             resume: true,
-            // Codex can, but a `Launch` cannot ask for it.
             fork: false,
             images: true,
             reports_cost: false,
@@ -116,7 +106,6 @@ impl Harness for Codex {
                     let login = LOGIN.into();
                     return Err(HarnessError::SignedOut { login });
                 }
-                // Only ChatGPT plans have these limits.
                 _ => return Ok(None),
             }
             let answer = client.call("account/rateLimits/read", json!({})).await?;
@@ -162,20 +151,15 @@ fn arguments() -> Vec<String> {
 fn hello() -> Value {
     json!({
         "clientInfo": {"name": "hush", "title": "Hush", "version": env!("CARGO_PKG_VERSION")},
-        // For `thread/backgroundTerminals`, without which an interrupted command cannot
-        // be ended. Nothing else hush relies on is experimental.
         "capabilities": {"experimentalApi": true, "requestAttestation": false},
     })
 }
 
-/// The request that opens the thread, as method and parameters.
 fn open_thread(launch: &Launch) -> (&'static str, Value) {
     let mut params = json!({
         "cwd": launch.cwd,
         "approvalPolicy": approval_policy(launch.spec.permission),
         "approvalsReviewer": "user",
-        // Anything freer here makes Codex mark the project as trusted in the user's
-        // config.toml. Each turn sets the sandbox it really gets.
         "sandbox": "read-only",
     });
     if let Some(model) = &launch.spec.model {
@@ -204,8 +188,6 @@ fn open_thread(launch: &Launch) -> (&'static str, Value) {
     }
 }
 
-/// What a turn runs with. Codex keeps these for later turns, so they are sent every
-/// time to be sure of them.
 fn turn_params(
     thread: &str,
     input: Value,
@@ -229,8 +211,6 @@ fn turn_params(
     params
 }
 
-/// Plan and Full must not bother the user, but `never` would also refuse MCP tools,
-/// hush's own among them. The decoder answers for them instead.
 fn approval_policy(permission: Permission) -> &'static str {
     match permission {
         Permission::Ask => "untrusted",
@@ -241,9 +221,6 @@ fn approval_policy(permission: Permission) -> &'static str {
 fn sandbox(permission: Permission) -> Value {
     match permission {
         Permission::Plan => json!({"type": "readOnly", "networkAccess": false}),
-        // Ask is not read-only either: "untrusted" asks before every edit and command
-        // that is not known to be harmless, and a read-only sandbox would then fail what
-        // the user just allowed and ask a second time.
         Permission::Ask | Permission::AcceptEdits => json!({
             "type": "workspaceWrite",
             "writableRoots": [],
@@ -270,7 +247,6 @@ fn effort_name(effort: Effort) -> &'static str {
     found.expect("every effort is listed").0
 }
 
-/// `None` for those hush has no name for, such as `ultra`.
 fn effort(name: &Value) -> Option<Effort> {
     let found = EFFORTS.iter().find(|(n, _)| name == n);
     found.map(|(_, effort)| *effort)
@@ -287,7 +263,6 @@ fn prompt_input(text: &str, images: &[PathBuf]) -> Value {
     images.chain([text_input(text)]).collect()
 }
 
-/// The answer also holds an email address and ids, which must not leave here.
 fn read_account(answer: &Value) -> AuthState {
     let account = &answer["account"];
     let method = match account["type"].as_str() {
@@ -321,7 +296,6 @@ fn read_model(model: &Value) -> Option<ModelInfo> {
     })
 }
 
-/// The end of Codex's log without its colours.
 fn last_line(stderr: &str) -> String {
     let line = stderr.lines().rfind(|l| !l.trim().is_empty());
     let mut plain = String::new();
@@ -335,8 +309,6 @@ fn last_line(stderr: &str) -> String {
     one_line(&plain, 300)
 }
 
-/// A short-lived app-server that answers questions about the account. It opens no
-/// thread, so it starts no MCP servers and spends nothing.
 struct Client {
     process: JsonProcess,
     next_id: i64,
@@ -425,11 +397,9 @@ enum Step {
     Open,
 }
 
-/// Why a session ends.
 enum End {
     Asked,
     Died,
-    /// Codex did not react in time, or cannot go on.
     Broken(String),
 }
 
@@ -443,17 +413,10 @@ struct Driver {
     open_by: Option<Instant>,
     next_id: i64,
     step: Step,
-    /// Model and effort Codex chose itself, to go back to when the user's choice is
-    /// withdrawn. Unknown if the session started with a choice.
     defaults: (Option<String>, Option<String>),
-    /// The model the thread was opened with.
     opened_as: Option<String>,
-    /// The choice Codex last heard. It has no way back to its defaults, so it stays
-    /// with this when it is not told anything else.
     keeps: ModelChoice,
-    /// A prompt that arrived before the thread was open.
     prompt: Option<Value>,
-    /// Messages for the running turn, held until Codex has said its id.
     steers: Vec<Value>,
 }
 
@@ -478,7 +441,6 @@ impl Driver {
                 (failed(&error), Some(error))
             }
             End::Died => {
-                // It may have said more before hush found that it no longer listens.
                 let rest = async {
                     while let Ok(Some(message)) = self.process.next().await {
                         let events = self.decoder.decode(&message);
@@ -530,7 +492,6 @@ impl Driver {
             if let Some(error) = self.decoder.fatal.take() {
                 return End::Broken(error);
             }
-            // Codex no longer reads, so it is about to end or already has.
             if done.is_err() {
                 return End::Died;
             }
@@ -565,7 +526,6 @@ impl Driver {
                     return Ok(());
                 };
                 self.send(reply).await?;
-                // Codex takes no reason with a refusal, so it follows as a message.
                 if let Answer::Deny { reason: Some(why) } = answer
                     && by_main
                     && !why.trim().is_empty()
@@ -590,8 +550,6 @@ impl Driver {
         Ok(())
     }
 
-    /// What Codex will run with when asked for `choice`: a default that hush does not
-    /// know cannot be asked for.
     fn possible(&self, mut choice: ModelChoice) -> ModelChoice {
         if choice.model.is_none() && self.opened_as.is_some() {
             choice.model = self.keeps.model.clone();
@@ -602,13 +560,11 @@ impl Driver {
         choice
     }
 
-    /// The default effort belongs to the model the thread was opened with.
     fn default_effort(&self, model: Option<&String>) -> Option<&str> {
         let default = self.defaults.1.as_deref();
         default.filter(|_| model == self.opened_as.as_ref())
     }
 
-    /// Send what the last message or command made possible.
     async fn follow_up(&mut self) -> std::io::Result<()> {
         for reply in std::mem::take(&mut self.decoder.replies) {
             self.send(reply).await?;
@@ -625,14 +581,12 @@ impl Driver {
             self.step = Step::Open;
             self.open_by = None;
             if let Some((model, effort)) = self.decoder.opened_with.take() {
-                // A new thread was given no effort. One that is resumed has its last one.
                 let is_default = self.launch.resume.is_none() || self.launch.spec.effort.is_none();
                 self.defaults = (
                     self.opened_as.is_none().then_some(model),
                     effort.filter(|_| is_default),
                 );
             }
-            // Live updates leave most fields out, so they need something to add to.
             self.request("account/rateLimits/read", json!({})).await?;
             if let Some(input) = self.prompt.take() {
                 self.start_turn(input).await?;
@@ -666,8 +620,6 @@ impl Driver {
                 self.decoder.refused.append(&mut self.steers);
             }
         }
-        // The turn ended just before, or takes no steering. `turn/start` begins a new
-        // turn or joins the running one, so the message is not lost.
         for input in std::mem::take(&mut self.decoder.refused) {
             self.start_turn(input).await?;
         }
@@ -706,7 +658,6 @@ impl Driver {
 
     async fn emit(&self, events: Vec<Event>) {
         for event in events {
-            // The daemon going away also closes `commands`, which ends the session.
             let _ = self.io.events.send(event).await;
         }
     }

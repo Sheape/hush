@@ -29,7 +29,6 @@ fn main() -> ExitCode {
     };
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         let prefs = match demo {
-            // Playing with the demo must not change the real app's settings.
             Some(_) => prefs::Prefs::default(),
             None => prefs::Prefs::load(prefs::default_file()),
         };
@@ -51,7 +50,6 @@ fn main() -> ExitCode {
         })
         .detach();
         let options = hush_app::shell::window_options(cx);
-        // What happens in the demo is no news.
         let system = demo.is_none().then(|| notify::desktop(cx));
         gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| {
@@ -62,7 +60,7 @@ fn main() -> ExitCode {
                 shell
             })
         })
-        .detach_and_log_err(cx); // dropping this task cancels the window
+        .detach_and_log_err(cx);
         cx.activate(demo.is_none());
     });
     ExitCode::SUCCESS

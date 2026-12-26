@@ -6,12 +6,8 @@ use gpui_kit::{
     *,
 };
 
-/// Lines shown of a long output. The end is what matters.
 const SHOWN: usize = 200;
 
-/// Text as a program printed it: a command, its output, a file. Shows the end of long
-/// text; the copy button takes all of it. For highlighted code use a fenced block in
-/// [`super::Markdown`].
 #[derive(IntoElement)]
 pub struct CodeBlock {
     id: ElementId,
@@ -70,7 +66,6 @@ impl RenderOnce for CodeBlock {
                     .absolute()
                     .top_1()
                     .right_1()
-                    // Nothing hovers over a touch screen.
                     .when(!is_touch(cx), |this| {
                         this.invisible().group_hover(group, |this| this.visible())
                     })
@@ -79,7 +74,6 @@ impl RenderOnce for CodeBlock {
     }
 }
 
-/// Drops terminal colours and cursor movements, and what a progress bar overwrote.
 pub(crate) fn without_escapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();

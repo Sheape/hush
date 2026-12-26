@@ -1,5 +1,3 @@
-//! Keeping the daemon running, through launchd or systemd.
-
 use anyhow::{Context, bail};
 use clap::Subcommand;
 #[cfg(target_os = "macos")]
@@ -78,11 +76,8 @@ fn install() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// End an older version that may be running. `bootout` returns before the daemon has ended
-/// its agents, and until then launchd refuses to start another.
 #[cfg(target_os = "macos")]
 fn stop_old() -> anyhow::Result<()> {
-    // By default launchd kills a program that takes 20 s to stop.
     const LIMIT: Duration = Duration::from_secs(30);
     let service = format!("{}/{LABEL}", domain());
     let _ = check("launchctl", &["bootout", &service]);

@@ -1,7 +1,6 @@
 use hush_core::fleet::{Core, CoreClass, CoreRequest, CoreSet, MachineInfo};
 use std::collections::BTreeMap;
 
-/// Why a claim was refused, worded for the agent that asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NoCores {
     #[error("asked for no cores; ask for at least 1")]
@@ -21,7 +20,6 @@ pub enum NoCores {
     },
 }
 
-/// Unclaimed logical cores by class.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Free(Vec<(CoreClass, usize)>);
 
@@ -44,19 +42,12 @@ impl std::fmt::Display for Free {
     }
 }
 
-/// A physical core with threads nobody holds.
 struct Group {
     class: CoreClass,
     free: Vec<u16>,
-    /// None of its threads is claimed.
     whole: bool,
 }
 
-/// Pick cores for a request, given those already claimed on the machine.
-///
-/// A count is filled with whole physical cores, so two agents rarely share one through
-/// hyperthreads. A core is split only for an odd remainder. One physical core is never
-/// claimed, exact requests included: the system and hush itself need somewhere to run.
 pub fn choose(
     info: &MachineInfo,
     taken: &CoreSet,
@@ -130,14 +121,11 @@ fn groups(cores: &[Core], taken: &CoreSet) -> Vec<Group> {
         .collect()
 }
 
-/// `count` must be within the limit computed by [`choose`].
 fn fill(mut groups: Vec<Group>, count: usize, prefer: Option<CoreClass>) -> CoreSet {
-    // The preferred class, then the next most similar, faster first.
     let wanted = speed(prefer.unwrap_or(CoreClass::Performance));
     let distance = |g: &Group| (speed(g.class).abs_diff(wanted), speed(g.class));
     groups.sort_by_key(distance);
 
-    // Keep the least wanted core free, unless only giving up a smaller one leaves enough.
     let available: usize = groups.iter().map(|g| g.free.len()).sum();
     let reserve =
         (0..groups.len()).rfind(|i| groups[*i].whole && available - groups[*i].free.len() >= count);
@@ -161,7 +149,6 @@ fn fill(mut groups: Vec<Group>, count: usize, prefer: Option<CoreClass>) -> Core
         take(&mut groups.iter_mut().filter(same), true);
     }
     take(&mut groups.iter_mut(), false);
-    // Already shared cores before breaking up another whole one.
     groups.sort_by_key(|g| g.whole);
     take(&mut groups.iter_mut(), true);
     chosen.into_iter().collect()

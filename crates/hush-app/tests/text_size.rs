@@ -1,5 +1,3 @@
-//! The text has its size from the first frame on.
-
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, BorrowAppContext as _, Context, Empty, IntoElement, Pixels,
     Render, TestAppContext, Window, WindowOptions,

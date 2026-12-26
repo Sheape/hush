@@ -11,7 +11,6 @@ use std::{
 };
 use tokio::process::Command;
 
-/// The label on every process of one start of an agent or job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
     owner: String,
@@ -19,8 +18,6 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// Make a new one each time the agent's harness is started: systemd keeps a name for
-    /// a moment after its last process has gone.
     pub fn agent(id: AgentId) -> Self {
         Self::new(format!("hush-agent-{id}"))
     }
@@ -38,7 +35,6 @@ impl Scope {
         Self { owner, unit }
     }
 
-    /// The name of the systemd scope, as sampling sees it.
     pub fn unit(&self) -> &str {
         &self.unit
     }
@@ -50,21 +46,12 @@ impl fmt::Display for Scope {
     }
 }
 
-/// What a claim amounts to for a running process tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hold {
-    /// The kernel keeps the tree on these cores, read back from the kernel and so
-    /// possibly fewer than asked for. Others may still run there, and a process that
-    /// sets its own affinity can leave.
     Bound(CoreSet),
-    /// Nothing ties the tree to any core. macOS offers no way to: a claim there only
-    /// keeps hush's other agents from claiming the same cores.
     Reserved,
 }
 
-/// How this machine can label, bind and end process trees. Without a systemd user
-/// session, as in containers, the label is an environment variable, which a
-/// process can shed by clearing its environment.
 #[derive(Debug, Clone)]
 pub struct Scopes {
     systemd_run: Option<Vec<String>>,
@@ -74,7 +61,6 @@ pub struct Scopes {
 const MARK: &str = "HUSH_SCOPE";
 
 impl Scopes {
-    /// Find out what works here. Takes some milliseconds; do it once.
     pub async fn detect() -> Self {
         if !cfg!(target_os = "linux") {
             return Self {
@@ -86,8 +72,6 @@ impl Scopes {
             let run = output(&words(line)).await;
             run.is_ok_and(|out| out.status.success())
         };
-        // systemd 254 and later replaces `${X}` in the arguments unless told not to.
-        // Earlier ones never do, and do not know the option.
         let base = "systemd-run --user --scope --quiet --collect --slice=hush.slice";
         let mut systemd_run = None;
         for line in [&format!("{base} --expand-environment=no"), base] {
@@ -98,16 +82,10 @@ impl Scopes {
         }
         Self {
             systemd_run,
-            // `-p 1` asks for the affinity of pid 1. Busybox knows no `--version`.
             taskset: works("taskset -p 1").await,
         }
     }
 
-    /// The words to put before a command so its whole tree carries `scope` and runs on
-    /// `cores`. The command keeps the pid of what is started, and its exit code.
-    ///
-    /// Always use it, cores or not: usage is attributed by scope. Empty on macOS. Once
-    /// the command runs, call [`Scopes::pin`] to learn what holds.
     pub fn wrapper(&self, scope: &Scope, cores: Option<&CoreSet>) -> Vec<String> {
         if !cfg!(target_os = "linux") {
             return vec![];
@@ -115,8 +93,6 @@ impl Scopes {
         let mut argv = match &self.systemd_run {
             Some(run) => {
                 let mut argv = run.clone();
-                // The default description is the full command line, which would end up
-                // in the journal.
                 argv.extend(["--description=hush".into(), "-u".into(), scope.unit.clone()]);
                 argv.push("--".into());
                 argv
@@ -129,13 +105,10 @@ impl Scopes {
         argv
     }
 
-    /// Move everything running in `scope` to `cores`, or let it use every core again.
     pub async fn pin(&self, scope: &Scope, cores: Option<&CoreSet>) -> io::Result<Hold> {
         if !cfg!(target_os = "linux") {
             return Ok(Hold::Reserved);
         }
-        // Threads started during a pass by ones not reached yet have the old cores, so
-        // go on until a pass meets nobody new.
         let mut moved = BTreeSet::new();
         loop {
             let threads = proc::threads(&self.members(scope).await?);
@@ -157,10 +130,6 @@ impl Scopes {
         }
     }
 
-    /// End everything in `scope`: TERM, then KILL for what is left two seconds later.
-    /// Includes what earlier starts of the same agent left behind.
-    ///
-    /// Does nothing on macOS, where processes carry no label: end the tree there.
     pub async fn kill(&self, scope: &Scope) -> io::Result<()> {
         const STEP: Duration = Duration::from_millis(50);
         let mut left = self.members(scope).await?;
@@ -199,7 +168,6 @@ impl Scopes {
         let out = output(&[show, vec![pattern]].concat()).await?;
         let groups = String::from_utf8_lossy(&out.stdout);
         let procs = groups.lines().filter(|g| g.starts_with('/')).map(|g| {
-            // Gone when the scope ended just now.
             std::fs::read_to_string(format!("/sys/fs/cgroup{g}/cgroup.procs")).unwrap_or_default()
         });
         let pids = procs.collect::<String>();
@@ -219,12 +187,10 @@ async fn output(argv: &[String]) -> io::Result<Output> {
         .map_err(|_| io::Error::other(format!("{} does not answer", argv[0])))?
 }
 
-/// What `/proc` says, and the affinity call. Processes that end meanwhile are skipped.
 mod proc {
     use super::*;
     use std::fs;
 
-    /// Processes with an environment entry that starts with `mark`.
     pub fn marked(mark: &str) -> Vec<u32> {
         let has_mark = |pid: &u32| {
             let env = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
@@ -239,7 +205,6 @@ mod proc {
         pids.iter().flat_map(tasks).collect()
     }
 
-    /// Every core any of these threads may use.
     pub fn allowed(threads: &BTreeSet<u32>) -> CoreSet {
         let mut cores = BTreeSet::new();
         for thread in threads {
@@ -256,7 +221,6 @@ mod proc {
 
     #[cfg(target_os = "linux")]
     pub fn bind(thread: u32, cores: Option<&CoreSet>) -> io::Result<()> {
-        // One bit per core, for as many as a `CoreSet` can hold.
         let mut mask = [if cores.is_none() { u64::MAX } else { 0 }; 64];
         for core in cores.into_iter().flat_map(CoreSet::iter) {
             if let Some(word) = mask.get_mut(usize::from(core / 64)) {

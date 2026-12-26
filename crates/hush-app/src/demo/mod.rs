@@ -1,6 +1,3 @@
-//! A made-up fleet, for screenshots, tests and `hush-app --demo`. Requests work: they
-//! change the state the way a daemon would, so every feature can be tried without one.
-
 mod client_requests;
 #[cfg_attr(target_os = "android", path = "no_config.rs")]
 mod config;
@@ -26,8 +23,6 @@ use gpui_kit::App;
 use hush_core::event::Event;
 use hush_net::client::View;
 
-/// Show the made-up fleet instead of connecting anywhere. Nothing moves until
-/// [`play`].
 pub fn install(cx: &mut App) {
     install_views(state::views(), cx);
 }
@@ -40,14 +35,12 @@ pub fn showcase(cx: &mut App) {
     fleet::pretend(views, cx);
 }
 
-/// Like [`install`], with other made-up daemons. The first is this machine's own.
 pub fn install_views(views: Vec<View>, cx: &mut App) {
     config::reset();
     page::reset();
     fleet::pretend(views, cx);
 }
 
-/// Something happened on a daemon: an agent asks a question, a machine goes away.
 pub fn happen(on: DaemonId, event: Event, cx: &mut App) {
     cx.daemons().update(cx, |daemons, cx| {
         daemons.play(on, cx, |view| {
@@ -61,16 +54,12 @@ pub fn happen(on: DaemonId, event: Event, cx: &mut App) {
     });
 }
 
-/// A daemon goes out of reach for `reason`, or comes back.
 pub fn lose(daemon: DaemonId, reason: Option<&str>, cx: &mut App) {
     cx.daemons().update(cx, |daemons, cx| {
         daemons.lose(daemon, reason.map(Into::into), cx);
     });
 }
 
-/// A page by the name the screenshot command uses. Threads are named after their
-/// mode, except `thread`, the one with the longest transcript, and `busy`, where ten
-/// agents write at once.
 pub fn route(name: &str, cx: &App) -> Option<Route> {
     let titled = |title: &str| {
         let fleet = cx.fleet();

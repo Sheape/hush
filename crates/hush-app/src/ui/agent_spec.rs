@@ -1,6 +1,3 @@
-//! What an agent runs with: a button that says it in a few words, and the panel behind
-//! it to choose a harness, model, effort and permission.
-
 use super::{FINGER, ForFingers as _, HarnessGlyph, copy_button, is_touch, status};
 use crate::{
     fleet::{DaemonId, FleetExt as _},
@@ -27,14 +24,11 @@ use hush_core::{
 use hush_protocol::{Request, harness_install_hint, harness_login_hint};
 use std::rc::Rc;
 
-/// What stands in the way of using a harness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Blocked {
-    /// The machine has not been looked at yet.
     Unknown,
     NotInstalled,
     SignedOut,
-    /// In the daemon's words.
     Broken(String),
 }
 
@@ -48,7 +42,6 @@ impl Blocked {
         }
     }
 
-    /// What helps when the user runs it in a terminal. hush never does.
     pub fn command(&self, kind: HarnessKind) -> Option<&'static str> {
         match self {
             Self::NotInstalled => Some(harness_install_hint(kind)),
@@ -58,7 +51,6 @@ impl Blocked {
     }
 }
 
-/// Why `kind` cannot be used on a machine with these harnesses. `None` if it can.
 pub fn blocked(kind: HarnessKind, known: &[HarnessStatus]) -> Option<Blocked> {
     if known.is_empty() {
         return Some(Blocked::Unknown);
@@ -76,7 +68,6 @@ pub fn blocked(kind: HarnessKind, known: &[HarnessStatus]) -> Option<Blocked> {
     })
 }
 
-/// Why an agent could not be started with `spec`, in a sentence. `None` if it could.
 pub fn refusal(spec: &AgentSpec, known: &[HarnessStatus]) -> Option<String> {
     let name = spec.harness.label();
     if let Some(blocked) = blocked(spec.harness, known) {
@@ -98,7 +89,6 @@ pub fn refusal(spec: &AgentSpec, known: &[HarnessStatus]) -> Option<String> {
         .then(|| format!("{name} cannot ask before it acts. Give it full access or plan only."))
 }
 
-/// A command for the user's terminal, all of it to read, with a button that copies it.
 pub fn command(id: impl Into<ElementId>, command: &'static str, cx: &App) -> impl IntoElement {
     h_flex()
         .items_start()
@@ -143,7 +133,6 @@ fn models(kind: HarnessKind, known: &[HarnessStatus]) -> &[ModelInfo] {
     status.map_or(&[], |h| &h.models)
 }
 
-/// The model with this id, or the one the harness takes by itself.
 fn model_of<'a>(
     kind: HarnessKind,
     id: Option<&str>,
@@ -155,7 +144,6 @@ fn model_of<'a>(
     })
 }
 
-/// "Opus, high, ask first".
 fn summary(spec: &AgentSpec, known: &[HarnessStatus]) -> String {
     let model = spec.model.as_ref().map(|id| {
         let known = models(spec.harness, known).iter().find(|m| m.id == *id);
@@ -169,13 +157,11 @@ fn summary(spec: &AgentSpec, known: &[HarnessStatus]) -> String {
 
 type OnChange = Rc<dyn Fn(AgentSpec, &mut Window, &mut App)>;
 
-/// Says what an agent runs with, and opens a panel to change it.
 #[derive(IntoElement)]
 pub struct SpecButton {
     id: ElementId,
     spec: AgentSpec,
     daemon: DaemonId,
-    /// The agent exists: its harness is fixed and hush does not name it again.
     fixed: bool,
     permission_locked: Option<SharedString>,
     anchor: Anchor,
@@ -183,7 +169,6 @@ pub struct SpecButton {
 }
 
 impl SpecButton {
-    /// `daemon` says whose harnesses there are to choose from.
     pub fn new(
         id: impl Into<ElementId>,
         spec: AgentSpec,
@@ -200,17 +185,14 @@ impl SpecButton {
             on_change: Rc::new(on_change),
         }
     }
-    /// For an agent that exists, whose harness cannot change.
     pub fn fixed(mut self) -> Self {
         self.fixed = true;
         self
     }
-    /// Why the permission cannot change right now.
     pub fn permission_locked(mut self, why: Option<impl Into<SharedString>>) -> Self {
         self.permission_locked = why.map(Into::into);
         self
     }
-    /// The corner of the panel that touches the button; `BottomLeft` opens upwards.
     pub fn anchor(mut self, anchor: Anchor) -> Self {
         self.anchor = anchor;
         self
@@ -303,7 +285,6 @@ impl RenderOnce for SpecButton {
     }
 }
 
-/// From here on a list of models gets a field to search it.
 const MANY_MODELS: usize = 8;
 const ROW: Pixels = px(28.);
 
@@ -343,7 +324,6 @@ impl SpecPanel {
         change(spec);
         let (spec, tell) = (spec.clone(), self.on_change.clone());
         cx.notify();
-        // Its owner may be what is drawing this panel.
         window.defer(cx, move |window, cx| {
             if let Some(tell) = tell {
                 tell(spec, window, cx);
@@ -488,7 +468,6 @@ impl SpecPanel {
                 .filter(fits)
                 .map(|m| (Some(m.id.clone()), m.label.clone().into())),
         );
-        // Chosen earlier, or on another machine, and not on the list.
         if let Some(id) = spec
             .model
             .as_ref()
@@ -658,14 +637,12 @@ impl Render for SpecPanel {
     }
 }
 
-/// The harnesses on a daemon's own machine, where its agents run.
 pub fn harnesses(daemon: DaemonId, cx: &App) -> Vec<HarnessStatus> {
     let fleet = cx.fleet();
     let machine = fleet.machine_of(daemon);
     machine.map_or(Vec::new(), |m| m.harnesses.clone())
 }
 
-/// A harness with its default model. It asks before it acts if it can.
 pub fn default_spec(kind: HarnessKind, known: &[HarnessStatus]) -> AgentSpec {
     let permission = if cannot_ask(Permission::Ask, kind, known) {
         Permission::Plan
@@ -696,7 +673,6 @@ fn check(cx: &App) -> Icon {
         .text_color(cx.theme().primary)
 }
 
-/// One line of the panel. Enter and Space choose it when it has the focus.
 fn row(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
     let (hover, ring) = (cx.theme().list_hover, cx.theme().ring);
     h_flex()

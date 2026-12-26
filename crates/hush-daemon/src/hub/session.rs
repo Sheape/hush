@@ -1,5 +1,3 @@
-//! Harness sessions: opening them, and recording what they report.
-
 use super::{Hub, Msg, Turn, caught};
 use hush_core::{
     agent::*, event::Event, fleet::CoreSet, ids::*, prices, request::Request, time::Timestamp,
@@ -15,36 +13,22 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-/// A harness session and how its keys map to hush ids.
 pub(super) struct Live {
-    /// Distinguishes this session from earlier ones of the same agent, whose late
-    /// messages must be ignored.
     session: u64,
-    /// Makes usage keys unique across sessions, since a harness may start counting
-    /// from the same key again.
     usage_prefix: String,
-    /// `None` while opening.
     pub commands: Option<mpsc::Sender<Command>>,
-    /// The prompt to send once open.
     pending: Option<Command>,
-    /// What it was started with or last told to use.
     told: ModelChoice,
     pub turn: Option<Turn>,
-    /// Stop was pressed, so the end of this turn must not start another.
     pub stopping: bool,
     items: HashMap<String, Slot>,
     pub requests: HashMap<String, RequestId>,
     pub subagents: HashMap<String, AgentId>,
-    /// Review loop: what the reviewer decided this turn.
     pub verdict: Option<(bool, String)>,
-    /// The agent's latest message of the current turn: what it "returns".
     last_text: Option<(String, String)>,
     pub last_active: Timestamp,
-    /// The label its processes carry.
     pub scope: Scope,
-    /// Its share of build slots, which can change while it runs.
     pub jobserver: Option<Jobserver>,
-    /// The cores it is bound to, or was told to use.
     pub cores: Option<CoreSet>,
 }
 
@@ -53,25 +37,18 @@ pub(super) struct Slot {
     id: ItemId,
     agent: AgentId,
     turn: Option<Turn>,
-    /// If a harness revises a finished message, keep any reactions it received.
     was_finished: bool,
-    /// Bytes of streaming text so far.
     len: u64,
     at: Timestamp,
-    /// Since when, by a clock that nobody sets. The time of day can jump, also backwards.
     since: Instant,
-    /// A tool call that was seen running.
     ran: bool,
-    /// What the user last said to it, if it asked.
     denied: bool,
     started_at: Option<Timestamp>,
     ended_at: Option<Timestamp>,
-    /// Streaming, or a tool call that is running.
     open: bool,
 }
 
 impl Slot {
-    /// The tool call is over. Some are reported again after that.
     fn end(&mut self) {
         if self.ran && !self.denied {
             self.ended_at
@@ -81,8 +58,6 @@ impl Slot {
 }
 
 impl Live {
-    /// Take note that the open items of these agents end here. Give them to
-    /// [`Hub::close_items`].
     pub fn unfinished(&mut self, of: impl Fn(&AgentId) -> bool) -> Vec<Slot> {
         let open = self.items.values_mut().filter(|i| i.open && of(&i.agent));
         let end = |slot: &mut Slot| {
@@ -97,7 +72,6 @@ impl Live {
         self.last_text.as_ref().map_or("", |(_, text)| text.trim())
     }
 
-    /// The harness's key for a request it opened.
     pub fn request_key(&self, id: RequestId) -> Option<&str> {
         self.requests
             .iter()
@@ -113,12 +87,9 @@ pub(super) fn choice(spec: &AgentSpec) -> ModelChoice {
     }
 }
 
-/// How often streamed text is passed on. Two frames at 60 Hz: smooth to read, and a
-/// fraction of the work of forwarding every token.
 const DELTA_EVERY: Duration = Duration::from_millis(33);
 
 impl Hub {
-    /// Send a prompt to the agent's harness, opening a session first if needed.
     pub(super) fn prompt(&mut self, id: AgentId, turn: Turn, text: String, images: Vec<PathBuf>) {
         let command = Command::Prompt { text, images };
         if let Some(live) = self.live.get_mut(&id) {
@@ -161,8 +132,6 @@ impl Hub {
             Err(why) => return self.turn_failed_to_start(id, turn, why),
         };
         launch.wrapper = self.host.scopes.wrapper(&scope, cores.as_ref());
-        // Build tools on Linux count the cores they are bound to. A number given now would
-        // outlast a claim made later.
         if jobserver.is_some() || !cfg!(target_os = "linux") {
             launch.env.extend(build_env(slots, jobserver.as_ref()));
         }
@@ -204,7 +173,6 @@ impl Hub {
         let before = self.ending.remove(&id);
         let task = self.tasks.spawn(async move {
             let _running = running;
-            // Two processes must not work on one harness session.
             if let Some(before) = before {
                 let _ = tokio::time::timeout(Duration::from_secs(15), before).await;
             }
@@ -222,7 +190,6 @@ impl Hub {
             if let Some(events) = events {
                 forward(events, inbox, id, session).await;
             }
-            // Servers and builds the harness left running.
             if let Err(error) = scopes.kill(&scope).await {
                 tracing::warn!(%error, "could not clean up after a session");
             }
@@ -235,7 +202,6 @@ impl Hub {
         let project = self.state.threads[&agent.thread].project;
         self.trusted(project).map_err(|e| e.message)?;
         if !Path::new(&agent.cwd).is_dir() {
-            // The harness would only say that something was not found.
             return Err(format!("The folder {} is gone.", agent.cwd));
         }
         let status = self
@@ -268,7 +234,6 @@ impl Hub {
             resume: agent.session.clone(),
             instructions: Some(instructions).filter(|t| !t.is_empty()),
             mcp: mcp.into_iter().collect(),
-            // Lets process accounting find commands that left the process tree.
             env: vec![("HUSH_AGENT_ID".into(), id.to_string())],
             wrapper: vec![],
             scratch,
@@ -283,13 +248,12 @@ impl Hub {
         result: Result<mpsc::Sender<Command>, HarnessError>,
     ) {
         let Some(live) = self.live.get_mut(&id).filter(|l| l.session == session) else {
-            return; // Closed meanwhile. Dropping the sender ends the process.
+            return;
         };
         match result {
             Ok(commands) => {
                 let (first, stopping) = (live.pending.take(), live.stopping);
                 live.commands = Some(commands.clone());
-                // Chosen while it was starting. It goes first, to hold for the first prompt.
                 if let Some(wanted) = self.state.agents.get(&id).map(|a| choice(&a.spec)) {
                     let _ = self.tell_choice(id, wanted);
                 }
@@ -300,7 +264,6 @@ impl Hub {
                     let _ = commands.try_send(Command::Interrupt);
                 }
                 if self.live[&id].cores != self.held(id, self.host.machine) {
-                    // Claimed while it was starting.
                     self.hold(id, self.host.machine, |_| {});
                 }
             }
@@ -308,8 +271,6 @@ impl Hub {
         }
     }
 
-    /// Have a session go on with another model or effort. One that is still starting is told
-    /// once it is open. `false` if it takes no commands now.
     pub(super) fn tell_choice(&mut self, id: AgentId, wanted: ModelChoice) -> bool {
         let Some(live) = self.live.get_mut(&id).filter(|l| l.told != wanted) else {
             return true;
@@ -319,7 +280,6 @@ impl Hub {
         };
         let ModelChoice { model, effort } = wanted.clone();
         let sent = commands.try_send(Command::SetModel { model, effort });
-        // A session that has ended is no obstacle: the next one starts with it.
         if matches!(sent, Err(mpsc::error::TrySendError::Full(_))) {
             return false;
         }
@@ -327,15 +287,12 @@ impl Hub {
         true
     }
 
-    /// End an idle session. The agent keeps its harness session id and resumes later.
     pub(super) fn close_session(&mut self, id: AgentId) {
         if let Some(commands) = self.forget_session(id).and_then(|l| l.commands) {
             let _ = commands.try_send(Command::Close);
         }
     }
 
-    /// Take a session out of the state, with what ends with it: its subagents, and
-    /// questions whose answers nobody could receive any more.
     fn forget_session(&mut self, id: AgentId) -> Option<Live> {
         let mut live = self.live.remove(&id)?;
         self.edit_agent(id, |a| a.process = None);
@@ -351,7 +308,6 @@ impl Hub {
         Some(live)
     }
 
-    /// Close items that nobody will finish any more, with the text they have.
     pub(super) fn close_items(&mut self, open: Vec<Slot>) {
         let mut closed = vec![];
         for slot in open {
@@ -375,9 +331,7 @@ impl Hub {
         self.commit(closed);
     }
 
-    /// The session is over, perhaps without the harness closing its turn.
     pub(super) fn session_lost(&mut self, id: AgentId, why: String) {
-        // Gone first: ending the turn may start the next one, which needs a new session.
         let Some(live) = self.forget_session(id) else {
             return;
         };
@@ -394,7 +348,6 @@ impl Hub {
             return;
         };
         live.last_active = now;
-        // Events of a subagent this session never announced belong to the agent itself.
         let owner = |live: &Live, key: &Option<String>| {
             key.as_ref()
                 .and_then(|k| live.subagents.get(k))
@@ -416,7 +369,6 @@ impl Hub {
                 if live.told == asked {
                     live.told = using.clone();
                 }
-                // The user may have chosen something else meanwhile.
                 let spec = self.state.agents.get(&id).map(|a| choice(&a.spec));
                 if spec.is_some_and(|now| now == asked) {
                     self.edit_agent(id, |a| {
@@ -446,7 +398,6 @@ impl Hub {
             } => {
                 let owner = owner(live, &agent);
                 if let ItemBody::Prompt { from, .. } = &mut body {
-                    // A harness only shows prompts it wrote itself, to its subagents.
                     *from = Some(id);
                 }
                 let slot = live.items.entry(key.clone()).or_insert(Slot {
@@ -627,7 +578,6 @@ impl Hub {
                     on_plan,
                     at: now,
                 };
-                // The store works out the total.
                 self.commit(vec![Event::Usage {
                     record,
                     total: Default::default(),
@@ -653,14 +603,11 @@ impl Hub {
     pub(super) fn open_request(&mut self, request: Request) {
         let agent = request.agent;
         self.commit(vec![Event::RequestOpened { request }]);
-        // It can come when the turn is already over. An agent made to wait then would never
-        // be free again.
         if self.is_active(agent) {
             self.set_status(agent, AgentStatus::Waiting);
         }
     }
 
-    /// The user answered what a tool call asked.
     pub(super) fn call_answered(&mut self, id: ItemId, allowed: bool) {
         let mut slots = self.live.values_mut().flat_map(|l| l.items.values_mut());
         let Some(slot) = slots.find(|s| s.id == id) else {
@@ -675,7 +622,6 @@ impl Hub {
             Ok(None) => return,
             Err(e) => return self.fail(e),
         };
-        // It can be over already, for example because the turn was stopped.
         if matches!(&item.body, ItemBody::Tool(call) if call.status == ToolStatus::Running) {
             slot.started_at = Some(slot.at.plus(slot.since.elapsed()));
             item.started_at = slot.started_at;
@@ -739,7 +685,6 @@ impl Hub {
     }
 }
 
-/// Pass a session's events to the hub, joining bursts of streamed text.
 async fn forward(
     mut events: mpsc::Receiver<harness::Event>,
     inbox: mpsc::UnboundedSender<Msg>,
@@ -778,7 +723,6 @@ async fn forward(
                 continue;
             }
             (next, _) => {
-                // Anything else must not overtake the text before it.
                 if let Some((key, text)) = held.take()
                     && !send(E::Delta { key, text })
                 {
@@ -802,13 +746,11 @@ async fn forward(
     if let Some((key, text)) = held {
         send(E::Delta { key, text });
     }
-    // An adapter that panicked never said `Closed`. The hub ignores a second one.
     send(E::Closed {
         error: Some("The harness adapter stopped.".into()),
     });
 }
 
-/// Only the user may read an agent's scratch files: they can hold its hush token.
 fn restrict(dir: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
     if let Err(error) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {

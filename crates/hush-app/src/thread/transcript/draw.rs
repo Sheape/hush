@@ -1,5 +1,3 @@
-//! How a row looks. Everything here runs for each visible row of each frame.
-
 use super::{
     GoTo, Transcript, find,
     rows::{CLASSES, Row, Run, What},
@@ -28,16 +26,12 @@ use hush_core::{
     transcript::{Item, ItemBody, NoticeLevel, PlanStep, StepState, ToolClass, ToolStatus},
 };
 
-/// Lines are comfortable to read up to here.
 const WIDEST: f32 = 820.;
 const TEXT: Rems = rems(42.5);
-/// The size of what was said.
 const SAID: Rems = rems(0.90625);
-/// Characters shown of a long prompt until it is unfolded.
 const EXCERPT: usize = 700;
 const EXCERPT_LINES: usize = 10;
 
-/// What rows need to know, borrowed for one of them.
 pub(super) struct Paint<'a> {
     pub this: &'a Transcript,
     pub view: &'a Entity<Transcript>,
@@ -70,7 +64,6 @@ pub fn row(view: &Entity<Transcript>, at: usize, cx: &App) -> AnyElement {
         .w_full()
         .flex()
         .justify_center()
-        // Where there are no faces, the arrows of tool rows stand in the margin.
         .px(px(this.margin()))
         .pt(px(f32::from(row.gap)))
         .child(
@@ -145,12 +138,10 @@ impl Paint<'_> {
         }
     }
 
-    /// What someone said, with their face at the left.
     fn beside(&self, face: Option<AnyElement>, column: Div) -> AnyElement {
         if self.this.plain {
             return column.into_any_element();
         }
-        // The arrows of tool rows stand in it.
         let gap = if self.this.head.is_some() { 16. } else { 22. };
         div()
             .flex()
@@ -162,7 +153,6 @@ impl Paint<'_> {
             .into_any_element()
     }
 
-    /// Below the last row: who is busy, and room for the composer.
     fn end(&self) -> AnyElement {
         let busy = self.this.busy(&self.fleet);
         let margin = if is_touch(self.cx) {
@@ -199,7 +189,6 @@ impl Paint<'_> {
         (ElementId::from(part), item.id.to_string()).into()
     }
 
-    /// Who wrote it, to whom if to another agent, and when.
     fn byline(
         &self,
         item: &Item,
@@ -217,7 +206,6 @@ impl Paint<'_> {
             None => name(author),
         };
         let quiet = self.cx.theme().muted_foreground;
-        // Beside a reply there is no room for it.
         let spec = match self.this.head {
             None => author.filter(|_| to.is_none()),
             Some(_) => None,
@@ -238,7 +226,6 @@ impl Paint<'_> {
                     .child(div().truncate().font_semibold().child(name(to)))
             }))
             .children(spec.map(|agent| {
-                // What does not fit wraps out of sight.
                 people::spec(&agent, &self.fleet, quiet)
                     .flex_1()
                     .h(rems(1.1))
@@ -267,9 +254,7 @@ impl Paint<'_> {
             .child(Ago::new(self.id("at", item), item.at))
     }
 
-    /// Something the user wrote.
     fn prompt(&self, item: &Item, text: &str, images: &[String]) -> AnyElement {
-        // Without a name it went to the agent everyone expects: the lead.
         let lead = self.fleet.thread(self.this.thread).map(|t| t.lead);
         let to = (self.this.only.is_none() && lead != Some(item.agent))
             .then(|| self.fleet.agent(item.agent))
@@ -279,7 +264,6 @@ impl Paint<'_> {
             Some(agent) => format!("You to {}", agent.persona.name),
             None => "You".into(),
         };
-        // What it tells the agent about answering is not for the user.
         let about = page::asked(text);
         let words = about.as_ref().map_or(text, |(_, asked)| *asked);
         let bubble = self
@@ -348,7 +332,6 @@ impl Paint<'_> {
         self.beside(Some(you.into_any_element()), column)
     }
 
-    /// The text of a prompt in a box, long ones cut.
     fn written(&self, item: &Item, text: &str, images: &[String]) -> Div {
         let full = self.this.unfolded.items.contains(&item.id);
         let cut = excerpt(text);
@@ -399,7 +382,6 @@ impl Paint<'_> {
             ItemBody::Text { text } => {
                 let markdown = match self.this.texts.get(&item.id) {
                     Some(kept) => {
-                        // About as tall as it will be, so that little moves.
                         let parsing = kept.parsed.read(self.cx).is_parsing();
                         div()
                             .when(parsing, |this| {
@@ -494,7 +476,6 @@ impl Paint<'_> {
             .into_any_element()
     }
 
-    /// Several finished steps in one line.
     fn run(&self, run: &Run) -> AnyElement {
         let faint = self.cx.hush().faint;
         let counts = CLASSES.iter().zip(run.classes).filter(|(_, n)| *n > 0);
@@ -543,7 +524,6 @@ impl Paint<'_> {
             .into_any_element()
     }
 
-    /// An agent that was started here, with how it is doing now.
     fn delegated(&self, id: AgentId) -> AnyElement {
         let (theme, hush) = (self.cx.theme(), self.cx.hush());
         let Some(agent) = self.fleet.agent(id) else {
@@ -679,12 +659,10 @@ pub fn copy(text: String, cx: &mut App) {
     toast::done("Copied", cx);
 }
 
-/// The beginning of a long text, or `None` if it is short enough to show.
 fn excerpt(text: &str) -> Option<&str> {
     let lines = text.match_indices('\n').map(|(at, _)| at);
     let by_line = lines.clone().nth(EXCERPT_LINES - 1);
     let by_length = text.char_indices().nth(EXCERPT).map(|(at, _)| at);
-    // Not worth a button for a line or two more.
     let much = lines.count() > EXCERPT_LINES + 3 || text.len() > EXCERPT * 3 / 2;
     let end = by_line.into_iter().chain(by_length).min()?;
     much.then(|| text[..end].trim_end())

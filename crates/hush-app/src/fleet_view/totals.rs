@@ -1,6 +1,3 @@
-//! The top of the page: how much there is, how much of it is in use, and every core of
-//! every machine at a glance.
-
 use super::{FleetView, charts, marks::Mark};
 use crate::{
     fleet::{Fleet, FleetExt as _, Of},
@@ -20,29 +17,21 @@ use hush_core::{
     ids::MachineId,
 };
 
-/// Fewer machines than this fit on the page, so the overview would only repeat them.
 const OVERVIEW_FROM: usize = 4;
-/// A core with less load than this has room for more.
 const IDLE_BELOW: f32 = 50.;
 
-/// Every core is in exactly one of `claimed`, `used`, `free` and `unreached`.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Totals {
     pub machines: usize,
     pub online: usize,
     pub cores: usize,
     pub claimed: usize,
-    /// Not claimed, but busy.
     pub used: usize,
-    /// Neither claimed nor busy, as far as is known.
     pub free: usize,
-    /// Of machines that are not online.
     pub unreached: usize,
-    /// How busy the cores with a reading are, in percent.
     pub load: f32,
     pub memory: u64,
     pub memory_used: u64,
-    /// Of machines that are not online.
     pub memory_unreached: u64,
 }
 
@@ -131,12 +120,10 @@ pub fn header(
             .id(id)
             .test_support()
             .flex_none()
-            // The parts of the sum take a second line where there is little room.
             .when(narrow, |this| this.max_w(px(172.)))
             .gap(px(2.))
             .child(
                 h_flex()
-                    // Line heights that put both on one baseline.
                     .items_end()
                     .gap(px(6.))
                     .child(
@@ -236,12 +223,10 @@ pub fn header(
         .child(hairline(cx))
 }
 
-/// `64 GB` rather than `64.0 GB`.
 pub fn whole_bytes(n: u64) -> String {
     fmt::bytes(n).replace(".0 ", " ")
 }
 
-/// A block per machine, as wide as it has cores. Click one to go to it.
 fn overview(cx: &mut Context<FleetView>) -> impl IntoElement + use<> {
     let fleet = cx.fleet();
     let blocks: Vec<_> = fleet
@@ -293,7 +278,6 @@ fn block(
     cx: &mut Context<FleetView>,
 ) -> impl IntoElement + use<> {
     let (hover, ring) = (cx.theme().muted, cx.theme().ring);
-    // The square root keeps a small machine visible beside one with 192 cores.
     let grow = (cores.len().max(1) as f32).sqrt();
     let text = if reached {
         cx.theme().muted_foreground

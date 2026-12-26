@@ -1,5 +1,3 @@
-//! Renaming, archiving and deleting threads and projects.
-
 use crate::{
     fleet::{DaemonId, FleetExt as _},
     nav::{self, Route},
@@ -25,7 +23,6 @@ use hush_core::ids::{ProjectId, ThreadId};
 use hush_protocol::Request;
 use std::{cell::Cell, rc::Rc};
 
-/// Folders named in the question before deleting; more are counted.
 const FOLDERS_SHOWN: usize = 4;
 
 pub fn thread_menu(
@@ -90,7 +87,6 @@ pub fn project_menu(
         )
 }
 
-/// Send to the daemon that has it, or say why that is not possible now.
 fn tell(whose: Option<(DaemonId, bool)>, request: Request, cx: &mut App) -> bool {
     match whose {
         Some((daemon, true)) => {
@@ -141,7 +137,6 @@ fn rename_project(id: ProjectId, name: SharedString, window: &mut Window, cx: &m
     ask_name("Rename project", name, save, window, cx);
 }
 
-/// Ask for another name. Enter saves it, Escape does not.
 fn ask_name(
     title: &'static str,
     name: SharedString,
@@ -191,7 +186,6 @@ fn ask_name(
     });
 }
 
-/// The kit's own button takes all the width it can get.
 fn cancel() -> Div {
     div().child(DialogClose::new().trigger(|button| button.label("Cancel")))
 }
@@ -268,7 +262,6 @@ fn undo(message: &'static str, undo: impl Fn(&mut App) + 'static, cx: &mut App) 
     toast::show(toast, cx);
 }
 
-/// Ask, and say what goes and what stays, then delete.
 pub fn delete_thread(id: ThreadId, window: &mut Window, cx: &mut App) {
     let (title, busy, mut folders) = {
         let fleet = cx.fleet();

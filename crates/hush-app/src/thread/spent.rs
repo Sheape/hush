@@ -1,6 +1,3 @@
-//! What a thread spent, and who pays: most of it is often covered by a plan. The state
-//! holds sums only, so who pays is asked of the thread's daemon.
-
 use crate::{
     fleet::FleetExt as _,
     shell::chrome::section,
@@ -24,14 +21,11 @@ use hush_protocol::{
 };
 use std::{collections::HashMap, time::Duration};
 
-/// Agents report usage many times a minute; who pays is asked less often.
 const PACE: Duration = Duration::from_secs(5);
 
 pub struct Spent {
     thread: ThreadId,
-    /// `None` until the daemon has answered.
     agents: Option<HashMap<AgentId, Sums>>,
-    /// The sum there was when it was last asked, and whether the daemon was connected.
     asked: Option<(UsageTotal, bool)>,
     asking: Option<Task<()>>,
 }
@@ -52,8 +46,6 @@ impl Spent {
         Some((fleet.thread_usage(self.thread), online))
     }
 
-    /// Ask again if more was spent. Called when it is drawn, so nothing is asked for a
-    /// thread nobody looks at.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.asking.is_some() {
             return;
@@ -72,7 +64,6 @@ impl Spent {
         };
         let query = Query {
             from,
-            // The daemon's clock may be ahead.
             to: Timestamp::now().plus(Duration::from_secs(86_400)),
             by: vec![Group::Agent, Group::OnPlan],
             utc_offset_secs: 0,
@@ -81,7 +72,6 @@ impl Spent {
         };
         let answer = cx.call(daemon, Request::Usage(query));
         self.asking = Some(cx.spawn(async move |this, cx| {
-            // Without an answer the last one stays.
             if let Ok(Response::Usage { rows }) = answer.await {
                 let _ = this.update(cx, |this, cx| {
                     let mut agents: HashMap<AgentId, Sums> = HashMap::new();
@@ -91,7 +81,6 @@ impl Spent {
                             agents.entry(agent).or_default().merge(&sums);
                         }
                     }
-                    // The whole panel redraws with this, so only if there is news.
                     if this.agents.as_ref() != Some(&agents) {
                         this.agents = Some(agents);
                         cx.notify();
@@ -102,13 +91,12 @@ impl Spent {
             let _ = this.update(cx, |this, cx| {
                 this.asking = None;
                 if this.asked != this.now(cx) {
-                    cx.notify(); // whoever shows it calls `refresh`
+                    cx.notify();
                 }
             });
         }));
     }
 
-    /// Who pays for what one agent spent, in words.
     pub fn by(&self, agent: AgentId) -> Option<String> {
         let sums = self.agents.as_ref()?.get(&agent)?;
         Some(usage::in_words(sums, usage::ledger::Measure::Cost))
@@ -137,7 +125,6 @@ impl Spent {
             .into_any_element()
     }
 
-    /// Money paid and value covered never share a line.
     fn costs(&self, all: &UsageTotal, cx: &App) -> Vec<AnyElement> {
         let known = |total: &UsageTotal| total.micro_usd > 0 || total.unpriced;
         if !known(all) {
@@ -156,7 +143,6 @@ impl Spent {
         };
         let lines: Vec<AnyElement> = kinds.map(line).collect();
         if lines.is_empty() {
-            // The daemon has not said yet who pays.
             return vec![cost("At API prices", worth(all), None, None, cx)];
         }
         lines

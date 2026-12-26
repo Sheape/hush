@@ -1,13 +1,8 @@
-//! What happens to a file once it is on this machine, all of it for the background.
-
 use gpui_kit::SharedString;
 use std::{io::Read as _, path::Path};
 
-/// Read into memory to be shown.
 const MOST_HTML: u64 = 8 << 20;
 
-/// Whether the system may open it by its name. Everything not named here can be saved but
-/// not opened, because it may be a program: an agent may have added it.
 pub fn opens(name: &str) -> bool {
     const KNOWN: &[&str] = &[
         "avif", "bmp", "gif", "heic", "jpeg", "jpg", "png", "tif", "tiff", "webp", "avi", "m4v",
@@ -26,13 +21,10 @@ pub fn is_page(name: &str) -> bool {
     name.ends_with(".html") || name.ends_with(".htm")
 }
 
-/// Opened in a browser, which runs what is in it.
 pub fn runs(name: &str) -> bool {
     is_page(name) || name.to_ascii_lowercase().ends_with(".svg")
 }
 
-/// Tells macOS that the file came from elsewhere, as a browser does, so that it asks before
-/// it runs anything. Copies keep the mark.
 #[cfg(target_os = "macos")]
 fn mark(path: &Path) -> std::io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -58,7 +50,6 @@ pub fn prepare(path: &Path) -> Result<(), SharedString> {
 pub fn save(from: &Path, to: &Path) -> Result<(), SharedString> {
     let failed = |e| format!("Could not save it: {e}. Choose another folder.");
     std::fs::copy(from, to).map_err(failed)?;
-    // It is saved. Some disks cannot keep the mark.
     let _ = mark(to);
     Ok(())
 }
@@ -76,9 +67,6 @@ pub fn read_html(path: &Path) -> Result<String, SharedString> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The page in a frame that runs no script, sends no form and loads nothing. Scripts are
-/// refused by the frame and not by the view: with scripts off for the whole view, WebKit
-/// leaves such a frame empty.
 pub fn harmless(page: &str) -> String {
     let page = without_hints(page)
         .replace('&', "&amp;")
@@ -88,8 +76,6 @@ pub fn harmless(page: &str) -> String {
     )
 }
 
-/// `link` and `meta` can have WebKit connect to a server, or look up its name, ahead of a
-/// request that the policy would refuse. As tags without a meaning they do nothing.
 fn without_hints(page: &str) -> String {
     let lower = page.to_ascii_lowercase();
     let mut out = String::with_capacity(page.len());

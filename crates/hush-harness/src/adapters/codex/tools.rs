@@ -1,5 +1,3 @@
-//! How Codex's thread items are shown.
-
 use crate::prompt::one_line;
 use hush_core::transcript::{ToolCall, ToolClass, ToolStatus};
 use serde_json::{Value, json};
@@ -7,7 +5,6 @@ use std::path::Path;
 
 const TITLE: usize = 200;
 
-/// The tool call a thread item describes, or `None` for items that are not calls.
 pub fn call(item: &Value, cwd: &Path) -> Option<ToolCall> {
     let text = |key: &str| item[key].as_str().unwrap_or_default();
     let name = text("type");
@@ -108,7 +105,6 @@ pub fn call(item: &Value, cwd: &Path) -> Option<ToolCall> {
     Some(call)
 }
 
-/// Items without a status, such as a web search, report only that they ended.
 fn status(status: &str) -> ToolStatus {
     match status {
         "inProgress" | "in_progress" | "generating" => ToolStatus::Running,
@@ -119,7 +115,6 @@ fn status(status: &str) -> ToolStatus {
     }
 }
 
-/// Codex reads and searches through shell commands and says what each one does.
 fn command_row(actions: &Value, command: &str, cwd: &Path) -> (ToolClass, String) {
     let actions = list(actions);
     let kind = |a: &Value| a["type"].as_str().unwrap_or_default().to_string();
@@ -154,8 +149,6 @@ pub fn changed_paths(item: &Value, cwd: &Path) -> String {
     paths.join(", ")
 }
 
-/// Codex sends hunks without file headers for an update, and for a new or deleted
-/// file its bare content.
 fn diff(change: &Value, cwd: &Path) -> String {
     let path = relative(change["path"].as_str().unwrap_or_default(), cwd);
     let body = change["diff"].as_str().unwrap_or_default();
@@ -185,7 +178,6 @@ fn diff(change: &Value, cwd: &Path) -> String {
         _ => {
             let moved = change["kind"]["move_path"].as_str();
             let new = moved.map_or(path.clone(), |p| relative(p, cwd));
-            // A move is also spelled out behind the hunks.
             let hunks = body.split("\n\nMoved to: ").next().unwrap_or(body);
             let end = if hunks.is_empty() || hunks.ends_with('\n') {
                 ""
@@ -204,7 +196,6 @@ pub fn relative(path: &str, cwd: &Path) -> String {
     }
 }
 
-/// The text of a list of content blocks.
 fn plain(content: &Value) -> String {
     let parts: Vec<_> = list(content)
         .iter()
@@ -234,19 +225,15 @@ const SHELLS: [&str; 9] = [
     "/usr/bin/zsh",
 ];
 
-/// `/bin/zsh -lc 'touch x'` to `touch x`. Anything of another form stays as it is, so
-/// that an approval never shows less than what will run.
 pub fn unwrap_shell(command: &str) -> String {
     let inner = [" -lc ", " -c "].iter().find_map(|flag| {
         let (shell, rest) = command.split_once(flag)?;
-        // The whole of what comes before, or a command could hide its beginning.
         let known = SHELLS.contains(&shell);
         known.then(|| one_word(rest)).flatten()
     });
     inner.unwrap_or_else(|| command.to_string())
 }
 
-/// Undo POSIX quoting, if `text` is a single shell word.
 fn one_word(text: &str) -> Option<String> {
     let mut out = String::new();
     let mut chars = text.chars();

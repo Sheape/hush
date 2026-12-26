@@ -1,6 +1,3 @@
-//! Random usage goes through real stores, the queries the app sends and the sums it
-//! shows, and must come out as what adding up the records by hand gives.
-
 use hush_app::{
     demo,
     usage::{
@@ -18,7 +15,6 @@ use proptest::{collection::vec, option, prelude::*, sample::select};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// Clocks that change at night, at midnight, by half an hour, in the south, and never.
 const ZONES: [&str; 8] = [
     "UTC0",
     "CET-1CEST,M3.5.0,M10.5.0/3",
@@ -41,7 +37,6 @@ fn project(thread: u8) -> ProjectId {
     id(thread % 9)
 }
 
-/// What a store wants to know before it takes a thread's usage.
 fn threads() -> Vec<Event> {
     let example = demo::views().remove(0).state;
     let project_example = example.projects.values().next().unwrap();
@@ -80,7 +75,6 @@ fn date(at: Timestamp, zone: &TimeZone) -> Date {
 
 #[derive(Debug, Clone)]
 struct Spent {
-    /// Days before now, and whether it happened next to that day's midnight.
     ago: f64,
     edge: Option<i64>,
     thread: u8,
@@ -107,7 +101,6 @@ prop_compose! {
 }
 
 impl Spent {
-    /// Threads live in one of two daemons, projects on one of three machines.
     fn record(&self, n: usize, now: i64, zone: &TimeZone) -> UsageRecord {
         let mut at = Timestamp(now - (self.ago * DAY as f64) as i64);
         if let Some(edge) = self.edge {
@@ -197,7 +190,6 @@ fn bars_table_and_totals_are_the_records_added_up() {
         prop_assert_eq!(days.last(), Some(&date(Timestamp(now), &zone)));
         prop_assert!(days.windows(2).all(|d| d[0].saturating_add(1.day()) == d[1]));
 
-        // The first daemon is reached twice, as one paired with itself would be.
         let asked = queries(&days, &zone);
         let answer = |store: &Store| asked.iter().flat_map(|q| store.usage(q).unwrap()).collect();
         let answers = [answer(&stores[0]), answer(&stores[1]), answer(&stores[0])];
@@ -227,7 +219,6 @@ fn bars_table_and_totals_are_the_records_added_up() {
         prop_assert_eq!(table.lines.iter().cloned().collect::<BTreeMap<_, _>>(), lines);
         prop_assert_eq!(total(table.lines.iter().map(|(_, sums)| sums)), table.total);
 
-        // Every day's bar is that day's table, and all bars together are the whole.
         let chart = ledger.chart(group, filter, &table);
         prop_assert_eq!(chart.days.len(), days.len());
         for (day, date) in days.iter().enumerate() {
@@ -246,7 +237,6 @@ fn bars_table_and_totals_are_the_records_added_up() {
             }
         }
 
-        // A filter takes lines away or makes them smaller, and the parts make the whole.
         let all = ledger.table(group, measure, Filter::default(), None);
         for (key, sums) in &table.lines {
             let whole = all.lines.iter().find(|(k, _)| k == key);

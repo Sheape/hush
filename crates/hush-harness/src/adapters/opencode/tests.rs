@@ -24,8 +24,6 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 const MODEL: &str = "opencode/deepseek-v4.1-flash-free";
 
-// ---- decoder ----
-
 fn decoder(recording: &[Value]) -> Decoder {
     let created = recording.iter().find(|e| e["type"] == "session.created");
     let root = created.unwrap()["data"]["sessionID"].as_str().unwrap();
@@ -49,7 +47,6 @@ fn replay(name: &str) -> Vec<Event> {
     events
 }
 
-/// The last state of every tool call, in order of appearance.
 fn calls(events: &[Event]) -> Vec<ToolCall> {
     let mut calls: Vec<(&str, ToolCall)> = vec![];
     for event in events {
@@ -76,7 +73,6 @@ fn outcomes(events: &[Event]) -> Vec<TurnOutcome> {
     ends.collect()
 }
 
-/// Token totals for the root, or for subagents.
 fn used(events: &[Event], subagents: bool) -> Tokens {
     let mut records: HashMap<&str, Tokens> = HashMap::new();
     for event in events {
@@ -121,7 +117,6 @@ fn a_text_turn() {
     assert_eq!(texts(&events), ["hello from opencode"]);
     assert_eq!(outcomes(&events), [TurnOutcome::Completed]);
     let used = used(&events, false);
-    // The step's own numbers; OpenCode's session total adds the title's.
     assert_eq!((used.input, used.cache_read), (3751, 2560));
     assert_eq!(used.output, 6 + used.reasoning);
     let models = events.iter().filter_map(|e| match e {
@@ -247,7 +242,6 @@ fn a_subagent_and_the_turn_it_causes() {
     let calls = calls(&events);
     assert_eq!(calls[0].class, ToolClass::Agent);
     assert_eq!(calls[0].title, "Find README heading");
-    // The subagent's call, by an absolute path.
     assert_eq!(calls[1].title, "README.md");
     assert_eq!(used(&events, false).input, 752);
     assert_eq!(used(&events, true).input, 2249);
@@ -313,7 +307,6 @@ fn a_replay_after_lost_events_ends_where_the_stream_would_have() {
             page["response"]["body"]["data"].as_array().unwrap().clone()
         };
         let recording = fixture(&format!("opencode/{name}.events.ndjson"));
-        // Everything after the first tool call is lost.
         let cut = recording
             .iter()
             .position(|e| e["type"] == "session.tool.called");
@@ -380,8 +373,6 @@ fn answers_take_the_types_the_form_wants() {
     assert!(!refusal(&Answer::Dismiss).is_empty());
 }
 
-// ---- command line ----
-
 fn launch(dir: &std::path::Path, program: PathBuf) -> Launch {
     Launch {
         program,
@@ -446,8 +437,6 @@ fn the_server_is_private_and_its_secrets_stay_off_the_command_line() {
     assert_eq!(std::fs::read_to_string(file).unwrap(), "Be brief.");
 }
 
-// ---- a fake server ----
-
 struct Fake {
     session: Session,
     dir: tempfile::TempDir,
@@ -502,7 +491,6 @@ fn is_request(event: &Event) -> bool {
     matches!(event, Event::Request { .. })
 }
 
-/// The body of the last request to a path ending in `path`.
 fn sent<'a>(log: &'a [(String, String, Value)], method: &str, path: &str) -> &'a Value {
     let hit = log.iter().rev();
     let mut hit = hit.filter(|(m, p, _)| m == method && p.ends_with(path));
@@ -528,7 +516,6 @@ async fn a_session_is_created_with_its_rules_model_and_a_name() {
         l.mcp = vec![server("hush"), server("bad")];
     })
     .await;
-    // Sent before the session is ready.
     fake.prompt("hello").await;
     let mut events = vec![];
     fake.turn(&mut events).await;
@@ -572,7 +559,6 @@ async fn a_choice_opencode_does_not_take_is_reported_with_what_stays() {
         refused.clone(),
         m1(Some(Effort::Max)),
         nameless.clone(),
-        // Nobody knows what it runs with until it has taken another choice.
         choice(Some("acme/lost"), None),
         refused.clone(),
         m1(low),
@@ -614,7 +600,6 @@ async fn a_session_is_resumed_under_new_rules() {
     let rules = sent(&log, "PATCH", "/ses_root");
     assert_eq!(effect(rules, "edit", "*"), "deny");
     assert!(!log.iter().any(|(_, path, _)| path == "/api/session"));
-    // An effort the model does not have is left out and mentioned.
     let model = json!({"model": {"providerID": "acme", "id": "m1"}});
     assert_eq!(sent(&log, "POST", "/model"), &model);
     assert!(notices(&events)[0].contains("does not offer this effort"));
@@ -671,7 +656,6 @@ async fn requests_are_answered() {
             .as_str()
             .is_some_and(|m| !m.is_empty())
     );
-    // Never "always", which OpenCode would remember for the whole project.
     assert_eq!(replies[1].2, json!({"decision": "once"}));
     let rules = sent(&log, "PATCH", "/ses_root");
     assert_eq!(effect(rules, "shell", "git *"), "allow");
@@ -736,7 +720,6 @@ async fn an_interrupt_stops_subagents_and_the_run_they_would_cause() {
     fake.until(&mut events, working).await;
     fake.send(Command::Interrupt).await;
     fake.turn(&mut events).await;
-    // The session is still good.
     fake.prompt("hello").await;
     fake.turn(&mut events).await;
     let (events, log) = fake.close(events).await;
@@ -744,11 +727,9 @@ async fn an_interrupt_stops_subagents_and_the_run_they_would_cause() {
     assert_eq!(outcomes(&events), ends);
     let stopped = |p: &str| log.iter().any(|(_, path, _)| path.ends_with(p));
     assert!(stopped("/ses_child/interrupt") && stopped("/ses_root/interrupt"));
-    // The subagent got the rules of its own agent.
     let rules = sent(&log, "PATCH", "/ses_child");
     assert_eq!(effect(rules, "edit", "*"), "deny");
 
-    // Now the parent is idle, and stopping the subagent wakes it.
     let quirk = ("FAKE_QUIRKS".to_string(), "background".to_string());
     let mut fake = Fake::open(|l| l.env.push(quirk)).await;
     let mut events = vec![];
@@ -769,8 +750,6 @@ async fn an_interrupt_stops_subagents_and_the_run_they_would_cause() {
     assert_eq!(root.count(), 2, "{log:#?}");
 }
 
-/// Stopping a subagent wakes its parent for nothing. A prompt sent just then can be
-/// answered in that same run, or in the one after it.
 #[tokio::test]
 async fn a_prompt_can_meet_the_run_nobody_wants() {
     for quirk in ["slow", "crossed"] {
@@ -783,10 +762,8 @@ async fn a_prompt_can_meet_the_run_nobody_wants() {
         let stopped =
             |e: &Event| matches!(e, Event::Subagent { status, .. } if !status.is_active());
         fake.until(&mut events, stopped).await;
-        // The news that the parent will wake comes right after.
         tokio::time::sleep(Duration::from_millis(200)).await;
         fake.prompt("hello").await;
-        // The fake sends no heartbeats, so hush would in time look at the session again.
         let turn = tokio::time::timeout(Duration::from_secs(20), fake.turn(&mut events));
         turn.await.expect("the turn did not end");
         let (events, _) = fake.close(events).await;
@@ -907,8 +884,6 @@ async fn risky_providers_are_named_and_forbidden_ones_refused() {
     }
 }
 
-// ---- live ----
-
 fn cheap(launch: &mut Launch) {
     launch.spec.model = Some(MODEL.into());
 }
@@ -996,7 +971,6 @@ async fn live_approvals() {
         let (text, images) = (text, vec![]);
         let prompt = Command::Prompt { text, images };
         session.commands.send(prompt).await.unwrap();
-        // The last is covered by the "always" before it.
         if file != "again.txt" {
             events.extend(collect(&mut session, is_request).await);
             let Some(Event::Request { key, .. }) = events.last() else {
@@ -1068,7 +1042,6 @@ async fn live_subagent_stopped() {
     let stopped =
         |e: &Event| matches!(e, Event::Subagent { status, .. } if *status == AgentStatus::Stopped);
     events.extend(collect(&mut session, stopped).await);
-    // Time for the parent to wake up.
     tokio::time::sleep(Duration::from_secs(3)).await;
     events.extend(say(&mut session, "Reply with exactly: ok").await);
     events.extend(close(&mut session).await);

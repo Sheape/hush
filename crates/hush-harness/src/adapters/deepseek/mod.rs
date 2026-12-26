@@ -1,11 +1,3 @@
-//! DeepSeek Harness (`dsh`), driven through its `sdk` profile: JSON-RPC on stdio, one
-//! process per session.
-//!
-//! The protocol cannot cancel a turn, switch model or change permissions, so all
-//! three replace the process and resume the stored session. A choice that dsh rejects
-//! ends the session, and a model it does not know fails the turn; neither goes on with
-//! the old choice.
-
 mod decode;
 mod probe;
 mod session;
@@ -24,8 +16,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// The version the fixtures were recorded from. dsh is a developer preview that
-/// promises no compatibility between versions.
 const TESTED: &str = "0.3.0-rc.4";
 const API_KEY_PROVIDER: &str = "deepseek-official";
 const DEFAULT_MODEL: &str = "deepseek-flash";
@@ -36,7 +26,6 @@ pub struct DeepSeek {
     known: Arc<Mutex<Known>>,
 }
 
-/// What the last probe found out and a session needs.
 #[derive(Default, Clone)]
 struct Known {
     version: Option<String>,
@@ -90,7 +79,6 @@ fn untested(version: &str) -> Option<String> {
     })
 }
 
-/// A model id is `provider/model`, or the bare model for the API-key provider.
 fn route(model: &str) -> (&str, &str) {
     model.split_once('/').unwrap_or((API_KEY_PROVIDER, model))
 }
@@ -104,7 +92,6 @@ fn effort(effort: Effort) -> &'static str {
     }
 }
 
-/// dsh's permission preset: its file sandbox and whether it asks to leave it.
 fn preset(permission: Permission) -> &'static str {
     match permission {
         Permission::Plan | Permission::Ask => "read-only",
@@ -113,7 +100,6 @@ fn preset(permission: Permission) -> &'static str {
     }
 }
 
-/// How dsh's sandbox differs from what the permission promises.
 fn permission_notice(permission: Permission, mcp: &[McpServer]) -> Option<String> {
     let mut text = match permission {
         Permission::Full => return None,
@@ -141,7 +127,6 @@ fn permission_notice(permission: Permission, mcp: &[McpServer]) -> Option<String
     Some(text)
 }
 
-/// Said once, when the session opens.
 fn notice_items(launch: &Launch, known: &Known) -> Vec<Event> {
     let mut out = vec![];
     if let Some(text) = known.version.as_deref().and_then(untested) {
@@ -170,15 +155,12 @@ fn arguments(overlay: &Path) -> Vec<String> {
         .to_vec()
 }
 
-/// Settings for this session alone. dsh applies a `--patch` after the user's own
-/// profile, so theirs is neither edited nor able to loosen what was asked for.
 fn overlay(launch: &Launch) -> Value {
     let policy = match launch.spec.permission {
         Permission::Full => "never",
         _ => "ask",
     };
     let mut rows = vec![
-        // On by default, it sends the whole session log to DeepSeek with every request.
         json!({"id": "session-log-deepseek", "config": {"enabled": false}}),
         json!({"id": "sandbox-policy", "config": {
             "mode": preset(launch.spec.permission),
@@ -212,14 +194,12 @@ fn mcp_row(server: &McpServer) -> Value {
     })
 }
 
-/// Write the overlay. JSON is valid YAML, which spares us the quoting.
 fn write_overlay(launch: &Launch) -> std::io::Result<PathBuf> {
     let path = launch.scratch.join("dsh-overlay.yml");
     write_private(&path, &overlay(launch))?;
     Ok(path)
 }
 
-/// For the owner's eyes only: MCP environments can hold secrets.
 fn write_private(path: &Path, value: &Value) -> std::io::Result<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     let _ = std::fs::remove_file(path);

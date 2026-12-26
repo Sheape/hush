@@ -1,5 +1,3 @@
-//! What the main pane can hold.
-
 #[cfg(not(target_os = "android"))]
 use crate::config::ConfigView;
 use crate::{
@@ -14,7 +12,6 @@ use crate::{
 };
 use gpui_kit::*;
 
-/// Threads kept as they were left: scroll position, selection and draft.
 const THREADS_KEPT: usize = 8;
 
 #[derive(Clone)]
@@ -22,7 +19,6 @@ pub struct Page {
     pub route: Route,
     pub main: AnyView,
     pub side: Option<AnyView>,
-    /// Of a thread.
     pub focused: Option<Entity<Focused>>,
 }
 
@@ -46,7 +42,6 @@ impl Page {
                     focused: Some(focused),
                 };
             }
-            // The window always shows the list beside this.
             Route::NewThread | Route::Threads => {
                 cx.new(|cx| NewThreadView::new(None, window, cx)).into()
             }
@@ -81,7 +76,6 @@ impl Page {
     }
 }
 
-/// Pages to come back to as they were, the most recent last.
 #[derive(Default)]
 pub struct Kept(Vec<Page>);
 

@@ -1,13 +1,3 @@
-//! Antigravity, driven through `agy` in headless mode with stream-json both ways.
-//! See `docs/research/antigravity.md`.
-//!
-//! The stream never asks for approval. hush attaches a folder of its own with a
-//! `PreToolUse` hook that does, and with the session's MCP servers and instructions.
-//! The user's files and settings stay as they are.
-//!
-//! A model or effort applies to a whole process. `agy` ends at once if it does not
-//! take one, so the turn fails and nothing goes on with the old choice.
-
 mod decode;
 mod gate;
 mod limits;
@@ -46,16 +36,11 @@ use tokio::{
 };
 use tools::Names;
 
-/// The first version with `agy usage`, `agy login --status` and errors for unknown
-/// conversations.
 const OLDEST: [u32; 3] = [1, 5, 30];
-/// For commands that only print something.
 const QUICK: Duration = Duration::from_secs(30);
-/// How long the hook waits for the user. After that the call is denied.
 const PATIENCE_SECS: u32 = 7 * 24 * 3600;
 
 pub struct Antigravity {
-    /// How long `agy` may take to stop when told to.
     stop_grace: Duration,
 }
 
@@ -76,7 +61,6 @@ impl Harness for Antigravity {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             interrupt: true,
-            // A message sent during a turn becomes the next turn.
             steer: false,
             approvals: true,
             questions: true,
@@ -119,7 +103,6 @@ impl Harness for Antigravity {
             kind: self.kind(),
             path: Some(program.display().to_string()),
             version,
-            // The output names the account, so only the exit code is looked at.
             auth: match login.map(|out| out.code) {
                 Ok(Some(0)) => AuthState::SignedIn { method: None },
                 Ok(Some(1)) => AuthState::SignedOut,
@@ -140,12 +123,10 @@ impl Harness for Antigravity {
 
     async fn open(&self, mut launch: Launch) -> Result<Session, HarnessError> {
         std::fs::create_dir_all(&launch.scratch)?;
-        // `agy` reports paths with links resolved, and the hook compares them.
         launch.scratch = launch.scratch.canonicalize()?;
         launch.cwd = launch.cwd.canonicalize()?;
         let chosen = (launch.spec.model.clone(), launch.spec.effort);
         if launch.spec.model.is_none() {
-            // The stream names only a model chosen by flag.
             launch.spec.model = default_model(&launch.program).await;
         }
         let names = Names {
@@ -188,7 +169,6 @@ impl Harness for Antigravity {
     }
 }
 
-/// The model the user chose in Antigravity's settings.
 async fn default_model(program: &Path) -> Option<String> {
     let args = ["-p", "/model", "--output-format", "json"];
     let out = capture(program, &args, QUICK).await.ok()?;
@@ -204,8 +184,6 @@ fn is_too_old(version: &str) -> bool {
     }
 }
 
-/// Lines of `slug<TAB>label` with one line per effort, such as
-/// `gemini-4-hydrogen-low<TAB>Gemini Hydrogen (Low)`.
 fn read_models(text: &str, default: Option<&str>) -> Vec<ModelInfo> {
     let default = default.map(split_model);
     let mut models: Vec<ModelInfo> = vec![];
@@ -239,7 +217,6 @@ fn read_usage(out: Captured) -> Result<Option<PlanLimits>, HarnessError> {
     if let Some(limits) = report.as_ref().and_then(limits::read) {
         return Ok(Some(limits));
     }
-    // Signed out, it answers in plain text whatever was asked for.
     let said = format!("{}\n{}", out.stdout, out.stderr);
     if said.contains("sign in") || said.contains("authentication") {
         return Err(HarnessError::SignedOut {
@@ -262,7 +239,6 @@ fn arguments(spec: &AgentSpec, resume: Option<&str>, folder: &Path) -> Vec<Strin
     .into();
     let mut flag = |name: &str, value: &str| args.extend([name.into(), value.into()]);
     if let Some(model) = &spec.model {
-        // A slug that names an effort must not meet another one.
         match spec.effort {
             Some(_) => flag("--model", split_model(model).0),
             None => flag("--model", model),
@@ -282,15 +258,12 @@ fn arguments(spec: &AgentSpec, resume: Option<&str>, folder: &Path) -> Vec<Strin
     if let Some(id) = resume {
         flag("--conversation", id);
     }
-    // Always explicit, as the user's own settings may let everything through. Even
-    // with `Permission::Full` it is the hook that approves.
     let mut settings = json!({
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
     });
     match spec.permission {
         Permission::Plan => flag("--mode", "plan"),
-        // The mode without a name: ask about edits and commands.
         _ => settings["agentMode"] = "".into(),
     }
     flag("--settings", &settings.to_string());
@@ -298,8 +271,6 @@ fn arguments(spec: &AgentSpec, resume: Option<&str>, folder: &Path) -> Vec<Strin
     args
 }
 
-/// Attached to the session's workspace, so `agy` finds hush's hook, servers and
-/// instructions in it.
 fn folder(launch: &Launch) -> PathBuf {
     launch.scratch.join("antigravity")
 }
@@ -312,7 +283,6 @@ fn write_folder(launch: &Launch, socket: &Path) -> std::io::Result<()> {
         Some(content) => {
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create(true).truncate(true);
-            // Servers' variables can be secret.
             options
                 .mode(0o600)
                 .open(path)?
@@ -341,7 +311,6 @@ fn write_folder(launch: &Launch, socket: &Path) -> std::io::Result<()> {
                 s.env.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
             let mut server = json!({"command": s.command, "args": s.args, "env": env});
             if s.trusted {
-                // hush's own tools wait for other agents. The default is 180 s.
                 server["timeoutSeconds"] = json!(24 * 3600);
             }
             (s.name.clone(), server)
@@ -357,21 +326,17 @@ fn write_folder(launch: &Launch, socket: &Path) -> std::io::Result<()> {
     )
 }
 
-/// Quote for `sh`, which runs the hook.
 fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
-/// Where the hook reaches this session.
 struct Socket {
     path: PathBuf,
-    /// Made for the socket alone.
     dir: Option<PathBuf>,
 }
 
 impl Socket {
     fn new(scratch: &Path) -> std::io::Result<Self> {
-        // The system's limit is 104 bytes on macOS and 108 on Linux.
         const MAX: usize = 100;
         let path = scratch.join("agy.sock");
         if path.as_os_str().len() <= MAX {
@@ -421,7 +386,6 @@ fn start(
     Ok((JsonProcess::spawn(launch, &args)?, asked))
 }
 
-/// What the conversation has used, for telling the next turn's share apart.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     conversation: String,
@@ -446,14 +410,12 @@ impl Saved {
     }
 }
 
-/// A hook that waits for the user.
 struct Waiting {
     body: RequestBody,
     grant: String,
     decision: oneshot::Sender<Value>,
 }
 
-/// Why the session ends. `None` when hush closed it.
 type End = Option<String>;
 
 struct Driver {
@@ -461,17 +423,13 @@ struct Driver {
     stop_grace: Duration,
     io: SessionIo,
     socket: Socket,
-    /// `None` after an interrupt, until the next prompt.
     process: Option<JsonProcess>,
     asked: Option<mpsc::Receiver<Asked>>,
-    /// What to run the next turn with. No model means the user's default.
     chosen: (Option<String>, Option<Effort>),
-    /// The process runs with something else.
     is_outdated: bool,
     decoder: Decoder,
     gate: Gate,
     waiting: HashMap<String, Waiting>,
-    /// Hold the hooks' connections. Each ends with its request's key.
     hooks: JoinSet<String>,
     notices: u32,
 }
@@ -499,7 +457,6 @@ impl Driver {
                 },
                 Some(asked) = next_question(&mut self.asked) => self.hook(asked).await,
                 Some(key) = self.hooks.join_next() => {
-                    // Its request is still open if the harness gave up on the hook.
                     if let Ok(key) = key {
                         let closed = self.decoder.close_request(&key);
                         self.emit(closed.into_iter().collect()).await;
@@ -524,10 +481,8 @@ impl Driver {
 
     async fn emit(&mut self, events: Vec<Event>) {
         for event in events {
-            // The daemon going away also closes `commands`, which ends the session.
             let _ = self.io.events.send(event).await;
         }
-        // Closing a request lets go of its hook.
         self.waiting.retain(|key, _| self.decoder.is_open(key));
     }
 
@@ -540,7 +495,6 @@ impl Driver {
 
     async fn line(&mut self, line: &Value) {
         let events = self.decoder.decode(line);
-        // Saved first: once a client saw the turn end, its usage must not count again.
         if line["event"] == "result"
             && let (Some(conversation), Some(totals)) =
                 (self.decoder.conversation.clone(), self.decoder.totals)
@@ -596,7 +550,6 @@ impl Driver {
         if self.is_outdated
             && let Some(mut process) = self.process.take()
         {
-            // Model and effort are fixed for the life of a process.
             process.shutdown(self.stop_grace).await;
         }
         if self.process.is_none()
@@ -612,7 +565,6 @@ impl Driver {
         }
         let message = json!({"event": "user", "message": {"content": text}});
         if let Some(process) = &mut self.process {
-            // A failed write means it has exited, and the end of its output says why.
             let _ = timeout(QUICK, process.send(&message)).await;
         }
     }
@@ -637,11 +589,8 @@ impl Driver {
         Ok(())
     }
 
-    /// Stop the running turn. That takes the process with it; the next prompt starts
-    /// another one. Returns whether `agy` stopped by itself.
     async fn interrupt(&mut self) -> bool {
         self.decoder.interrupt();
-        // Questions still on their way are moot.
         self.asked = None;
         let Some(mut process) = self.process.take() else {
             let events = self.decoder.end(TurnOutcome::Interrupted);
@@ -652,7 +601,6 @@ impl Driver {
         let mut deadline = Instant::now() + self.stop_grace;
         let stopped = loop {
             match timeout_at(deadline, process.next()).await {
-                // Anything after the turn's result is noise from the shutdown.
                 Ok(Ok(Some(line))) if self.decoder.in_turn() => {
                     self.line(&line).await;
                     if !self.decoder.in_turn() {
@@ -677,7 +625,6 @@ impl Driver {
 
     async fn close(&mut self) -> End {
         if self.decoder.in_turn() {
-            // Closing its input would let the turn run to its end.
             self.interrupt().await;
         }
         if let Some(mut process) = self.process.take() {
@@ -686,7 +633,6 @@ impl Driver {
         None
     }
 
-    /// `agy` ended without being asked to.
     async fn cause_of_death(&mut self, broken: Option<String>) -> String {
         let Some(mut process) = self.process.take() else {
             return "Antigravity is not running.".into();
@@ -695,7 +641,6 @@ impl Driver {
             Some(_) => None,
             None => timeout(self.stop_grace, process.wait()).await.ok(),
         };
-        // Whatever it had started goes too.
         process.shutdown(Duration::ZERO).await;
         if let Some(why) = broken.or(self.decoder.complaint.take()) {
             return why;
@@ -711,7 +656,6 @@ impl Driver {
 
     async fn hook(&mut self, asked: Asked) {
         let Ok(ask) = serde_json::from_slice::<Ask>(&asked.input) else {
-            // Unanswered, the hook fails, and `agy` denies the call by itself.
             tracing::warn!("Antigravity's hook sent something unexpected");
             return;
         };

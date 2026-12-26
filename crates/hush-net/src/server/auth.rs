@@ -1,8 +1,3 @@
-//! Paired devices and pairing codes.
-//!
-//! A tailnet identity is not accepted as proof of anything: the user's machines may
-//! be signed in to different tailnet accounts, and a tailnet may hold other people's.
-
 use crate::{Reach, lock};
 use hush_core::time::Timestamp;
 use hush_protocol::{Device, ErrorCode, Failure};
@@ -20,19 +15,14 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 
-/// Crockford's base 32, which has no I, L, O or U. Eight of them are 40 bits.
 const CODE_SYMBOLS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LEN: usize = 8;
-/// Codes that can be waiting at once. A new one replaces the oldest.
 const MAX_CODES: usize = 8;
 
-/// Wrong codes one address may send at once, and how long one takes to be forgiven.
 const PEER_TRIES: Allowance = Allowance {
     burst: 5.0,
     refill: Duration::from_secs(12),
 };
-/// The same for all addresses together. In a code's ten minutes this allows some 330
-/// guesses at a trillion possibilities.
 const ALL_TRIES: Allowance = Allowance {
     burst: 30.0,
     refill: Duration::from_secs(2),
@@ -76,7 +66,6 @@ struct File {
 struct Stored {
     id: String,
     name: String,
-    /// SHA-256 of the token, in hex.
     token_hash: String,
     paired_at: Timestamp,
     last_seen: Option<Timestamp>,
@@ -116,7 +105,6 @@ impl Auth {
         state.file.devices.iter().any(|d| d.id == device)
     }
 
-    /// The id of the device `token` belongs to.
     pub fn device(&self, token: &str) -> Result<String, Failure> {
         let presented = hex(&hash(token));
         let mut state = lock(&self.state);
@@ -134,14 +122,12 @@ impl Auth {
         })?;
         device.last_seen = Some(Timestamp::now());
         let id = device.id.clone();
-        // Only a date for display: not worth refusing over.
         if let Err(error) = self.save(&state.file) {
             tracing::warn!(%error, "cannot update the device list");
         }
         Ok(id)
     }
 
-    /// A new code, shown as `ABCD-2345`.
     pub fn new_code(&self) -> io::Result<String> {
         let mut bytes = [0; CODE_LEN];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
@@ -158,8 +144,6 @@ impl Auth {
         Ok(format!("{}-{}", &code[..4], &code[4..]))
     }
 
-    /// Exchange a code for a new device's id and token. `peer` is `None` on the Unix
-    /// socket.
     pub fn pair(
         &self,
         code: &str,
@@ -169,7 +153,6 @@ impl Auth {
         let presented = hash(&normalise(code));
         let mut state = lock(&self.state);
         let now = Instant::now();
-        // Checked before the code, so a guess beyond the limit learns nothing.
         state.tries.check(peer, now)?;
 
         state.codes.retain(|(_, expires)| *expires > now);
@@ -211,7 +194,6 @@ impl Auth {
         Ok((id, token))
     }
 
-    /// Also ends all pairing codes.
     pub fn revoke(&self, device: &str) -> Result<(), Failure> {
         let mut state = lock(&self.state);
         let before = state.file.devices.len();
@@ -222,7 +204,6 @@ impl Auth {
                 "That device is not paired.",
             ));
         }
-        // It may have asked for one to come back with.
         state.codes.clear();
         self.save(&state.file).map_err(|e| {
             Failure::new(
@@ -232,7 +213,6 @@ impl Auth {
         })
     }
 
-    /// Replaces the file in one step, so a crash leaves the old or the new one.
     fn save(&self, file: &File) -> io::Result<()> {
         let mut temporary = self.path.clone().into_os_string();
         temporary.push(".new");
@@ -243,13 +223,11 @@ impl Auth {
             .mode(0o600)
             .open(&temporary)?;
         out.write_all(&serde_json::to_vec_pretty(file)?)?;
-        // Without this, a power cut could leave the new name on an empty file.
         out.sync_data()?;
         fs::rename(temporary, &self.path)
     }
 }
 
-/// People type codes in lower case, with or without the dash, and read 0 as O.
 fn normalise(code: &str) -> String {
     code.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -261,7 +239,6 @@ fn normalise(code: &str) -> String {
         .collect()
 }
 
-/// The name a device gave itself, made safe to list in a terminal.
 fn tidy(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
     match name.trim() {
@@ -276,14 +253,12 @@ struct Allowance {
 }
 
 impl Allowance {
-    /// How much of `spent` is left at `now`.
     fn left(&self, (spent, at): (f64, Instant), now: Instant) -> f64 {
         let forgiven = now.duration_since(at).as_secs_f64() / self.refill.as_secs_f64();
         (spent - forgiven).max(0.0)
     }
 }
 
-/// Recent wrong codes, as a level that rises by one each and drains over time.
 #[derive(Default)]
 struct Tries {
     peers: HashMap<Option<IpAddr>, (f64, Instant)>,
@@ -319,8 +294,6 @@ impl Tries {
     }
 }
 
-/// Anyone with an IPv6 address has a whole /64 of them, so those count as one. On a
-/// tailnet each machine has one address, and they share a /64.
 pub fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) if Reach::of(ip) != Reach::Tailnet => {

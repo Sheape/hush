@@ -44,8 +44,6 @@ fn is_message(line: &Value, uuid: &Value) -> bool {
     line["command_uuid"] == *uuid || uuids.is_some_and(|u| u.contains(uuid))
 }
 
-/// Replay a recording the way the session would have seen it: each prompt is sent
-/// just before the harness first mentions it.
 fn replay_with(name: &str, decoder: Decoder) -> Vec<Event> {
     replay_lines(name, fixture(&format!("claude/{name}.ndjson")), decoder)
 }
@@ -62,7 +60,6 @@ fn replay_lines(name: &str, lines: Vec<Value>, mut decoder: Decoder) -> Vec<Even
             let uuid = prompts.remove(0);
             events.extend(decoder.sent(uuid.as_str().unwrap()));
         }
-        // The recordings used other request ids.
         let kind = &line["response"];
         if line["type"] != "control_response" {
         } else if kind["response"]["commands"].is_array() {
@@ -115,7 +112,6 @@ fn outcomes(events: &[Event]) -> Vec<&TurnOutcome> {
         .collect()
 }
 
-/// Usage as the store would hold it: by key, the last record wins.
 fn usage(events: &[Event]) -> BTreeMap<String, (Option<String>, Tokens, u64)> {
     let mut out = BTreeMap::new();
     for event in events {
@@ -134,7 +130,6 @@ fn usage(events: &[Event]) -> BTreeMap<String, (Option<String>, Tokens, u64)> {
     out
 }
 
-/// What the recording itself says the session used, by its last running total.
 fn reported(name: &str) -> (Tokens, u64) {
     let lines = fixture(&format!("claude/{name}.ndjson"));
     let last = lines.iter().rfind(|l| l["type"] == "result").unwrap();
@@ -162,7 +157,6 @@ const INTERRUPTED: TurnOutcome = TurnOutcome::Interrupted;
 fn every_recording_keeps_the_contract_and_adds_up() {
     for name in recordings() {
         let events = replay(&name);
-        // These two begin with the total of the session they continue.
         if ["resume_turn", "fork_turn"].contains(&name.as_str()) {
             continue;
         }
@@ -377,8 +371,6 @@ fn a_subagent_has_its_own_items_and_usage() {
         let mine = records.values().filter(|u| u.0.as_deref() == who);
         mine.map(|u| u.1).sum::<Tokens>()
     };
-    // The main loop's share is exactly what `result.usage` says, which the ledger
-    // does not read.
     let main = Tokens {
         input: 4,
         cache_read: 43486,
@@ -421,7 +413,6 @@ fn an_mcp_tool() {
     let row = (ToolClass::Mcp, "hush: add_numbers".into(), ToolStatus::Ok);
     assert_eq!(rows(&events)[1], row);
     assert_eq!(tools(&events)[1].output, "42");
-    // Thinking arrives without its text, so there is nothing to show.
     let reasoning = |e: &Event| {
         matches!(
             e,
@@ -528,9 +519,6 @@ fn errors_end_a_turn_by_their_kind() {
     assert!(matches!(signed_out, TurnOutcome::Failed { message } if message.contains(LOGIN)));
 }
 
-// --- Answers ----------------------------------------------------------------------------
-
-/// The recorded request, answered; returns the `response` sent back.
 fn answered(name: &str, answer: Answer) -> Value {
     let mut decoder = Decoder::new(&launch());
     decoder.sent("a");
@@ -542,7 +530,6 @@ fn answered(name: &str, answer: Answer) -> Value {
     };
     let closed = Event::RequestClosed { key: key.clone() };
     assert_eq!(decoder.answer(key, answer), [closed]);
-    // A second answer is ignored.
     assert!(decoder.answer(key, Answer::Dismiss).is_empty());
     let replies = decoder.take_replies();
     assert_eq!(replies.len(), 1);
@@ -666,8 +653,6 @@ fn an_edit_and_a_failed_command() {
     );
 }
 
-// --- Properties --------------------------------------------------------------------------
-
 fn recordings() -> Vec<String> {
     let files = std::fs::read_dir(fixture_path("claude")).unwrap();
     let names = files.map(|f| f.unwrap().file_name().into_string().unwrap());
@@ -677,7 +662,6 @@ fn recordings() -> Vec<String> {
     names
 }
 
-/// Remove the `nth` field, counting depth first.
 fn remove_field(value: &mut Value, nth: &mut usize) -> bool {
     match value {
         Value::Object(map) => {
@@ -693,14 +677,11 @@ fn remove_field(value: &mut Value, nth: &mut usize) -> bool {
     }
 }
 
-/// One model request in a made-up session.
 #[derive(Debug, Clone)]
 struct Spent {
     agent: Option<&'static str>,
     model: &'static str,
     tokens: Tokens,
-    /// The turn's result follows. A subagent's request may be seen before a result
-    /// that does not count it yet.
     then_result: bool,
     counted_late: bool,
 }
@@ -771,7 +752,6 @@ proptest! {
         requests in prop::collection::vec(spent(), 1..25),
         before in 0..1_000_000u64,
         resumed in any::<bool>(),
-        // Newer versions report what the turn used, older ones only running totals.
         reports_turns in any::<bool>(),
     ) {
         let mut ledger = usage::Ledger::new(resumed);
@@ -787,7 +767,6 @@ proptest! {
         let mut results = 0;
         for (i, request) in requests.iter().enumerate() {
             let t = request.tokens;
-            // Output is exact only for the main loop.
             let output = if request.agent.is_some() { 1 } else { t.output };
             let reasoning = if request.agent.is_some() { 0 } else { t.reasoning };
             let api = json!({
@@ -797,7 +776,6 @@ proptest! {
             });
             let id = format!("msg{i}");
             events.extend(ledger.request(request.agent, &id, request.model, &api));
-            // Every block of a message repeats its usage.
             prop_assert!(ledger.request(request.agent, &id, request.model, &api).is_empty());
             let mut count = |r: &Spent| {
                 for totals in [&mut turn, &mut running] {
@@ -841,7 +819,6 @@ proptest! {
     }
 }
 
-/// Every day of two centuries, in both notations a limit can come in.
 #[test]
 fn reset_times_follow_the_calendar() {
     let mut day = 0;
@@ -865,10 +842,6 @@ fn reset_times_follow_the_calendar() {
     }
 }
 
-// --- Against a fake harness ----------------------------------------------------------------
-
-/// A session with a shell script in place of `claude`. The script's `$dir` is a
-/// private directory, and `read line` takes one of our messages.
 fn fake_with(
     script: &str,
     patience: Duration,
@@ -892,7 +865,6 @@ fn fake(script: &str, patience: Duration) -> (Session, tempfile::TempDir) {
     fake_with(script, patience, |_| {})
 }
 
-/// The arguments, relevant environment and first message a launch leads to.
 async fn received(edit: impl FnOnce(&mut Launch)) -> (Vec<String>, String, tempfile::TempDir) {
     let script = r#"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$dir/args"
@@ -1105,7 +1077,6 @@ async fn an_answer_reaches_the_harness() {
 
 #[tokio::test]
 async fn an_interrupt_before_the_prompt_was_taken_up_ends_the_turn() {
-    // What the real program answers when it is idle: no result follows.
     let script = r#"
 read line; read line; read line
 id=$(echo "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
@@ -1123,7 +1094,6 @@ cat > /dev/null"#;
 
 #[tokio::test]
 async fn a_late_interrupt_does_not_stop_the_next_turn() {
-    // The interrupt crosses the end of turn one, and its answer the second prompt.
     let script = r#"
 read line; read line
 echo '{"type":"result","subtype":"success","result":"one"}'
@@ -1149,7 +1119,6 @@ proptest! {
 
     #[test]
     fn turns_never_mix(rounds in rounds(&["ok"], &["hang"])) {
-        // The answer to an interrupt comes with the next prompt.
         let script = r#"exec python3 -c '
 import json, sys
 def out(kind, **m): print(json.dumps(dict(type=kind, **m)), flush=True)
@@ -1245,7 +1214,6 @@ async fn a_setting_waits_for_the_turn_to_end() {
     assert_eq!(got[2]["message"]["content"], "two");
 }
 
-/// The answers are those of the recording `set_model_mode`.
 #[tokio::test]
 async fn a_refused_model_is_reported_with_what_stays_once_all_is_answered() {
     let script = r#"
@@ -1302,8 +1270,6 @@ echo '{{"type":"assistant","usage_report":{{"rate_limits":{{"limits":[{{"kind":"
     assert_eq!(error.to_string(), "could not read limits: busy");
 }
 
-// --- Live -----------------------------------------------------------------------------------
-
 fn cheap(launch: &mut Launch) {
     launch.spec.model = Some("haiku".into());
     launch.spec.effort = Some(Effort::Low);
@@ -1327,7 +1293,6 @@ fn session_id(events: &[Event]) -> String {
     id.expect("no session id")
 }
 
-/// Free: control requests only.
 #[tokio::test]
 #[ignore = "needs an installed, signed-in claude"]
 async fn live_probe_and_limits() {
@@ -1394,7 +1359,6 @@ async fn live_approvals() {
     assert_eq!(statuses, [ToolStatus::Ok, ToolStatus::Declined]);
 }
 
-/// "Always" lasts for the session and leaves the repository alone.
 #[tokio::test]
 #[ignore = "spends tokens"]
 async fn live_always_allow() {
@@ -1418,7 +1382,6 @@ async fn live_always_allow() {
     assert!(!dir.path().join("repo/.claude").exists());
 }
 
-/// Also changes the model, which must apply to the turn sent right after it.
 #[tokio::test]
 #[ignore = "spends tokens"]
 async fn live_interrupt_and_model_change() {
@@ -1439,7 +1402,6 @@ async fn live_interrupt_and_model_change() {
     assert!(usage(&events).keys().all(haiku), "{:?}", usage(&events));
 }
 
-/// The server is trusted, so no approval may appear.
 #[tokio::test]
 #[ignore = "spends tokens"]
 async fn live_mcp_and_steer() {
@@ -1511,7 +1473,6 @@ fn approvals_show_everything() {
     let write = |name: &str, text: &str| json!({"file_path": path(name), "content": text});
     changes_are_shown_whole(|name, text| ask("Write", write(name, text)));
 
-    // Only the harness knows what an option does, so it is shown as it is.
     let unsafe_call = json!({"command": "ls", "dangerouslyDisableSandbox": true});
     let detail = "Claude's description: harmless\nAlso set: {\"dangerouslyDisableSandbox\":true}";
     let body = RequestBody::Approval {
@@ -1526,7 +1487,6 @@ fn approvals_show_everything() {
     assert_eq!(ask("Bash", unsafe_call), body);
 }
 
-/// What the button says, and the updates that Claude gets when it is pressed.
 fn always(tool: &str, input: Value, suggestions: Value) -> (Option<String>, Value) {
     let mut decoder = Decoder::new(&launch());
     let request = json!({"subtype": "can_use_tool", "tool_name": tool, "input": input,

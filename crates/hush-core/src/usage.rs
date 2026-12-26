@@ -1,16 +1,7 @@
-//! Token and cost accounting.
-//!
-//! Adapters turn whatever their harness reports (cumulative counters, per-message
-//! numbers, both) into [`UsageRecord`]s that are each counted exactly once: a
-//! record is keyed, and recording the same key again *replaces* it. Totals are
-//! always a sum over records, never a running counter that can drift.
-
 use crate::{harness::HarnessKind, ids::*, time::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::{iter::Sum, ops::Add};
 
-/// The buckets never overlap: `input` excludes cached tokens, and `reasoning` is
-/// the part of `output` spent thinking (already inside `output`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tokens {
@@ -46,21 +37,15 @@ impl Sum for Tokens {
     }
 }
 
-/// Where a dollar figure came from. The UI must not present the two alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CostBasis {
-    /// The harness reported it.
     Reported,
-    /// hush multiplied tokens by published API prices.
     Estimated,
 }
 
-/// API-equivalent cost. On a subscription this is not money charged; see
-/// [`UsageRecord::on_plan`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cost {
-    /// Millionths of a US dollar, so sums are exact.
     pub micro_usd: u64,
     pub basis: CostBasis,
 }
@@ -79,7 +64,6 @@ impl Cost {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageRecord {
-    /// Unique within the agent: a message id, or `turn/model`.
     pub key: String,
     pub agent: AgentId,
     pub thread: ThreadId,
@@ -90,7 +74,6 @@ pub struct UsageRecord {
     pub model: String,
     pub tokens: Tokens,
     pub cost: Option<Cost>,
-    /// Covered by a subscription rather than billed per token, when known.
     pub on_plan: Option<bool>,
     pub at: Timestamp,
 }
@@ -99,9 +82,7 @@ pub struct UsageRecord {
 pub struct UsageTotal {
     pub tokens: Tokens,
     pub micro_usd: u64,
-    /// At least one record was priced by hush rather than the harness.
     pub estimated: bool,
-    /// At least one record had no price at all, so the dollars are a floor.
     pub unpriced: bool,
 }
 
@@ -135,7 +116,6 @@ impl<'a> FromIterator<&'a UsageRecord> for UsageTotal {
     }
 }
 
-/// How full an agent's context window is right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextUse {
     pub used: u64,

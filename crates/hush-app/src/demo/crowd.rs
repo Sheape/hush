@@ -1,5 +1,3 @@
-//! Twelve machines of every kind and in every state, to see how the app copes.
-
 use super::{live, state};
 use hush_core::{
     agent::AgentStatus,
@@ -10,7 +8,6 @@ use hush_core::{
 use hush_net::client::View;
 use uuid::Uuid;
 
-/// The made-up fleet with nine more machines.
 pub fn crowd() -> Vec<View> {
     let mut views = state::views();
     let view = &mut views[0];

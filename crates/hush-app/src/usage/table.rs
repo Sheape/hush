@@ -1,5 +1,3 @@
-//! The totals by provider, model, project or thread. The colours are the bars'.
-
 use super::{
     chart,
     choice::Choice,
@@ -28,7 +26,6 @@ pub const ROW: Pixels = px(34.);
 const COLUMN: Pixels = px(66.);
 const WIDE: Pixels = px(96.);
 
-/// Name, width and content of the columns after the first.
 fn columns(tab: &SpendingTab) -> Vec<(&'static str, Pixels)> {
     match tab.measure() {
         Measure::Cost => summary::kinds(&tab.whole.total)
@@ -76,7 +73,6 @@ pub fn head(tab: &SpendingTab, cx: &mut Context<SpendingTab>) -> impl IntoElemen
         )
 }
 
-/// What bars and table tell apart.
 pub fn groups(tab: &SpendingTab) -> impl IntoElement + use<> {
     let selected = Group::ALL.iter().position(|g| *g == tab.choice.group);
     h_flex().child(
@@ -150,7 +146,7 @@ pub fn line(tab: &SpendingTab, at: usize, cx: &mut Context<SpendingTab>) -> AnyE
                 .children(name.detail.map(|detail| {
                     div()
                         .min_w_0()
-                        .flex_shrink(1000.) // gives way before the name does
+                        .flex_shrink(1000.)
                         .truncate()
                         .text_xs()
                         .text_color(cx.hush().faint)

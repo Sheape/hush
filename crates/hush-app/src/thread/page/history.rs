@@ -1,5 +1,3 @@
-//! The revisions of the page: who saved them, what they changed, and the way back.
-
 use super::{
     ThreadPage,
     word_diff::{self, Words},
@@ -24,7 +22,6 @@ use hush_protocol::{
     page::{Page, Revision},
 };
 
-/// Places shown of one revision.
 const SHOWN: usize = 12;
 
 #[derive(Default)]
@@ -43,7 +40,6 @@ enum What {
     Failed(SharedString),
     Changed {
         markdown: SharedString,
-        /// `None` if the revision before it is no longer kept.
         places: Option<Vec<Words>>,
     },
 }

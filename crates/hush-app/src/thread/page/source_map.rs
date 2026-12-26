@@ -1,5 +1,3 @@
-//! Where the words on screen are in the Markdown of the page, and the other way round.
-
 use super::{
     document::Doc,
     inline::{Rich, trace},
@@ -13,7 +11,6 @@ pub struct Map {
 }
 
 impl Map {
-    /// `None` for a block without words of its own.
     pub fn new(doc: &Doc, ix: usize) -> Option<Self> {
         let block = &doc.blocks()[ix];
         if !block.kind.has_words() {
@@ -47,8 +44,6 @@ impl Map {
         })
     }
 
-    /// The Markdown of some words. A mark that begins or ends among them is taken in as a
-    /// whole, or its other half would be left behind.
     pub fn source(&self, shown: &str, mut words: Range<usize>) -> Option<Range<usize>> {
         if shown.get(words.clone())?.trim().is_empty() {
             return None;
@@ -83,7 +78,6 @@ impl Map {
         Some(source)
     }
 
-    /// The words that some Markdown is about.
     pub fn words(&self, source: &Range<usize>) -> Option<Range<usize>> {
         let inside = |from: &Range<usize>| from.start >= source.start && from.end <= source.end;
         let start = self.from.iter().position(inside)?;

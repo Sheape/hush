@@ -1,5 +1,3 @@
-//! How much of each plan is left, how fast it goes, and when it comes back.
-
 use super::{
     accounts::{self, Account, Missing},
     card::card,
@@ -27,16 +25,13 @@ use hush_protocol::Request;
 use jiff::tz::TimeZone;
 use std::collections::HashSet;
 
-/// The least width of a window's card.
 const CARD: f32 = 288.;
 
 pub struct LimitsTab {
     choice: Choice,
-    /// Cards beside each other, from the width of the last frame.
     columns: u16,
     asking: Option<Task<()>>,
     _subscriptions: [Subscription; 2],
-    /// Time goes on between readings.
     minute: Option<time::Tick>,
 }
 
@@ -61,7 +56,6 @@ impl LimitsTab {
         }
     }
 
-    /// Whether it is on screen.
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if active && self.minute.is_none() {
             self.minute = Some(time::every_minute(cx));
@@ -75,7 +69,6 @@ impl LimitsTab {
         self.asking.is_some()
     }
 
-    /// Have every daemon ask its harnesses now.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.is_asking() {
             return;
@@ -257,7 +250,6 @@ impl LimitsTab {
     }
 }
 
-/// "juniper", "juniper and basalt", "juniper and 2 more".
 fn names(machines: &[MachineId], fleet: &Fleet) -> String {
     let name = |id: &MachineId| {
         let machine = fleet.machine(*id);
@@ -283,7 +275,6 @@ pub fn badge(harness: HarnessKind, cx: &App) -> impl IntoElement {
         .child(HarnessGlyph::new(harness).color(cx.theme().foreground))
 }
 
-/// Something is wrong, and what to know about it.
 pub fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     let text = text.into();
     h_flex()
@@ -319,8 +310,7 @@ impl Render for LimitsTab {
             .filter(|a| wanted.machine.is_none_or(|m| a.machines.contains(&m)))
             .filter(|a| wanted.harness.is_none_or(|h| h == a.reading.harness))
             .collect();
-        // Of one harness, those with something to show come first.
-        accounts.sort_by_key(|a| (a.reading.harness, a.reading.windows.is_empty())); // stable
+        accounts.sort_by_key(|a| (a.reading.harness, a.reading.windows.is_empty()));
         let mut missing = accounts::missing(&fleet);
         missing.retain(|m| {
             wanted.machine.is_none_or(|id| m.machines.contains(&id))

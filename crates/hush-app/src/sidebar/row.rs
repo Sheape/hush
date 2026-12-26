@@ -1,5 +1,3 @@
-//! The rows of the list: which there are, and how each looks.
-
 use super::{
     Folded, Key, SearchThreads, Sidebar, is_large_text, manage,
     outline::{Branch, Group, Line, Outline, Place, Reach},
@@ -37,39 +35,23 @@ const NO_THREADS: &str = "No threads yet. Start one";
 const NEEDS_YOU: &str = "Needs you";
 const NOTHING_FOUND: &str = "No thread matches";
 
-/// Places in the outline and the search, cheap to copy while painting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
-    /// The heading over the rail's projects.
     Projects,
-    /// A project of the rail.
     Folder(At),
-    /// The heading over the threads of the rail's open project.
     Threads(At),
-    /// Where that project is.
     Path(At),
-    /// There is no project yet.
     NoProjects,
-    /// A project over its threads: on a touch screen, in the archive, and what was found.
     Project(At),
     Thread(At, usize),
-    /// The heading over all threads that need the user, on a touch screen.
     NeedsYou,
-    /// A project without threads.
     NoThreads(At),
-    /// Shows and hides the archive.
     Archive,
     NothingFound,
-    /// The heading over what was found in transcripts.
     Messages,
-    Hit {
-        at: usize,
-        /// The first of its thread names the thread.
-        first: bool,
-    },
+    Hit { at: usize, first: bool },
 }
 
-/// A group of the outline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct At {
     archived: bool,
@@ -93,7 +75,7 @@ impl Row {
                 Self::Thread(..) => px(64.),
                 Self::Hit { first: true, .. } => px(76.),
                 Self::Hit { first: false, .. } => px(56.),
-                _ => FINGER + px(2.), // its own padding
+                _ => FINGER + px(2.),
             };
         }
         px(match self {
@@ -111,10 +93,8 @@ impl Row {
         })
     }
 
-    /// What the keyboard can stop at.
     pub fn key(self, sidebar: &Sidebar) -> Option<Key> {
         match self {
-            // The archive is folded as a whole.
             Self::Project(at) if at.archived => None,
             Self::Project(at) | Self::Folder(at) => Some(Key::Project(at.of(&sidebar.outline).id)),
             Self::Thread(at, line) => Some(Key::Thread(at.of(&sidebar.outline).threads[line].id)),
@@ -125,8 +105,6 @@ impl Row {
     }
 }
 
-/// On a touch screen all threads are listed under their projects, and who needs the user
-/// stands above them: it has no other sign of those further down.
 pub fn rows(
     outline: &Outline,
     folded: &Folded,
@@ -200,7 +178,6 @@ fn archive(outline: &Outline, folded: &Folded) -> Vec<Row> {
     rows
 }
 
-/// Folded or archived, what matches is shown.
 fn found(outline: &Outline, words: &[String], search: &Search) -> Vec<Row> {
     let mut rows = Vec::new();
     for (at, group) in groups(outline, false).chain(groups(outline, true)) {
@@ -237,7 +214,6 @@ fn groups(outline: &Outline, archived: bool) -> impl Iterator<Item = (At, &Group
     groups.iter().enumerate().map(at)
 }
 
-/// Every word is in the title, the project's name, the branch or the link.
 fn matches(line: &Line, project: &str, words: &[String]) -> bool {
     let title = line.title.to_lowercase();
     let branch = line.branch.as_ref().map(|b| b.name.to_lowercase());
@@ -254,7 +230,6 @@ impl Line {
     }
 }
 
-/// The box of everything in the sidebar that can be clicked.
 pub fn frame(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     h_flex()
@@ -373,7 +348,6 @@ impl Sidebar {
         Some(row.into_any_element())
     }
 
-    /// A project of the rail.
     fn folder(&self, at: At, cx: &mut Context<Self>) -> AnyElement {
         let group = at.of(&self.outline);
         let (id, name) = (group.id, group.name.clone());
@@ -463,7 +437,6 @@ impl Sidebar {
             .into_any_element()
     }
 
-    /// A thread of the rail.
     fn line(&self, at: At, line: usize, cx: &mut Context<Self>) -> AnyElement {
         let line = &at.of(&self.outline).threads[line];
         let (id, title) = (line.id, line.title.clone());
@@ -476,7 +449,6 @@ impl Sidebar {
             false => branch.name.to_string(),
         }));
         said.extend(line.link.as_ref().map(|(_, label)| label.to_string()));
-        // A picture as well as a colour, for who cannot tell the colours apart.
         let (icon, tone) = match line.status.tone {
             _ if !line.online => (IconName::MessageSquareOff, None),
             Tone::Waiting => (IconName::MessageSquareDot, Some(color)),
@@ -502,7 +474,6 @@ impl Sidebar {
         .aria_label(format!("{title}, {words}"))
         .when(working, |this| this.child(dot(Tone::Working, cx)))
         .child(
-            // It takes no room from the title until it is wanted.
             div()
                 .absolute()
                 .right(px(5.))
@@ -558,7 +529,6 @@ impl Sidebar {
             })
             .when(at.archived, |this| this.pl(px(3.)))
             .child(div().truncate().font_semibold().child(name.clone()))
-            // What goes on inside must not be lost by folding it away.
             .when(shut && waiting > 0, |this| {
                 this.child(count(waiting, Tone::Waiting, cx))
             })
@@ -621,14 +591,12 @@ impl Sidebar {
             .into_any_element()
     }
 
-    /// A thread on a touch screen.
     fn thread(&self, at: At, line: usize, large: bool, cx: &mut Context<Self>) -> AnyElement {
         let line = &at.of(&self.outline).threads[line];
         let (id, title) = (line.id, line.title.clone());
         let selected = nav::current(cx) == Route::Thread(id);
         let theme = cx.theme();
         let faint = cx.hush().faint;
-        // Above all projects, it has to say to which it belongs.
         let project = &at.of(&self.outline).name;
         let project = line.needs_you().then(|| project.clone());
         let hover: SharedString = format!("thread-{id}").into();
@@ -816,7 +784,6 @@ impl Sidebar {
             .into_any_element()
     }
 
-    /// The machines that cannot be reached, and what to do about each.
     pub(super) fn trouble(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let large = is_large_text(window, cx);
         let places = self.outline.places.iter();
@@ -825,7 +792,7 @@ impl Sidebar {
             .peekable();
         lost.peek()?;
         if self.outline.projects.is_empty() {
-            return None; // the page says it already
+            return None;
         }
         let line = |place: &Place| {
             let daemon = place.daemon;
@@ -923,7 +890,6 @@ fn dot(tone: Tone, cx: &App) -> Div {
         .bg(tone.color(cx))
 }
 
-/// A tooltip of several lines, the first one being what it is about.
 fn lines(said: Vec<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let said: Rc<[SharedString]> = said.into_iter().map(Into::into).collect();
     move |window, cx| {
@@ -981,7 +947,6 @@ fn count(n: usize, tone: Tone, cx: &App) -> impl IntoElement {
         .child(n.to_string())
 }
 
-/// How the thread is doing, or was when its machine was last heard from.
 fn words(line: &Line, cx: &App) -> (SharedString, Hsla) {
     if !line.online && line.status.is_active() {
         let words = match line.status.needs_you() {
@@ -1048,7 +1013,6 @@ fn machine(place: &Place, cx: &App) -> impl IntoElement + use<> {
         .gap(px(4.))
         .text_color(color)
         .child(animal(place).size(px(16.)))
-        // The rail has room for the project's name only.
         .when(is_touch(cx) || place.reach != Reach::Online, |this| {
             this.child(div().truncate().child(words))
         })

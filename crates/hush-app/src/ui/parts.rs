@@ -5,8 +5,6 @@ use gpui_kit::{
     *,
 };
 
-/// A small quiet label: a mode, a branch, a link. Click handlers, tooltips and an id
-/// come from wrapping it in a `div().id(..)`.
 #[derive(IntoElement)]
 pub struct Chip {
     label: SharedString,
@@ -26,7 +24,6 @@ impl Chip {
         self.icon = Some(icon.into());
         self
     }
-    /// Only for a status; see `ui::status::Tone`.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
         self
@@ -52,8 +49,6 @@ impl RenderOnce for Chip {
     }
 }
 
-/// Names a group of things: quiet, sentence case, with room for a count or a button
-/// at its right end.
 #[derive(IntoElement)]
 pub struct SectionHeader {
     title: SharedString,
@@ -70,7 +65,6 @@ impl SectionHeader {
 }
 
 impl ParentElement for SectionHeader {
-    /// Children go to the right end.
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.trailing.extend(elements);
     }
@@ -90,7 +84,6 @@ impl RenderOnce for SectionHeader {
     }
 }
 
-/// A line between things on the same surface.
 pub fn hairline(cx: &App) -> Div {
     div().flex_none().w_full().h(px(1.)).bg(cx.hush().hairline)
 }

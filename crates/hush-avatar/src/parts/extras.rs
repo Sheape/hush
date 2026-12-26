@@ -1,5 +1,3 @@
-//! Small personal touches: marks on the skin, earrings, headphones.
-
 use crate::{
     curve::through,
     palette::Tone,
@@ -9,16 +7,12 @@ use crate::{
 pub struct Extra {
     pub weight: u32,
     pub marks: &'static [Mark],
-    /// Sits where a beard would grow.
     pub on_cheek: bool,
-    /// Sits where long hair falls.
     pub near_ear: bool,
-    /// Hangs below the ear.
     pub dangles: bool,
 }
 
 pub static SKIN_MARKS: &[Extra] = &[
-    // none
     Extra {
         weight: 12,
         marks: &[],
@@ -26,7 +20,6 @@ pub static SKIN_MARKS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // blush
     Extra {
         weight: 7,
         marks: &[
@@ -37,7 +30,6 @@ pub static SKIN_MARKS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // freckles
     Extra {
         weight: 4,
         marks: &[
@@ -53,7 +45,6 @@ pub static SKIN_MARKS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // mole
     Extra {
         weight: 3,
         marks: &[Dot(Tone::Ink, 154.0, 142.0, 2.6, 2.6)],
@@ -61,7 +52,6 @@ pub static SKIN_MARKS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // plaster
     Extra {
         weight: 1,
         marks: &[
@@ -79,7 +69,6 @@ pub static SKIN_MARKS: &[Extra] = &[
 ];
 
 pub static EARRINGS: &[Extra] = &[
-    // none
     Extra {
         weight: 9,
         marks: &[],
@@ -87,7 +76,6 @@ pub static EARRINGS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // stud
     Extra {
         weight: 3,
         marks: &[Ring(Tone::Trim, 4.0, 70.0, 132.0, 4.4, 4.4)],
@@ -95,7 +83,6 @@ pub static EARRINGS: &[Extra] = &[
         near_ear: false,
         dangles: false,
     },
-    // hoop
     Extra {
         weight: 3,
         marks: &[Line(
@@ -107,7 +94,6 @@ pub static EARRINGS: &[Extra] = &[
         near_ear: false,
         dangles: true,
     },
-    // drop
     Extra {
         weight: 2,
         marks: &[
@@ -120,7 +106,6 @@ pub static EARRINGS: &[Extra] = &[
     },
 ];
 
-/// Worn over close hair in place of an earring.
 pub static HEADPHONES: &[Mark] = &[
     Line(
         Tone::Ink,

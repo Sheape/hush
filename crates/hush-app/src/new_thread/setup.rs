@@ -1,6 +1,3 @@
-//! Who works on a new thread, and how they divide it: what the user has chosen, before
-//! it becomes an [`Orchestration`].
-
 use crate::ui::agent_spec::{blocked, default_spec, refusal};
 use hush_core::{
     agent::AgentSpec,
@@ -56,7 +53,6 @@ impl Mode {
         }
     }
 
-    /// What one more agent is called, where the user may add some.
     pub fn adds(self) -> Option<&'static str> {
         match self {
             Self::Solo | Self::Review => None,
@@ -67,7 +63,6 @@ impl Mode {
         }
     }
 
-    /// As few as make sense.
     pub fn fewest(self) -> usize {
         match self {
             Self::Solo | Self::Pipeline => 1,
@@ -75,12 +70,10 @@ impl Mode {
         }
     }
 
-    /// Agents have a name and a brief of the user's own.
     pub fn briefed(self) -> bool {
         matches!(self, Self::Team | Self::Pipeline)
     }
 
-    /// What the agent at `at` is called unless the user names it.
     pub fn label(self, at: usize) -> String {
         match (self, at) {
             (Self::Solo, _) => "Agent".into(),
@@ -95,10 +88,8 @@ impl Mode {
     }
 }
 
-/// One agent to be, or for a worker one kind of agent the lead may start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slot {
-    /// A role or the name of a stage.
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -106,8 +97,6 @@ pub struct Slot {
     pub spec: AgentSpec,
 }
 
-/// Remembered per project. Every mode keeps its own agents, so that looking at another
-/// one loses nothing.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Setup {
@@ -120,8 +109,6 @@ pub struct Setup {
 pub const ROUNDS: std::ops::RangeInclusive<u8> = 1..=9;
 
 impl Setup {
-    /// Something sensible for the harnesses a machine has. Where two agents look at the
-    /// same work, a second harness sees what the first one misses.
     pub fn suggest(known: &[HarnessStatus]) -> Self {
         let mut usable = HarnessKind::ALL
             .into_iter()
@@ -163,7 +150,6 @@ impl Setup {
         }
     }
 
-    /// A remembered setup may come from another version of hush. Fill what it lacks.
     pub fn repaired(mut self, known: &[HarnessStatus]) -> Self {
         let suggested = Self::suggest(known);
         for (mode, slots) in suggested.slots {
@@ -184,7 +170,6 @@ impl Setup {
         self.slots.get_mut(&self.mode)?.get_mut(at)
     }
 
-    /// One more agent, like the last one.
     pub fn add(&mut self) {
         if let Some(slots) = self.slots.get_mut(&self.mode)
             && self.mode.adds().is_some()
@@ -213,8 +198,6 @@ impl Setup {
         }
     }
 
-    /// Lanes would overwrite each other's work, so they always have a worktree each. The
-    /// user's choice is kept for when the folder becomes a repository.
     pub fn in_worktree(&self, is_git: bool) -> bool {
         is_git && (self.worktree || self.mode == Mode::Lanes)
     }
@@ -265,7 +248,6 @@ impl Setup {
         }
     }
 
-    /// Why this cannot start on a machine with these harnesses, and what to do about it.
     pub fn problem(&self, known: &[HarnessStatus], is_git: bool) -> Option<String> {
         if self.mode == Mode::Lanes && !is_git {
             let why = "Parallel lanes need a git repository. Run git init in the folder and commit \
@@ -281,7 +263,6 @@ impl Setup {
         Some(format!("{first}{}.", letters.as_str()))
     }
 
-    /// Every harness this would use, each once.
     pub fn harnesses(&self) -> Vec<HarnessKind> {
         let mut kinds: Vec<_> = self.slots().iter().map(|s| s.spec.harness).collect();
         kinds.sort_unstable();

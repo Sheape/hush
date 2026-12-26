@@ -1,5 +1,3 @@
-//! Typed identifiers. UUIDv7, so ids created later sort later.
-
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 use uuid::Uuid;
@@ -36,20 +34,13 @@ ids! {
     ProjectId,
     ThreadId,
     AttachmentId,
-    /// One agent (lead, lane, teammate or subagent) inside a thread.
     AgentId,
-    /// One user-or-agent prompt and everything the harness did with it.
     TurnId,
-    /// One entry in an agent's transcript.
     ItemId,
-    /// Something said to an agent, for as long as it waits in the agent's queue.
     MessageId,
-    /// An approval or question waiting for an answer.
     RequestId,
     MachineId,
     LeaseId,
-    /// A command dispatched to a fleet machine.
     JobId,
-    /// A card on an agent team's shared board.
     TaskId,
 }

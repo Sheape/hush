@@ -16,7 +16,6 @@ enum Picture {
     Mascot(MascotKind, Mood),
 }
 
-/// Draws a [`Picture`] so many points wide.
 enum Drawing {}
 
 impl Asset for Drawing {
@@ -33,7 +32,6 @@ impl Asset for Drawing {
                 Picture::Agent(seed) => hush_avatar::svg(seed),
                 Picture::Mascot(who, mood) => hush_avatar::mascot(who, mood),
             };
-            // Without a stated size it would be rasterised 4800 pixels wide.
             let sized = svg.replacen(
                 "<svg ",
                 &format!(r#"<svg width="{points}" height="{points}" "#),
@@ -104,8 +102,6 @@ fn trim_drawings(cx: &mut App) {
     cx.global::<Drawings>().0.replace(recent);
 }
 
-/// A face as a bitmap, for elements that paint faces themselves. `None` until it is
-/// drawn, and then the current view renders again.
 pub fn face(
     seed: u64,
     size: Pixels,
@@ -120,7 +116,7 @@ fn picture(picture: Picture, size: Pixels, window: &mut Window, cx: &mut App) ->
         Some(image) => img(image)
             .size(size)
             .flex_none()
-            .rounded_full() // a parent's radius would not clip it
+            .rounded_full()
             .into_any_element(),
         None => {
             let color = match picture {
@@ -142,14 +138,10 @@ fn picture(picture: Picture, size: Pixels, window: &mut Window, cx: &mut App) ->
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarSize {
-    /// 20 px, for lists and running text. No badge.
     Small,
-    /// 28 px, for strips, trees and message authors.
     #[default]
     Medium,
-    /// 40 px, for cards.
     Large,
-    /// 72 px, for one agent alone.
     Huge,
 }
 
@@ -163,7 +155,6 @@ impl AvatarSize {
         })
     }
 
-    /// The badge's side and the glyph's.
     fn badge(self) -> Option<(f32, f32)> {
         match self {
             Self::Small => None,
@@ -174,8 +165,6 @@ impl AvatarSize {
     }
 }
 
-/// An agent's face, with its harness at the lower right and, on request, a ring in
-/// the colour of its status. The ring breathes while the agent works.
 #[derive(IntoElement)]
 pub struct AgentAvatar {
     seed: u64,
@@ -192,7 +181,6 @@ impl AgentAvatar {
             ..Self::from_seed(agent.persona.avatar_seed)
         }
     }
-    /// A face without an agent, as in a picker.
     pub fn from_seed(seed: u64) -> Self {
         Self {
             seed,
@@ -206,17 +194,14 @@ impl AgentAvatar {
         self.size = size;
         self
     }
-    /// Leave the harness out where it is said beside the face.
     pub fn plain(mut self) -> Self {
         self.harness = None;
         self
     }
-    /// Adds 6 px to the width and height.
     pub fn ring(mut self, status: AgentStatus) -> Self {
         self.ring = Some(status);
         self
     }
-    /// The colour behind it if not the window's, to cut the badge out of the face.
     pub fn on(mut self, surface: Hsla) -> Self {
         self.surface = Some(surface);
         self
@@ -242,7 +227,6 @@ impl RenderOnce for AgentAvatar {
                 .border_color(color);
             match status {
                 AgentStatus::Working | AgentStatus::Starting => {
-                    // Slowly and at few frames: each one redraws the view around it.
                     let breath = Animation::new(Duration::from_millis(2400))
                         .repeat_synced()
                         .with_max_fps(12.);
@@ -296,7 +280,6 @@ impl RenderOnce for AgentAvatar {
     }
 }
 
-/// Up to three small overlapping faces, then a count.
 #[derive(IntoElement)]
 pub struct AvatarStack {
     seeds: Vec<u64>,
@@ -304,7 +287,6 @@ pub struct AvatarStack {
 }
 
 impl AvatarStack {
-    /// The most relevant agents first. `surface` is the colour behind the stack.
     pub fn new<'a>(agents: impl IntoIterator<Item = Of<'a, Agent>>, surface: Hsla) -> Self {
         let agents = agents.into_iter();
         Self {
@@ -349,8 +331,6 @@ impl RenderOnce for AvatarStack {
     }
 }
 
-/// Up to three faces, or two and a count, in a box that is always [`Self::SIZE`] wide,
-/// so that what stands beside it lines up in a list.
 #[derive(IntoElement)]
 pub struct AvatarCluster {
     seeds: Vec<u64>,
@@ -361,8 +341,6 @@ pub struct AvatarCluster {
 impl AvatarCluster {
     pub const SIZE: Pixels = px(30.);
 
-    /// `seeds` are the first three faces or fewer of `count`, `surface` is the colour
-    /// behind them.
     pub fn new(seeds: &[u64], count: usize, surface: Hsla) -> Self {
         Self {
             seeds: seeds.to_vec(),
@@ -374,7 +352,6 @@ impl AvatarCluster {
 
 impl RenderOnce for AvatarCluster {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // Left, top and width of each face.
         let places: &[(f32, f32, f32)] = match self.count {
             0 | 1 => &[(2., 2., 26.)],
             2 => &[(0., 0., 20.), (11., 11., 19.)],
@@ -415,8 +392,6 @@ impl RenderOnce for AvatarCluster {
     }
 }
 
-/// One of the animals: Ferris for macOS machines, the penguin for Linux ones, the
-/// hermit crab for hush itself.
 #[derive(IntoElement)]
 pub struct Mascot {
     who: MascotKind,
@@ -432,7 +407,6 @@ impl Mascot {
             size: px(40.),
         }
     }
-    /// A machine's animal, asleep while the machine is out of reach.
     pub fn of_machine(machine: &Of<Machine>) -> Self {
         let os = machine.info.as_ref().map(|info| info.os);
         let who = match os {
@@ -443,7 +417,6 @@ impl Mascot {
         let awake = machine.online && machine.status == MachineStatus::Online;
         Self::new(who, if awake { Mood::Idle } else { Mood::Asleep })
     }
-    /// 40 px unless told otherwise.
     pub fn size(mut self, size: impl Into<Pixels>) -> Self {
         self.size = size.into();
         self

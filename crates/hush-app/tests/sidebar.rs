@@ -1,6 +1,3 @@
-//! The sidebar, the window around it, the palette and notifications, on made-up data.
-//! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Empty, IntoElement as _, Pixels, Point, Role,
     Size, TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
@@ -40,7 +37,6 @@ use uuid::Uuid;
 const LARGE: Size<Pixels> = size(px(1320.), px(860.));
 const SMALL: Size<Pixels> = size(px(820.), px(520.));
 
-/// The app in a window, to be driven like a user would.
 struct Desk<'a> {
     window: AnyWindowHandle,
     cx: &'a mut TestAppContext,
@@ -147,7 +143,6 @@ impl<'a> Desk<'a> {
         }
     }
 
-    /// Opens the project of `page` in the rail.
     fn open_project_of(&mut self, page: &str) -> gpui_kit::SharedString {
         let thread = self.thread(page);
         let project = self
@@ -158,7 +153,6 @@ impl<'a> Desk<'a> {
         row
     }
 
-    /// The threads in view from top to bottom.
     fn listed(&mut self) -> Vec<ThreadId> {
         let titles = self.act(|window, _| window.find_all("title"));
         let thread = |title: &ElementSnapshot| {
@@ -168,7 +162,6 @@ impl<'a> Desk<'a> {
         titles.iter().filter_map(thread).collect()
     }
 
-    /// The thread's lead is in another state from now on.
     fn turn(&mut self, thread: ThreadId, status: AgentStatus) {
         self.cx.update(|cx| {
             let (daemon, mut agents) = {
@@ -197,8 +190,6 @@ fn row(thread: ThreadId) -> gpui_kit::SharedString {
     format!("thread-{thread}").into()
 }
 
-// The window.
-
 #[gpui_kit::test]
 async fn titles_line_up_whatever_the_number_of_faces(cx: &mut TestAppContext) {
     let mut desk = Desk::open(cx).await;
@@ -218,7 +209,6 @@ async fn a_small_window_shows_the_side_panel_over_the_page(cx: &mut TestAppConte
     assert_eq!(drawer.bounds().right(), SMALL.width);
     desk.press("escape");
     assert!(!desk.shows("drawer"));
-    // It is not taken along to another page, nor does it keep the keyboard.
     desk.press("secondary-alt-b");
     desk.go("team");
     assert!(!desk.shows("drawer"));
@@ -243,8 +233,6 @@ async fn the_layout_and_folded_projects_survive_a_restart(cx: &mut TestAppContex
     desk.press("secondary-b");
     assert_eq!(desk.listed(), folded);
 }
-
-// The list.
 
 #[gpui_kit::test]
 async fn touch_rows_keep_their_words_and_buttons_apart_at_any_text_size(cx: &mut TestAppContext) {
@@ -369,16 +357,16 @@ async fn the_keyboard_moves_folds_and_opens(cx: &mut TestAppContext) {
     desk.press("secondary-0");
     let all = desk.listed();
     assert!(!all.is_empty());
-    desk.press("left"); // the first row is a project
+    desk.press("left");
     assert!(desk.listed().is_empty());
     desk.press("right");
     assert_eq!(desk.listed(), all);
-    desk.press("right"); // into the project
+    desk.press("right");
     desk.press("enter");
     assert_eq!(desk.route(), Route::Thread(all[0]));
 
     desk.press("secondary-0");
-    desk.press("left"); // back to its project
+    desk.press("left");
     desk.press("down");
     desk.press("right");
     let others = desk.listed();
@@ -422,7 +410,7 @@ async fn deleting_asks_first(cx: &mut TestAppContext) {
 
     desk.act(|window, cx| window.dispatch_action(delete(), cx));
     assert!(desk.shows("worktrees"), "it says what stays on disk");
-    desk.press("enter"); // Cancel has the focus
+    desk.press("enter");
     assert!(exists(&mut desk));
 
     desk.wait(Duration::from_secs(1));
@@ -442,7 +430,7 @@ async fn searching_filters_titles_at_once_and_then_finds_messages(cx: &mut TestA
     desk.press("enter");
     assert_eq!(desk.route(), Route::Thread(review));
 
-    desk.press("secondary-p"); // selects what is there
+    desk.press("secondary-p");
     desk.type_text("jitter");
     assert!(desk.listed().is_empty());
     desk.wait(Duration::from_secs(1));
@@ -492,7 +480,6 @@ async fn a_narrow_window_shows_the_projects_over_the_page(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 async fn nothing_overlaps_in_the_title_bar_of_a_small_window(cx: &mut TestAppContext) {
-    // A tiling window manager does not care for the least size the window asks for.
     for width in [390., 600., 720., 900., 1100., 1240.] {
         let mut desk = Desk::with(demo::views(), size(px(width), px(520.)), None, cx).await;
         desk.go("review");
@@ -541,7 +528,6 @@ async fn panels_first_shown_later_have_their_usual_width(cx: &mut TestAppContext
     assert_eq!(width(&mut desk, "side-panel"), side);
 }
 
-/// Closed with its panel, it can be opened again.
 async fn side_talk_opens(size: Size<Pixels>, panel: &'static str, cx: &mut TestAppContext) {
     let mut desk = Desk::with(demo::views(), size, None, cx).await;
     let thread = desk.thread("thread");
@@ -590,7 +576,6 @@ async fn threads_of_a_machine_that_went_away_stay_readable(cx: &mut TestAppConte
     assert_eq!(machines(&mut desk), "3 of 3 machines online");
     desk.act(|_, cx| demo::lose(away, Some("The connection was closed."), cx));
     assert!(desk.find(("lost", 1_usize)).is_some());
-    // The other daemon still reaches it, but the app does not.
     assert_eq!(machines(&mut desk), "2 of 3 machines online");
     desk.press("secondary-p");
     let title = desk
@@ -622,8 +607,6 @@ async fn thousands_of_threads_draw_only_what_is_in_view(cx: &mut TestAppContext)
     );
 }
 
-// The palette.
-
 #[gpui_kit::test]
 async fn the_palette_puts_what_is_meant_first(cx: &mut TestAppContext) {
     let mut desk = Desk::open(cx).await;
@@ -649,8 +632,6 @@ async fn the_palette_puts_what_is_meant_first(cx: &mut TestAppContext) {
         assert_eq!(desk.route(), route, "{text}");
     }
 }
-
-// First run.
 
 #[gpui_kit::test]
 async fn the_first_run_says_what_is_missing(cx: &mut TestAppContext) {
@@ -685,8 +666,6 @@ async fn the_first_project_is_added_but_not_trusted_yet(cx: &mut TestAppContext)
     assert!(!desk.shows("first-run"));
     assert!(desk.shows("trust"), "the page asks");
 }
-
-// Notifications.
 
 #[derive(Default)]
 struct Recorder {
@@ -763,7 +742,6 @@ async fn a_storm_becomes_one_note_and_moments_none(cx: &mut TestAppContext) {
     for thread in &threads {
         desk.turn(*thread, AgentStatus::Working);
     }
-    // It looks finished until the next agent starts.
     desk.turn(threads[0], AgentStatus::Done);
     desk.turn(threads[0], AgentStatus::Working);
     desk.wait(Duration::from_secs(30));
@@ -779,7 +757,6 @@ async fn a_storm_becomes_one_note_and_moments_none(cx: &mut TestAppContext) {
         }
     }
     desk.wait(Duration::from_secs(30));
-    // A minute at most went by.
     assert!(system.take().len() <= 6);
 
     for thread in &threads {
@@ -809,9 +786,6 @@ async fn unwanted_notes_and_badges_do_not_come(cx: &mut TestAppContext) {
     assert_eq!(*system.badge.borrow(), 0);
 }
 
-// The order, whatever the fleet does.
-
-/// Few enough threads that two fleets share most.
 const THREADS: u8 = 12;
 
 #[derive(Debug, Clone)]
@@ -820,7 +794,6 @@ struct It {
     status: AgentStatus,
     at: i64,
     archived: bool,
-    /// Which of two daemons has it.
     second: bool,
 }
 
@@ -909,8 +882,6 @@ fn ids(outline: &Outline) -> Vec<ThreadId> {
     outline.threads().map(|line| line.id).collect()
 }
 
-/// Rows that were there stay in order, and what is new to a project comes after them.
-/// The archive is a list of its own: who was in there is new to the project.
 fn check_held(old: &[Group], new: &[Group]) -> Result<(), TestCaseError> {
     let place = |group: &Group| old.iter().position(|g| g.id == group.id);
     let places: Vec<usize> = new.iter().map(|g| place(g).unwrap_or(usize::MAX)).collect();
@@ -927,8 +898,6 @@ fn check_held(old: &[Group], new: &[Group]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-/// Found by the property test below, which took places in the archive for places in the
-/// project.
 #[test]
 fn a_thread_restored_while_rows_are_held_goes_last() {
     let thread = |at, archived| It {
@@ -1001,7 +970,6 @@ proptest! {
         check_held(&old.archived, &new.archived)?;
     }
 
-    // The palette's ranking.
 
     #[test]
     fn what_is_typed_from_a_title_finds_it(

@@ -1,6 +1,3 @@
-//! Head shapes, the ear and the neck. Only the jaw differs between shapes, so
-//! every hairstyle and hat fits every head.
-
 use crate::{
     curve::{Node, through},
     palette::Tone,
@@ -13,7 +10,6 @@ pub struct Face {
     pub head: &'static [Mark],
 }
 
-/// The shared skull, then the jaw from the far temple round to the near ear.
 macro_rules! face {
     ($name:ident, $weight:literal, $($jaw:tt)+) => {
         Face {

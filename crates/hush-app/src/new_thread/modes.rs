@@ -1,5 +1,3 @@
-//! The six ways to divide work, each as a card with a drawing of who talks to whom.
-
 use super::setup::Mode;
 use crate::{
     theme::ActiveHush as _,
@@ -12,7 +10,6 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
-/// The drawings' own coordinates.
 const WIDTH: f32 = 184.;
 const HEIGHT: f32 = 64.;
 
@@ -85,15 +82,11 @@ impl RenderOnce for ModeCard {
     }
 }
 
-/// A face at a point, and how wide it is.
 type Face = (u64, (f32, f32), AvatarSize);
 
 enum Line {
-    /// Between two faces, with an arrow at its end, or at both.
     Straight(usize, usize, bool),
-    /// The same, bent upwards or downwards by so much.
     Bent(usize, usize, f32),
-    /// From a face to a result of its own.
     Out(usize, (f32, f32)),
 }
 
@@ -198,7 +191,6 @@ fn draw(
     color: Hsla,
     window: &mut Window,
 ) {
-    /// Between a face and the line.
     const GAP: f32 = 5.;
     let at = |(x, y): (f32, f32)| origin + point(px(x), px(y));
     let mut path = PathBuilder::stroke(px(1.5));

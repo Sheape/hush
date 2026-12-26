@@ -1,5 +1,3 @@
-//! Conversations without a project: what was asked lately, and a place to ask.
-
 pub(super) mod rail;
 pub(super) mod scratch;
 pub(super) mod start;
@@ -23,14 +21,12 @@ use hush_core::project::WorkspaceKind;
 use rail::{Picked, Rail};
 use start::Start;
 
-/// In less room than this the list lies over the page.
 const BESIDE: Pixels = px(900.);
 const GAP: Pixels = px(10.);
 
 pub(crate) struct Assistant {
     start: Entity<Start>,
     rail: Entity<Rail>,
-    /// The list lies over the page.
     over: bool,
     _subscriptions: [Subscription; 2],
 }
@@ -79,7 +75,6 @@ impl Render for Assistant {
     }
 }
 
-/// A page with its list: at its side, or over it behind a button.
 pub(super) fn beside(
     rail: &Entity<Rail>,
     page: AnyElement,

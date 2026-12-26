@@ -1,11 +1,8 @@
-//! What changed between two texts, word by word.
-
 use crate::theme::ActiveHush as _;
 use gpui_kit::*;
 use similar::{ChangeTag, TextDiff};
 use std::time::Duration;
 
-/// A longer comparison ends with a rougher answer.
 const PATIENCE: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +38,6 @@ pub fn compare(old: &str, new: &str) -> Words {
     join(words)
 }
 
-/// Words that were replaced one after the other read better as one replacement.
 fn join(words: Words) -> Words {
     let mut joined = Words::new();
     let (mut old, mut new, mut gap) = (String::new(), String::new(), String::new());
@@ -75,7 +71,6 @@ fn join(words: Words) -> Words {
     joined
 }
 
-/// Every place where two pages differ, with a line around it.
 pub fn places(old: &str, new: &str) -> Vec<Words> {
     let diff = TextDiff::configure().timeout(PATIENCE).diff_lines(old, new);
     let (before, after) = (diff.old_slices(), diff.new_slices());

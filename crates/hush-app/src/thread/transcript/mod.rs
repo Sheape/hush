@@ -1,6 +1,3 @@
-//! What the agents of a thread said and did. Only the rows in view are laid out, and
-//! growing text is appended to its parser rather than parsed again.
-
 mod draw;
 mod message_selection;
 mod rows;
@@ -41,58 +38,38 @@ use social::Replies;
 use std::{collections::HashMap, time::Duration};
 use tool::Details;
 
-/// Texts longer than this take a moment to parse, so the result is kept.
 const LONG_TEXT: usize = 4 << 10;
-/// Finished texts whose parsed form is kept.
 const TEXTS_KEPT: usize = 32;
-/// Older items are fetched when the reader is this many rows from the oldest.
 const NEAR_START: usize = 12;
-/// How long something that was looked for stays marked.
 const MARKED: Duration = Duration::from_secs(3);
-/// How far what was looked for may reach into the gap above the composer.
 const REACH: Pixels = px(10.);
-/// Enough rows to fill any window.
 const FULL: usize = 60;
 
-/// The line below the last row, which says who is busy.
 const END: f32 = 46.;
 
-/// The reader asked to see one agent.
 pub struct GoTo(pub AgentId);
 
 pub struct Transcript {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// Show only what concerns this agent.
     only: Option<AgentId>,
     participants: Vec<AgentId>,
-    /// Leave out faces and names, for a lane that says above who it is.
     plain: bool,
-    /// Show only the side conversation below this message.
     head: Option<ItemId>,
-    /// Side conversations stand among the rest, where nothing can stand beside it.
     mixed: bool,
-    /// By the message they are below.
     replies: HashMap<ItemId, Replies>,
     rows: Vec<Row>,
     unfolded: Unfolded,
     texts: HashMap<ItemId, Text>,
-    /// Of unfolded tool calls.
     details: HashMap<ItemId, Details>,
     clock: u64,
     scroller: Entity<MessageScrollerState>,
     older: Older,
-    /// The oldest item when the last page was asked for.
     nothing_before: Option<ItemId>,
-    /// What was found, marked for a moment.
     found: Option<Found>,
-    /// Where the rows were drawn last.
     area: Bounds<Pixels>,
-    /// Chosen with the keys, to be copied.
     picked: Option<Picked>,
-    /// Room kept for the composer when the end was last measured.
     covered: Pixels,
-    /// Changed while it was not on screen.
     stale: bool,
     _watch: Watching,
     _subscriptions: [Subscription; 4],
@@ -100,20 +77,16 @@ pub struct Transcript {
 
 impl EventEmitter<GoTo> for Transcript {}
 
-/// Text with a parser of its own: still being written, or long.
 struct Text {
     parsed: Entity<TextViewState>,
-    /// Bytes handed to the parser.
     fed: usize,
     streaming: bool,
-    /// When it was last on screen, by [`Transcript::clock`].
     seen: u64,
     _observe: Subscription,
 }
 
 struct Found {
     item: ItemId,
-    /// Kept in view until the reader moves on.
     held: bool,
     _fade: Task<()>,
 }
@@ -134,7 +107,6 @@ impl Transcript {
         Self::build(thread, focused, lane, None, cx)
     }
 
-    /// The side conversation below `head`.
     pub fn beside(
         thread: ThreadId,
         focused: Entity<Focused>,
@@ -151,10 +123,8 @@ impl Transcript {
         head: Option<ItemId>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let scroller = cx.new(|cx| {
-            // Rows count as this tall until they are measured.
-            MessageScrollerState::new(0, cx).with_uniform_item_height(px(60.))
-        });
+        let scroller =
+            cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(60.)));
         let mut this = Self {
             thread,
             only: match head {
@@ -181,7 +151,6 @@ impl Transcript {
             _watch: cx.watch_thread(thread),
             _subscriptions: [
                 fleet::on_change([Topic::Transcript(thread)], cx, |this, _, cx| {
-                    // Threads the user left keep running behind the one on screen.
                     let shown = this.focused.read(cx).view == View::Chat;
                     if shown && nav::current(cx) == Route::Thread(this.thread) {
                         this.sync(cx);
@@ -189,7 +158,6 @@ impl Transcript {
                         this.stale = true;
                     }
                 }),
-                // Names, faces, what delegated agents are doing, and calls that wait.
                 fleet::on_change(
                     [Topic::Agents, Topic::Requests, Topic::Status],
                     cx,
@@ -234,10 +202,9 @@ impl Transcript {
         }
     }
 
-    /// Kept free below the last row, which the composer covers.
     fn room(&self, cx: &App) -> Pixels {
         match self.head {
-            Some(_) => px(0.), // its composer stands below it
+            Some(_) => px(0.),
             None => self.focused.read(cx).room,
         }
     }
@@ -275,7 +242,6 @@ impl Transcript {
             .flatten()
     }
 
-    /// Show one agent, or everyone. Stays at the same moment of the conversation.
     fn show_only(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
         if self.only == agent {
             return;
@@ -315,7 +281,6 @@ impl Transcript {
         };
         if let Some(head) = head {
             let (thread, focused) = (self.thread, self.focused.clone());
-            // Nobody hears of a change made while the window is drawn.
             cx.defer(move |cx| {
                 let here = nav::current(cx) == Route::Thread(thread);
                 focused.update(cx, |focused, cx| {
@@ -332,7 +297,6 @@ impl Transcript {
         if !here {
             return;
         }
-        // Folded away, it stands behind the line of its run.
         if let Some(at) = self.row_of(wanted)
             && matches!(&self.rows[at].what, What::Run(run) if !run.open)
         {
@@ -362,7 +326,6 @@ impl Transcript {
         after.checked_sub(1)
     }
 
-    /// Scroll to an item, if there is a row for it.
     fn bring(&self, item: ItemId, cx: &mut Context<Self>) -> bool {
         self.row_of(item).is_some_and(|at| {
             self.scroller
@@ -370,8 +333,6 @@ impl Transcript {
         })
     }
 
-    /// Scroll on if the end of what was found is covered though all of it has room. The
-    /// row begins with a name, which matters less.
     fn fit(&self, message: Bounds<Pixels>, cx: &mut Context<Self>) {
         let Some(found) = self.found.as_ref().filter(|found| found.held) else {
             return;
@@ -383,7 +344,6 @@ impl Transcript {
         }
         let at = self.row_of(found.item);
         let scroller = self.scroller.clone();
-        // The rows are being laid out.
         cx.defer(move |cx| {
             scroller.update(cx, |scroller, cx| {
                 let mut top = scroller.logical_scroll_top();
@@ -395,7 +355,6 @@ impl Transcript {
         });
     }
 
-    /// The reader goes elsewhere.
     fn let_go(&mut self) {
         if let Some(found) = &mut self.found {
             found.held = false;
@@ -408,7 +367,6 @@ impl Transcript {
             .update(cx, |scroller, cx| scroller.scroll_to_end(cx));
     }
 
-    /// The last thing an agent said, among what is shown.
     pub fn last_said(&self, cx: &App) -> Option<String> {
         let fleet = cx.fleet();
         let items = &fleet.transcript(self.thread)?.items;
@@ -422,7 +380,6 @@ impl Transcript {
             })
     }
 
-    /// Bring rows and parsers in line with the state.
     fn sync(&mut self, cx: &mut Context<Self>) {
         self.stale = false;
         let mut texts: Vec<Fed> = Vec::new();
@@ -441,7 +398,6 @@ impl Transcript {
                     continue;
                 };
                 let known = self.texts.get(&item.id);
-                // A text that has just ended may differ from what was streamed.
                 let ended = !item.streaming && known.is_some_and(|known| known.streaming);
                 let fed = known.map_or(0, |known| known.fed);
                 if ended || (item.streaming && self.concerns(item) && fed < text.len().max(1)) {
@@ -472,7 +428,6 @@ impl Transcript {
         }
     }
 
-    /// What copying an item gives: the words as written, or all a tool printed.
     fn text_of(&self, id: ItemId, cx: &App) -> Option<String> {
         let fleet = cx.fleet();
         match &find(&fleet.transcript(self.thread)?.items, id)?.body {
@@ -490,7 +445,6 @@ impl Transcript {
         here && self.only.is_none_or(|agent| rows::concerns(item, agent))
     }
 
-    /// `sent`: the last item is the user's own.
     fn show(&mut self, new: Vec<Row>, sent: bool, cx: &mut Context<Self>) {
         let changes = rows::changes(&self.rows, &new);
         if changes.is_empty() {
@@ -498,12 +452,11 @@ impl Transcript {
         }
         let last = self.rows.last().map(|row| row.key);
         self.rows = new;
-        // What the user just sent is worth seeing, wherever they were reading.
         let sent = sent && self.rows.last().map(|row| row.key) > last;
         if sent {
             self.let_go();
         }
-        let count = self.rows.len() + 1; // and the end
+        let count = self.rows.len() + 1;
         self.scroller.update(cx, |scroller, cx| {
             if last.is_none() {
                 return scroller.reset(count, cx);
@@ -528,7 +481,6 @@ impl Transcript {
         };
         let known = self.texts.entry(id).or_insert_with(|| {
             let parsed = cx.new(|cx| TextViewState::markdown("", cx));
-            // It parses in the background and says when the new layout is there.
             let _observe = cx.observe(&parsed, move |this, _, cx| this.redraw(id, cx));
             Text {
                 parsed,
@@ -559,7 +511,6 @@ impl Transcript {
         }
     }
 
-    /// Before a row is drawn: have a long text parsed only once.
     fn prepare(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(id) = self.rows.get(at).map(|row| row.key.item) else {
             return;
@@ -585,7 +536,7 @@ impl Transcript {
     fn redraw(&mut self, id: ItemId, cx: &mut Context<Self>) {
         let key = Key {
             item: id,
-            inside: false, // texts never are
+            inside: false,
         };
         if let Ok(at) = self.rows.binary_search_by_key(&key, |row| row.key) {
             self.scroller
@@ -594,7 +545,6 @@ impl Transcript {
         }
     }
 
-    /// Show a row in full, or fold it again.
     fn toggle(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(at) else {
             return;
@@ -607,7 +557,6 @@ impl Transcript {
         } = &mut self.unfolded;
         if let What::Run(run) = &row.what {
             if run.open {
-                // It may be known by any of its items.
                 let until = self.rows[at + 1..].iter().take_while(|r| r.key.inside);
                 until.for_each(|row| {
                     runs.remove(&row.key.item);
@@ -631,7 +580,6 @@ impl Transcript {
                 self.details.insert(id, Details::new(call));
             }
         }
-        // While it follows the end, a row that grows would push itself out of view.
         self.scroller.update(cx, |scroller, cx| {
             let top = scroller.logical_scroll_top();
             scroller.scroll_to_offset(top, cx);
@@ -639,10 +587,8 @@ impl Transcript {
         self.sync(cx);
     }
 
-    /// Fetch the page before the oldest item once the reader gets near it.
     fn load_older(&mut self, cx: &mut Context<Self>) {
         let Older::Idle = self.older else { return };
-        // Replies are all newer than what they are below.
         if self.head.is_some() {
             return;
         }
@@ -673,7 +619,6 @@ impl Transcript {
                 let _ = this.update(cx, |this, cx| {
                     this.older = match page {
                         Ok(_) => {
-                            // An empty page must not be asked for again and again.
                             this.nothing_before = before;
                             Older::Idle
                         }
@@ -685,7 +630,6 @@ impl Transcript {
         };
     }
 
-    /// Floats above the rows: a row of its own would push them down.
     fn older(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pill = || {
             h_flex()
@@ -720,7 +664,6 @@ impl Transcript {
         Some(bar.justify_center().child(pill).into_any_element())
     }
 
-    /// Says that not everyone is shown, and shows them again.
     fn lens(&self, cx: &App) -> Option<AnyElement> {
         let agent = self.only.filter(|_| !self.plain && !self.mixed)?;
         let name = cx.fleet().agent(agent)?.persona.name.clone();
@@ -775,14 +718,11 @@ impl Transcript {
     }
 }
 
-/// Text on its way to a parser.
 enum Fed {
     More(ItemId, String),
-    /// The whole text, and whether more follows.
     All(ItemId, String, bool),
 }
 
-/// Notes where the rows are, and when the reader takes over from what was found.
 fn watch(view: Entity<Transcript>) -> impl IntoElement {
     let measured = view.clone();
     canvas(
@@ -822,7 +762,6 @@ impl Render for Transcript {
             return self.empty(cx);
         }
         let room = self.room(cx);
-        // Rows are built during layout, after this view's own borrow has ended.
         let this = cx.entity();
         div()
             .id("transcript")
@@ -837,7 +776,6 @@ impl Render for Transcript {
                 })
                 .size_full()
                 .with_jump_button_label("Back to the latest")
-                // Or a click would also open the row below it.
                 .with_jump_button_renderer(move |button| {
                     button.block_mouse_except_scroll().mb(room)
                 })

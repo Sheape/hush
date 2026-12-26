@@ -1,6 +1,3 @@
-//! What a file on the page looks like. A picture stands on the page by itself; anything
-//! else has a card that says what it is, and opens below it.
-
 use super::{Again, Media, PartEvent, Shown, Stage, Target, Then, Way, files};
 use crate::{
     theme::ActiveHush as _,
@@ -22,13 +19,10 @@ use gpui_kit::{
 use hush_protocol::page::MediaKind;
 use std::sync::Arc;
 
-/// The most of the window something takes, so that the words around it stay in view.
 const TALLEST: f32 = 560.;
 const PAGE_HEIGHT: Pixels = px(440.);
 const SOUND_HEIGHT: Pixels = px(56.);
-/// Below this the buttons do not fit on a picture.
 const NARROW: f32 = 260.;
-/// Shown of the source of a page, which takes long to colour.
 const MOST_SOURCE: usize = 64 << 10;
 
 impl Render for Media {
@@ -36,7 +30,6 @@ impl Render for Media {
         self.sit(window, cx);
         let is_picture = matches!(self.shown, Some(Shown::Picture(_)));
         let here = self.focus.is_focused(window);
-        // Not a shadow: that would fill the card, which is see-through.
         let ring = here.then(|| {
             div()
                 .absolute()
@@ -71,7 +64,6 @@ impl Render for Media {
 }
 
 impl Media {
-    /// For screen readers.
     fn says(&self) -> SharedString {
         let (_, what) = self.look();
         match self.words().trim() {
@@ -104,11 +96,9 @@ impl Media {
             .tooltip(label)
     }
 
-    /// What can be done with the file besides looking at it.
     fn tools(&self, cx: &mut Context<Self>) -> Vec<Button> {
         let mut tools = Vec::new();
         if let Some(file) = self.file() {
-            // The card has a button with words for what there is only one way to use.
             if self.can_open(cx) && self.kind() != Some(MediaKind::File) {
                 let label = match files::runs(&file.name) {
                     true => "Open in your browser, which runs its scripts",
@@ -162,7 +152,6 @@ impl Media {
             .rounded_full()
             .bg(cx.hush().card.opacity(0.94))
             .shadow_md()
-            // Pressing a button would press the picture under it too.
             .block_mouse_except_scroll()
             .when(!always, |this| {
                 this.invisible().group_hover("media", |this| this.visible())
@@ -301,7 +290,6 @@ impl Media {
         ))
     }
 
-    /// What is on its way, or why it did not come.
     fn underway(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let quiet = cx.theme().muted_foreground;
         let row = h_flex().w_full().flex_wrap().gap_x_3().gap_y_1().text_sm();
@@ -367,7 +355,6 @@ impl Media {
         )
     }
 
-    /// The player or the page, below the card.
     fn opened(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let frame = div().w_full().rounded(px(10.)).overflow_hidden();
         match self.shown.as_ref()? {
@@ -487,7 +474,6 @@ fn scrolled(id: &'static str, what: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-/// The source, up to where colouring it takes too long.
 fn coloured(html: &SharedString) -> impl IntoElement {
     let mut end = html.len().min(MOST_SOURCE);
     while !html.is_char_boundary(end) {
@@ -506,7 +492,6 @@ fn coloured(html: &SharedString) -> impl IntoElement {
     )
 }
 
-/// The page without its looks, for where the system has no view for it.
 fn only_words(html: &SharedString) -> impl IntoElement {
     TextView::html("page-text", html.clone())
         .selectable(true)

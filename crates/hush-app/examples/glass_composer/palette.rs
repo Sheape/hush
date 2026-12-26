@@ -1,4 +1,3 @@
-// The near-black palette from the HTML study. AppKit supplies its own material.
 pub const BASE: u32 = 0x0d0f12;
 pub const RULE: u32 = 0x2b2e33;
 pub const INSET: u32 = 0x191c21;

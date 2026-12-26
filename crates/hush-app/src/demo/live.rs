@@ -1,5 +1,3 @@
-//! Makes the demo move: agents write and use tools, machines report their load.
-
 use crate::fleet::{Changes, DaemonId, FleetExt as _, Topic};
 use gpui_kit::*;
 use hush_core::{
@@ -18,7 +16,6 @@ const STEP: Duration = Duration::from_millis(50);
 struct Playing(#[expect(dead_code, reason = "dropping it stops the demo")] Task<()>);
 impl Global for Playing {}
 
-/// Start writing, computing and sampling, until the app quits.
 pub fn play(cx: &mut App) {
     let task = cx.spawn(async move |cx| {
         let mut scripts: HashMap<AgentId, Script> = HashMap::new();
@@ -39,11 +36,9 @@ pub fn play(cx: &mut App) {
     cx.set_global(Playing(task));
 }
 
-/// Where a working agent is in its endless loop of writing and using a tool.
 struct Script {
     seed: u64,
     item: ItemId,
-    /// Words still to write, or steps until the tool is done.
     left: u64,
     word: usize,
     writing: bool,
@@ -53,7 +48,6 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
     let mut topics = Vec::new();
     let mut apply = |view: &mut View, event: Event| {
         topics.push(Topic::of(&event));
-        // Deltas are made from the text they extend, so nothing can be missed.
         let _ = view.state.apply(event);
     };
     let working: Vec<(AgentId, ThreadId)> = view
@@ -120,7 +114,6 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
             apply(view, event);
             continue;
         }
-        // Finish what is open, and start the other kind.
         if let Some(mut done) = existing.cloned() {
             done.streaming = false;
             if let ItemBody::Tool(call) = &mut done.body {
@@ -170,7 +163,6 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
     if step.is_multiple_of(Duration::from_secs(1).div_duration_f32(STEP) as u64) {
         let machines: Vec<MachineId> = view.samples.keys().copied().collect();
         for machine in machines {
-            // A second after the last one, also when the clock of a test runs faster.
             let last = view.samples[&machine]
                 .back()
                 .map(|s| Timestamp(s.at.0 + 1000));
@@ -188,10 +180,8 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
     topics.into_iter().collect()
 }
 
-/// A plausible reading: claimed cores are busy, others hum, and all of it drifts.
 pub(super) fn sample(view: &View, machine: MachineId, at: Timestamp) -> Option<MachineSample> {
     let info = view.state.machines.get(&machine)?.info.as_ref()?;
-    // Of a day: an f32 cannot tell the seconds since 1970 apart.
     let seconds = (at.0 % 86_400_000) as f32 / 1000.0;
     let wave = |seed: u64, period: f32| {
         let phase = (mix(seed) % 1000) as f32 / 1000.0;
@@ -204,7 +194,6 @@ pub(super) fn sample(view: &View, machine: MachineId, at: Timestamp) -> Option<M
         .values()
         .filter(|l| l.machine == machine)
         .collect();
-    // Builds come and go, so the whole machine has busier and calmer moments.
     let whole = machine.as_uuid().as_u128() as u64;
     let swell = 0.55 + 0.45 * wave(whole, 37.0).max(wave(whole + 1, 13.0));
     let mut cores: Vec<f32> = info
@@ -243,7 +232,6 @@ pub(super) fn sample(view: &View, machine: MachineId, at: Timestamp) -> Option<M
             using(lease.agent, percent, lease.cores.len(), own)
         })
         .collect();
-    // Two more work without a claim, here and there on what is left.
     let holds = |agent: AgentId| leases.iter().any(|l| l.agent == agent);
     let here = view.state.agents.values().filter(|a| a.machine == machine);
     let others = here.filter(|a| a.status == AgentStatus::Working && !holds(a.id));
@@ -286,7 +274,6 @@ const TOOLS: [(ToolClass, &str); 5] = [
     (ToolClass::Command, "cargo clippy --workspace"),
 ];
 
-/// Joined with spaces, so Markdown spans several of them.
 const PROSE: [&str; 64] = [
     "The",
     "test",

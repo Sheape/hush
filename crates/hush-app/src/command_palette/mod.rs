@@ -1,8 +1,3 @@
-//! The command palette (cmd-k). Every action in the app should be in it.
-//!
-//! A feature registers a source in its `init`. Sources are asked each time the
-//! palette opens, so they can offer what exists right now, such as threads to go to.
-
 pub mod rank;
 
 use crate::{bind, theme::ActiveHush as _};
@@ -22,7 +17,6 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 
 actions!(hush, [OpenPalette]);
 
-/// One line of the palette.
 #[derive(Clone)]
 pub struct Command {
     title: SharedString,
@@ -44,7 +38,6 @@ enum Run {
 }
 
 impl Command {
-    /// Dispatches `action` to whatever had the focus. Shows its shortcut.
     pub fn action(title: impl Into<SharedString>, icon: IconName, action: impl Action) -> Self {
         Self::with(title, icon, Run::Action(Rc::new(action)))
     }
@@ -70,28 +63,22 @@ impl Command {
         }
     }
 
-    /// Quiet text after the title, such as a thread's project. Searched too.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
         self
     }
-    /// The heading it is listed under; "Commands" unless told otherwise.
     pub fn group(mut self, group: &'static str) -> Self {
         self.group = group;
         self
     }
-    /// Other words to find it by.
     pub fn keywords<S: Into<SharedString>>(mut self, words: impl IntoIterator<Item = S>) -> Self {
         self.keywords.extend(words.into_iter().map(Into::into));
         self
     }
-    /// Put it before others that fit what was typed as well as it does, up to 10 for
-    /// what was used lately or is urgent, or behind them, down to -20.
     pub fn weight(mut self, weight: f32) -> Self {
         self.weight = weight.clamp(-20., 10.);
         self
     }
-    /// Leave it out until something is typed, as there may be thousands like it.
     pub fn only_found(mut self) -> Self {
         self.only_found = true;
         self
@@ -113,14 +100,11 @@ pub fn register(cx: &mut App, source: impl Fn(&App) -> Vec<Command> + 'static) {
     cx.global_mut::<Sources>().0.push(Rc::new(source));
 }
 
-/// The most lines shown for what was typed. The rest fits worse than all of these.
 const SHOWN: usize = 50;
-/// These headings come first, in this order.
 const FIRST: [&str; 3] = [NEEDS_YOU, RECENT, "Commands"];
 pub const NEEDS_YOU: &str = "Needs you";
 pub const RECENT: &str = "Recent threads";
 
-/// A command with its text made ready to be searched.
 struct Entry {
     command: Command,
     title: Text,
@@ -138,14 +122,12 @@ impl Entry {
     }
 }
 
-/// A line that is shown: which entry, and what of its title to show strong.
 type Line = (usize, Vec<Range<usize>>);
 
 struct PaletteView {
     state: Entity<CommandState>,
     entries: Vec<Entry>,
     query: String,
-    /// Under their headings.
     shown: Rc<Vec<(&'static str, Vec<Line>)>>,
 }
 
@@ -173,7 +155,6 @@ impl PaletteView {
         });
     }
 
-    /// Everything worth offering before anything is typed.
     fn in_groups(&self) -> Vec<(&'static str, Vec<Line>)> {
         let mut groups: Vec<(&'static str, Vec<Line>)> =
             FIRST.iter().map(|name| (*name, Vec::new())).collect();
@@ -199,7 +180,7 @@ impl PaletteView {
                 fits.push((at, fit));
             }
         }
-        fits.sort_by(|a, b| b.1.points.total_cmp(&a.1.points)); // stable
+        fits.sort_by(|a, b| b.1.points.total_cmp(&a.1.points));
         fits.truncate(SHOWN);
         fits.into_iter().map(|(at, fit)| (at, fit.marks)).collect()
     }
@@ -208,17 +189,15 @@ impl PaletteView {
         let line = self.shown.get(section).and_then(|(_, l)| l.get(row));
         let run = line.map(|(at, _)| self.entries[*at].command.run.clone());
         let query = self.query.clone();
-        window.close_dialog(cx); // gives the focus back, so actions arrive
+        window.close_dialog(cx);
         window.defer(cx, move |window, cx| match run {
             Some(Run::Action(action)) => window.dispatch_action(action.boxed_clone(), cx),
             Some(Run::Call(run)) => run(window, cx),
-            // The line after the last one.
             None => window.dispatch_action(Box::new(SearchMessages { text: query }), cx),
         });
     }
 }
 
-/// Look for `text` in what agents and people wrote.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = hush, no_json)]
 pub struct SearchMessages {
@@ -232,9 +211,9 @@ impl Render for PaletteView {
         let mut palette = Palette::new(&self.state)
             .placeholder("Search threads, projects, agents and commands")
             .bordered(false)
-            .rounded(cx.theme().radius_lg) // its background is square otherwise
+            .rounded(cx.theme().radius_lg)
             .max_h(px(400.))
-            .filterable(false) // we rank better
+            .filterable(false)
             .on_query(move |query, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     this.look_for(query);
@@ -328,7 +307,6 @@ fn row(command: &Command, marks: &[Range<usize>], window: &Window) -> CommandIte
         })
 }
 
-/// Always there, so that a search never ends in nothing.
 fn search_messages(query: &str) -> CommandItem {
     let words = SharedString::from(format!("Search messages for “{query}”"));
     CommandItem::new().label(words.clone()).child(move |_, cx| {

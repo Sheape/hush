@@ -1,5 +1,3 @@
-//! Renaming a machine and taking it out of the fleet.
-
 use super::FleetView;
 use crate::{
     fleet::{DaemonId, FleetExt as _, Removal},

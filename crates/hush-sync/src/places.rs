@@ -1,9 +1,6 @@
-//! Where each harness keeps its global configuration.
-
 use hush_core::harness::HarnessKind;
 use std::collections::BTreeMap;
 
-/// Variables that move a harness's home.
 pub const VARIABLES: [&str; 8] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
@@ -15,14 +12,12 @@ pub const VARIABLES: [&str; 8] = [
     "HOME",
 ];
 
-/// The places on one machine, as absolute paths.
 #[derive(Debug, Clone)]
 pub struct Places {
     vars: BTreeMap<String, String>,
 }
 
 impl Places {
-    /// `None` when the home folder is unknown.
     pub fn new(vars: BTreeMap<String, String>) -> Option<Self> {
         let vars: BTreeMap<_, _> = vars
             .into_iter()
@@ -35,7 +30,6 @@ impl Places {
         &self.vars["HOME"]
     }
 
-    /// For people: `~` instead of the home folder.
     pub fn show(&self, path: &str) -> String {
         match path.strip_prefix(self.home()) {
             Some(rest) if rest.starts_with('/') => format!("~{rest}"),
@@ -68,11 +62,9 @@ impl Places {
         }
     }
 
-    /// Files that may hold MCP servers, best first.
     pub fn servers(&self, kind: HarnessKind) -> Vec<String> {
         let dir = self.harness(kind);
         match kind {
-            // Inside the folder only when it was moved.
             HarnessKind::ClaudeCode if self.vars.contains_key("CLAUDE_CONFIG_DIR") => {
                 vec![format!("{dir}/.claude.json")]
             }
@@ -91,7 +83,6 @@ impl Places {
         }
     }
 
-    /// Files read as global instructions, best first. The last is the one to create.
     pub fn instructions(&self, kind: HarnessKind) -> Vec<String> {
         let dir = self.harness(kind);
         match kind {
@@ -110,13 +101,11 @@ impl Places {
         format!("{}/.agents/skills", self.home())
     }
 
-    /// Where a harness that does not read [`Self::skills`] needs links to it.
     pub fn skill_links(&self, kind: HarnessKind) -> Option<String> {
         matches!(kind, HarnessKind::ClaudeCode | HarnessKind::Freehand)
             .then(|| format!("{}/skills", self.harness(kind)))
     }
 
-    /// hush's own records on that machine.
     pub fn state(&self) -> String {
         format!("{}/.local/state/hush", self.home())
     }

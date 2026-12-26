@@ -1,5 +1,3 @@
-//! The shared components side by side, to judge them together.
-
 use gpui_kit::{
     assets::IconName,
     component::{ActiveTheme as _, h_flex, v_flex},

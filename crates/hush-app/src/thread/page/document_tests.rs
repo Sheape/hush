@@ -19,7 +19,6 @@ fn source() -> impl Strategy<Value = String> {
     vec(line, 0..14).prop_map(|lines| lines.join("\n"))
 }
 
-/// Words full of signs that mean something in Markdown.
 const SIGNS: &str = "[a-cé🦀*_`~\\[\\]()!\\\\ \n]{0,16}";
 
 fn rich(text: &'static str) -> impl Strategy<Value = Rich> {
@@ -43,7 +42,6 @@ fn rich(text: &'static str) -> impl Strategy<Value = Rich> {
     })
 }
 
-/// What a page is, without names and gaps.
 fn shape(doc: &Doc) -> Vec<(Kind, usize, String)> {
     let blocks = doc.blocks().iter();
     blocks
@@ -173,8 +171,6 @@ proptest! {
         prop_assert_eq!(read(&rich.write()).text, rich.text);
     }
 
-    /// What an agent is asked about is what was selected, and what it puts in its place
-    /// leaves the words around it alone.
     #[test]
     fn a_selection_is_whole_markdown(rich in rich("[a-cé🦀() ]{0,16}"), a in any::<Index>(), b in any::<Index>()) {
         let source = format!("first\n\n- {}\n\nlast", rich.write().replace('\n', " "));
@@ -200,7 +196,6 @@ proptest! {
         prop_assert_eq!(again, format!("{}•{}", &text[..words.start], &text[words.end..]));
     }
 
-    /// What is on screen after any number of changes is what someone else reads.
     #[test]
     fn what_is_edited_reads_the_same(source in source(), ops in vec(op(), 1..12)) {
         let source = source.replace('\r', "");

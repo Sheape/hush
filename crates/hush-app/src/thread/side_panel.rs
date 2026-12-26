@@ -1,6 +1,3 @@
-//! Beside a thread: who is on it, the team's tasks, the machines, what it spent, and what
-//! is left of the plans it draws on. A side conversation takes its place while it is open.
-
 use super::{
     Focused, ShowEveryone, View, agent_strip, family,
     handoff::{self, Carried, Handoff, Who},
@@ -51,33 +48,25 @@ use hush_core::{
 use hush_protocol::Request;
 use std::time::Duration;
 
-/// Agents listed before the finished subagents are folded.
 const MANY: usize = 10;
-/// The last thing an agent said is looked for among this many items.
 const LATEST: usize = 300;
-/// Characters of it that can be on screen.
 const SHOWN: usize = 420;
 
 pub struct SidePanel {
     thread: ThreadId,
     focused: Entity<Focused>,
-    /// Show finished subagents even when there are many agents.
     everyone: bool,
-    /// The same for finished tasks.
     all_tasks: bool,
     spent: Entity<Spent>,
     readings: Readings,
     talk: Option<Talk>,
-    /// Kept when it is closed, with what was written.
     form: Option<Entity<handoff::Form>>,
     handing: bool,
     scroll: ScrollHandle,
     _subscriptions: [Subscription; 3],
-    /// Windows reset by themselves.
     _minute: time::Tick,
 }
 
-/// A side conversation, with a composer of its own.
 struct Talk {
     head: ItemId,
     transcript: Entity<Transcript>,
@@ -113,7 +102,6 @@ impl SidePanel {
             _subscriptions: [
                 fleet::repaint_on(topics, cx),
                 cx.observe(&focused, |this, focused, cx| {
-                    // It may end while this is hidden and not drawn.
                     this.handing &= focused.read(cx).hand.is_some();
                     cx.notify();
                 }),
@@ -166,7 +154,6 @@ impl SidePanel {
             .into_any_element()
     }
 
-    /// Where someone can be dragged from here.
     fn where_to(&self, fleet: &Fleet, cx: &App) -> Option<&'static str> {
         if is_touch(cx) {
             return None;
@@ -182,7 +169,6 @@ impl SidePanel {
         }
     }
 
-    /// The team's board: what is being done, what comes next, what is finished.
     fn tasks(&self, fleet: &Fleet, view: &WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
         let mut cards: Vec<_> = fleet
             .thread_tasks(self.thread)
@@ -242,7 +228,6 @@ impl SidePanel {
         let focused = self.focused.clone();
         let name = agent.persona.name.clone();
         let quiet = theme.muted_foreground;
-        // The cards of the map and the captions of lanes have the plain one.
         let named_there = self.focused.read(cx).view == View::Map || self.has_captions(fleet, cx);
         let id_of_row: ElementId = match named_there {
             true => (ElementId::from("tree"), id.to_string()).into(),
@@ -255,7 +240,6 @@ impl SidePanel {
             .aria_label(format!("{name}, {words}"))
             .aria_selected(on)
             .tab_index(0)
-            // Deeper than three is rare, and names need the room.
             .pl(px(8. + 13. * depth.min(3) as f32))
             .pr(px(7.))
             .py(px(6.))
@@ -315,7 +299,6 @@ impl SidePanel {
             .on_click(move |_, _, cx| {
                 focused.update(cx, |focused, cx| focused.select((!on).then_some(id), cx));
             })
-            // A finger scrolls with the same movement.
             .when(
                 agent.origin != AgentOrigin::Native && !is_touch(cx),
                 |this| this.on_drag(Carried::new(Who::Agent(id), &self.focused), Carried::lift),
@@ -324,14 +307,12 @@ impl SidePanel {
             .into_any_element()
     }
 
-    /// Lanes name their agents themselves, above each column.
     fn has_captions(&self, fleet: &Fleet, cx: &App) -> bool {
         let thread = fleet.thread(self.thread);
         let lanes = thread.is_some_and(|t| matches!(t.orchestration, Orchestration::Lanes { .. }));
         lanes && self.focused.read(cx).view == View::Chat
     }
 
-    /// How full its context is and what it spent. Wraps rather than hide a price.
     fn numbers(&self, agent: &Of<Agent>, fleet: &Fleet, cx: &App) -> Div {
         h_flex()
             .flex_wrap()
@@ -343,10 +324,8 @@ impl SidePanel {
             .children(self.spent(agent, fleet, cx))
     }
 
-    /// Tokens and money of one agent.
     fn spent(&self, agent: &Of<Agent>, fleet: &Fleet, cx: &App) -> Option<AnyElement> {
         let usage = fleet.agent_usage(agent.id);
-        // A subagent's harness often counts it with its parent.
         let tokens = Some(usage.tokens.total()).filter(|n| *n > 0)?;
         let words = match fmt::cost(&usage) {
             None => fmt::tokens(tokens),
@@ -365,7 +344,6 @@ impl SidePanel {
         )
     }
 
-    /// All about the card that was chosen on the map.
     fn card(&self, agent: &Of<Agent>, fleet: &Fleet, cx: &App) -> AnyElement {
         let (id, daemon) = (agent.id, agent.daemon);
         let quiet = cx.theme().muted_foreground;
@@ -389,7 +367,6 @@ impl SidePanel {
                 format!("{}: {words}", child.persona.name)
             })
             .collect();
-        // hush cannot stop what runs inside another agent's harness.
         let can_stop = is_active(agent) && agent.origin != AgentOrigin::Native;
         let can_hand_off = handoff::can_hand_off(fleet, agent);
         let said = fleet.transcript(self.thread).and_then(|transcript| {
@@ -527,7 +504,6 @@ impl SidePanel {
             .into_any_element()
     }
 
-    /// Whom the lead can bring in, once the user has said what for.
     fn helpers(&self, fleet: &Fleet, cx: &App) -> Option<AnyElement> {
         let thread = fleet.thread(self.thread)?;
         let Orchestration::Orchestrator { workers, .. } = &thread.orchestration else {
@@ -595,7 +571,6 @@ impl SidePanel {
         )
     }
 
-    /// What is checked again and again in this project.
     fn watches(&self, fleet: &Fleet, cx: &App) -> Option<AnyElement> {
         let project = fleet.thread(self.thread)?.project;
         let rows = fleet
@@ -652,7 +627,6 @@ impl SidePanel {
         Some(part.into_any_element())
     }
 
-    /// The title and, at its right end, what changes whom one looks at.
     fn head(&self, title: &'static str, fleet: &Fleet, cx: &App) -> Div {
         let chosen = self.focused.read(cx).agent;
         let mut agents = fleet.thread_agents(self.thread).map(|agent| agent.id);
@@ -689,7 +663,6 @@ impl SidePanel {
             .children(to_edit.map(|agent| agent_strip::edit(agent, cx)))
     }
 
-    /// The form, while a task is being handed over.
     fn handing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let opened = !self.handing;
         self.handing = self.focused.read(cx).hand.is_some();
@@ -719,13 +692,11 @@ impl SidePanel {
         )
     }
 
-    /// Follow what the user opened or closed.
     fn follow_talk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let head = {
             let focused = self.focused.read(cx);
             focused.talk.filter(|_| focused.view == View::Chat)
         };
-        // It is kept while the user looks at the map or the page.
         let Some(head) = head.filter(|head| self.talk.as_ref().is_none_or(|t| t.head != *head))
         else {
             return;
@@ -800,7 +771,6 @@ fn close(id: &'static str, label: &'static str, cx: &App) -> Control {
         .child(Icon::new(IconName::X).size(px(16.)))
 }
 
-/// What the panel is about, above everything that scrolls.
 fn bar(title: &'static str) -> Div {
     h_flex()
         .flex_none()
@@ -828,7 +798,6 @@ fn small(words: impl Into<SharedString>, cx: &App) -> Div {
         .child(words.into())
 }
 
-/// How full the agent's context is, once it is worth knowing.
 fn context(agent: &Of<Agent>, cx: &App) -> Option<AnyElement> {
     let context = agent.context?;
     let window = context.window.filter(|window| *window > 0)?;
@@ -854,7 +823,6 @@ fn context(agent: &Of<Agent>, cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// Shows or hides what is finished, below a long list.
 fn fold(id: &'static str, label: String, cx: &App, toggle: impl Fn(&mut App) + 'static) -> Div {
     let button = Button::new(id)
         .ghost()
@@ -866,7 +834,6 @@ fn fold(id: &'static str, label: String, cx: &App, toggle: impl Fn(&mut App) + '
         .child(button.on_click(move |_, _, cx| toggle(cx)))
 }
 
-/// A card of the team's board. `waits` names what has to be done first.
 fn task(card: &Card, waits: Option<String>, fleet: &Fleet, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let done = card.state == TaskState::Done;
@@ -932,7 +899,6 @@ fn task(card: &Card, waits: Option<String>, fleet: &Fleet, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// The plans the agents of this thread draw on. The usage page has the rest.
 fn limits(fleet: &Fleet, thread: ThreadId, now: Timestamp, cx: &App) -> Option<AnyElement> {
     let agents: Vec<_> = fleet.thread_agents(thread).collect();
     let used = |limits: &AccountLimits| {
@@ -940,7 +906,6 @@ fn limits(fleet: &Fleet, thread: ThreadId, now: Timestamp, cx: &App) -> Option<A
             .iter()
             .any(|a| a.spec.harness == limits.harness && a.machine == limits.machine)
     };
-    // An account shared by machines is shown once, from its newest reading.
     let accounts: Vec<_> = fleet
         .all_limits()
         .into_iter()
@@ -988,7 +953,6 @@ fn limits(fleet: &Fleet, thread: ThreadId, now: Timestamp, cx: &App) -> Option<A
 fn meter((at, i): (usize, usize), limit: &LimitWindow, now: Timestamp, cx: &App) -> AnyElement {
     let left = limit.left_percent(now);
     let over = limit.resets_in(now) == Some(Duration::ZERO);
-    // Nobody has looked since the reset, so there is no pace to judge.
     let pace = limit.pace(now).filter(|_| !over).map(status::pace);
     let color = pace.map_or(cx.hush().idle, |(tone, _)| tone.color(cx));
     let resets = match limit.resets_in(now) {
