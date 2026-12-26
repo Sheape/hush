@@ -480,9 +480,9 @@ async fn unsaved_text_outlives_its_view(cx: &mut TestAppContext) {
     assert!(!desk.shows("page-state"), "the thread was opened again");
     desk.act(|_, cx| demo::lose(LOCAL, None, cx));
     desk.click("view-page");
-    assert_eq!(desk.state(), "Not saved yet");
     desk.press("secondary-s");
     desk.wait(11);
+    assert_eq!(desk.state(), "Saved");
     assert_eq!(desk.saved().await.markdown, "one two");
 }
 

@@ -88,6 +88,10 @@ impl<'a> Editor<'a> {
     }
 
     async fn with(cx: &'a mut TestAppContext, prefs: Prefs, later: Option<&str>) -> Self {
+        Self::reopen(cx, prefs, later.as_slice()).await
+    }
+
+    async fn reopen(cx: &'a mut TestAppContext, prefs: Prefs, history: &[&str]) -> Self {
         let thread = cx.update(|cx| {
             hush_app::init(prefs, cx);
             demo::install(cx);
@@ -113,8 +117,8 @@ impl<'a> Editor<'a> {
         let window = window.await.unwrap().0;
         let mut editor = Self { thread, window, cx };
         editor.other(0, "first and last").await;
-        if let Some(text) = later {
-            editor.other(1, text).await;
+        for (i, text) in history.iter().enumerate() {
+            editor.other(i as u64 + 1, text).await;
         }
         editor.wait(200);
         editor.act(|window, cx| window.click("view-page", cx));
@@ -157,9 +161,13 @@ impl<'a> Editor<'a> {
     }
 
     async fn saved(&mut self) -> Page {
+        self.revision(None).await
+    }
+
+    async fn revision(&mut self, revision: Option<u64>) -> Page {
         let request = Request::ReadPage {
             thread: self.thread,
-            revision: None,
+            revision,
         };
         let reply = self.cx.update(|cx| cx.call(DaemonId::LOCAL, request)).await;
         let Ok(Response::Page { page }) = reply else {
@@ -339,7 +347,21 @@ fn choosing_the_remote_revision_clears_the_recovered_draft() {
     .now_or_never()
     .unwrap();
     editor.wait(200);
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
     editor.act(|window, cx| window.click("theirs", cx));
+    editor.wait(2000);
+    cx.quit();
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::with(
+        &mut cx,
+        Prefs::load(file.clone()),
+        Some("first and last theirs"),
+    )
+    .now_or_never()
+    .unwrap();
+    let human = editor.revision(Some(3)).now_or_never().unwrap();
+    assert_eq!(human.markdown, "first and last private");
+    assert_eq!(human.agent, None);
     editor.wait(2000);
     let page = editor.saved().now_or_never().unwrap();
     assert_eq!(page.markdown, "first and last theirs");
@@ -466,4 +488,277 @@ proptest! {
         prop_assert_eq!(undone, "first and last");
         prop_assert_eq!(latest, "first and last!");
     }
+}
+
+#[gpui_kit::test]
+async fn offline_undo_never_publishes_an_unsent_autosave(cx: &mut TestAppContext) {
+    let mut editor = Editor::open(cx).await;
+    demo::heard();
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
+    editor.act(|window, cx| window.input(" discarded", cx));
+    editor.wait(1800);
+    editor.act(|window, cx| window.press("secondary-z", cx));
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, None, cx));
+    editor.wait(4000);
+    assert!(
+        !demo::heard()
+            .iter()
+            .any(|request| matches!(request, Request::SavePage { .. }))
+    );
+    let page = editor.saved().await;
+    assert_eq!(
+        (page.revision, page.markdown.as_str()),
+        (1, "first and last")
+    );
+}
+
+fn interrupted_undo(file: &std::path::Path) {
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::with(&mut cx, Prefs::load(file.into()), None)
+        .now_or_never()
+        .unwrap();
+    editor.act(|window, cx| window.input("!", cx));
+    editor.act(|window, cx| window.press("secondary-s", cx));
+    editor.act(|window, cx| window.press("secondary-z", cx));
+    cx.quit();
+    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let held = data["page_drafts"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(held["text"], "first and last");
+    assert_eq!(held["sent"], "first and last!");
+}
+
+#[test]
+fn a_lost_reply_uses_the_attempted_revision_before_merging_an_agent_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("test.json");
+    interrupted_undo(&file);
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::reopen(
+        &mut cx,
+        Prefs::load(file),
+        &["first and last!", "FIRST and last!"],
+    )
+    .now_or_never()
+    .unwrap();
+    editor.wait(2000);
+    let page = editor.saved().now_or_never().unwrap();
+    assert_eq!(
+        (page.revision, page.markdown.as_str()),
+        (4, "FIRST and last")
+    );
+    cx.quit();
+}
+
+#[test]
+fn an_expired_attempted_revision_requires_a_choice_even_when_undo_restored_the_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("test.json");
+    interrupted_undo(&file);
+    let mut history = vec!["FIRST and last!"; hush_protocol::page::HISTORY_LIMIT + 1];
+    history[0] = "first and last!";
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::reopen(&mut cx, Prefs::load(file), &history)
+        .now_or_never()
+        .unwrap();
+    editor.wait(2000);
+    assert!(editor.act(|window, _| window.try_find("conflict").is_some()));
+    assert_eq!(
+        editor.saved().now_or_never().unwrap().revision,
+        history.len() as u64 + 1
+    );
+    editor.act(|window, cx| window.click("mine", cx));
+    editor.wait(200);
+    assert_eq!(
+        editor.saved().now_or_never().unwrap().markdown,
+        "first and last"
+    );
+    cx.quit();
+}
+
+fn accept_offline(editor: &mut Editor<'_>) -> hush_core::ids::AgentId {
+    use hush_core::{
+        event::Event,
+        ids::ItemId,
+        time::Timestamp,
+        transcript::{Item, ItemBody},
+    };
+    let thread = editor.thread;
+    let lead = editor.act(|_, cx| cx.fleet().thread(thread).unwrap().lead);
+    for key in ["home", "shift-end", "secondary-enter"] {
+        editor.act(|window, cx| window.press(key, cx));
+        editor.wait(100);
+    }
+    editor.act(|window, cx| window.input("Shorter", cx));
+    editor.act(|window, cx| window.press("enter", cx));
+    editor.wait(200);
+    let item = Item {
+        id: ItemId::new(),
+        agent: lead,
+        thread,
+        turn: None,
+        at: Timestamp::now(),
+        started_at: None,
+        ended_at: None,
+        reply_to: None,
+        reactions: Vec::new(),
+        streaming: false,
+        body: ItemBody::Text {
+            text: "```passage\nshorter\n```".into(),
+        },
+    };
+    editor.act(|_, cx| demo::happen(DaemonId::LOCAL, Event::Item { item }, cx));
+    editor.wait(200);
+    editor.act(|window, cx| window.click("undo", cx));
+    editor.act(|window, cx| window.press("secondary-down", cx));
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
+    editor.act(|window, cx| window.input(" suffix", cx));
+    editor.wait(2000);
+    if !editor.act(|window, _| window.try_find("use").is_some()) {
+        editor.act(|window, cx| window.click("notes", cx));
+        editor.wait(200);
+    }
+    editor.act(|window, cx| window.click("use", cx));
+    editor.wait(100);
+    lead
+}
+
+#[test]
+fn accepting_a_suggestion_offline_keeps_the_human_checkpoint_and_its_author() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("test.json");
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::with(&mut cx, Prefs::load(file.clone()), None)
+        .now_or_never()
+        .unwrap();
+    let lead = accept_offline(&mut editor);
+    cx.quit();
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::with(&mut cx, Prefs::load(file), None)
+        .now_or_never()
+        .unwrap();
+    editor.wait(2000);
+    let mine = editor.revision(Some(2)).now_or_never().unwrap();
+    assert_eq!(
+        (mine.markdown.as_str(), mine.agent),
+        ("first and last suffix", None)
+    );
+    let theirs = editor.saved().now_or_never().unwrap();
+    assert_eq!(
+        (theirs.revision, theirs.markdown.as_str(), theirs.agent),
+        (3, "shorter suffix", Some(lead))
+    );
+    cx.quit();
+}
+
+#[test]
+fn rejected_checkpoint_does_not_block_a_valid_suggestion_or_a_correction() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("test.json");
+    let pad = "a short paragraph\n\n".repeat(40);
+    let mut large = format!("{pad}```\n\n```\n\n{pad}first and last");
+    let size = hush_protocol::page::MAX_BYTES - 1;
+    large.insert_str(pad.len() + 4, &"x".repeat(size - large.len()));
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::with(&mut cx, Prefs::load(file.clone()), Some(&large))
+        .now_or_never()
+        .unwrap();
+    let lead = accept_offline(&mut editor);
+    demo::heard();
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, None, cx));
+    editor.wait(200);
+    let accepted = editor.saved().now_or_never().unwrap();
+    assert_eq!((accepted.revision, accepted.agent), (3, Some(lead)));
+    assert!(accepted.markdown.ends_with("shorter suffix"));
+    editor.act(|window, cx| window.press("secondary-down", cx));
+    editor.act(|window, cx| window.press("backspace", cx));
+    editor.wait(2000);
+    let page = editor.saved().now_or_never().unwrap();
+    assert_eq!(page.revision, 4);
+    assert!(page.markdown.ends_with("shorter suffi"));
+    let oversized = demo::heard().into_iter().filter(|request| {
+        matches!(request, Request::SavePage { markdown, .. } if markdown.len() > hush_protocol::page::MAX_BYTES)
+    }).count();
+    assert_eq!(oversized, 1);
+    cx.quit();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("first and last suffix")
+    );
+    let mut cx = TestAppContext::single();
+    let mut editor = Editor::reopen(
+        &mut cx,
+        Prefs::load(file.clone()),
+        &[&large, &accepted.markdown, &page.markdown],
+    )
+    .now_or_never()
+    .unwrap();
+    demo::heard();
+    editor.wait(2000);
+    assert!(
+        !demo::heard()
+            .iter()
+            .any(|r| matches!(r, Request::SavePage { .. }))
+    );
+    for _ in 0..6 {
+        editor.act(|window, cx| window.press("backspace", cx));
+    }
+    editor.wait(2000);
+    let corrected = editor.saved().now_or_never().unwrap();
+    assert_eq!(corrected.revision, 5);
+    assert_eq!(corrected.markdown, large);
+    cx.quit();
+    assert!(
+        !std::fs::read_to_string(file)
+            .unwrap()
+            .contains("first and last suffix")
+    );
+}
+
+#[gpui_kit::test]
+async fn an_offline_restore_keeps_both_revisions_across_editor_eviction(cx: &mut TestAppContext) {
+    let mut editor = Editor::with(cx, Prefs::default(), Some("a second revision")).await;
+    editor.act(|window, cx| window.input(" mine", cx));
+    editor.act(|window, cx| window.click("history", cx));
+    editor.wait(100);
+    editor.act(|window, cx| window.click(("revision", 1usize), cx));
+    editor.wait(100);
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
+    editor.act(|window, cx| window.click("restore", cx));
+    editor.wait(2000);
+    let thread = editor.thread;
+    let others = editor.act(|_, cx| {
+        cx.fleet()
+            .threads()
+            .map(|t| t.id)
+            .filter(|&t| t != thread)
+            .take(9)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(others.len(), 9);
+    for id in others {
+        editor.act(|_, cx| nav::go(Route::Thread(id), cx));
+        editor.wait(100);
+    }
+    let held: serde_json::Value = editor.act(|_, cx| hush_app::prefs::get("page_drafts", cx));
+    assert!(held.to_string().contains("a second revision mine"));
+    editor.act(|_, cx| nav::go(Route::Thread(thread), cx));
+    editor.wait(200);
+    editor.act(|window, cx| window.click("view-page", cx));
+    editor.act(|_, cx| demo::lose(DaemonId::LOCAL, None, cx));
+    editor.wait(2000);
+    let page = editor.saved().await;
+    assert_eq!(
+        (page.revision, page.markdown.as_str()),
+        (4, "first and last")
+    );
+    assert_eq!(
+        editor.revision(Some(3)).await.markdown,
+        "a second revision mine"
+    );
 }
