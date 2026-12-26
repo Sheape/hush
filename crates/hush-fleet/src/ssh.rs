@@ -181,7 +181,12 @@ pub fn quote(value: &str) -> Option<String> {
 pub(crate) fn runtime_dir() -> io::Result<PathBuf> {
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    let dir = PathBuf::from(format!("/tmp/hush-{uid}"));
+    let root =
+        std::env::var_os("HUSH_RUNTIME_ROOT").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    if !root.is_absolute() {
+        return Err(io::Error::other("HUSH_RUNTIME_ROOT must be absolute"));
+    }
+    let dir = root.join(format!("hush-{uid}"));
     match DirBuilder::new().mode(0o700).create(&dir) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
         _ => {}

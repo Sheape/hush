@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Cargo runner for Unix tests. Leave cargo run and its arguments alone."""
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -41,9 +42,8 @@ def number(name, default, maximum):
     return value
 
 
-def run(executable, target_tmp, args):
-    if any(arg.startswith(('--ignored', '--include-ignored')) for arg in args):
-        sys.exit('Only offline tests are allowed.')
+@contextmanager
+def isolated(target_tmp):
     seed = number('PROPTEST_RNG_SEED', '20261226', 2**64 - 1)
     threads = number('RUST_TEST_THREADS', '2', 16)
     if not int(threads):
@@ -70,15 +70,14 @@ def run(executable, target_tmp, args):
             (bin_dir / script).chmod(0o700)
         env = dict(HOME=str(home), PATH=f'{bin_dir}:{tools}', TMPDIR=os.path.realpath(tmp),
                    SHELL=str(bin_dir / 'login-shell'), USER='test', LANG='C',
-                   HUSH_FAKE_SSH=str(root), GIT_CONFIG_NOSYSTEM='1',
+                   HUSH_FAKE_SSH=str(root), HUSH_RUNTIME_ROOT=os.path.realpath(tmp),
+                   GIT_CONFIG_NOSYSTEM='1',
                    PROPTEST_RNG_SEED=seed, RUST_TEST_THREADS=threads, CARGO_NET_OFFLINE='true')
         if rustc and rustc.is_file():
             env['RUSTC'] = str(rustc)
         if os.environ.get('PROPTEST_CASES', '').isdecimal():
             env['PROPTEST_CASES'] = os.environ['PROPTEST_CASES']
-        result = subprocess.run([executable, *args], env=env, stdin=subprocess.DEVNULL)
-        if result.returncode:
-            sys.exit(result.returncode)
+        yield env
 
 
 if __name__ == '__main__':
@@ -86,4 +85,7 @@ if __name__ == '__main__':
     target_tmp = test_tmp(executable)
     if target_tmp is None:
         os.execv(executable, sys.argv[1:])
-    run(executable, target_tmp, sys.argv[2:])
+    if any(arg.startswith(('--ignored', '--include-ignored')) for arg in sys.argv[2:]):
+        sys.exit('Only offline tests are allowed.')
+    with isolated(target_tmp) as env:
+        sys.exit(subprocess.run([executable, *sys.argv[2:]], env=env, stdin=subprocess.DEVNULL).returncode)

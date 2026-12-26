@@ -1,5 +1,8 @@
 //! The real `hush` program: a daemon process, its command line and the MCP bridge.
 
+#[path = "../../hush-fleet/tests/support/fake_ssh.rs"]
+mod fake_ssh;
+
 use hush_core::{agent::*, harness::*, ids::ThreadId, orchestration::*, transcript::ItemBody};
 use hush_net::{
     Endpoint,
@@ -73,26 +76,19 @@ impl Drop for Daemon {
 }
 
 fn run(dir: &tempfile::TempDir, isolated: bool, args: &[&str]) -> Command {
-    let mut command = Command::new(HUSH);
+    let mut command = if isolated {
+        let mut command = fake_ssh::command(HUSH);
+        command.env("HOME", dir.path());
+        command
+    } else {
+        Command::new(HUSH)
+    };
     command
         .args(args)
+        .env("HUSH_RUNTIME_ROOT", dir.path())
         .env("HUSH_DATA_DIR", dir.path())
         .env("HUSH_CONFIG_DIR", dir.path().join("config"))
         .env_remove("HUSH_SOCKET");
-    if isolated {
-        // Stands in for the login shell, whose PATH would lead to installed harnesses.
-        let shell = dir.path().join("shell");
-        if !shell.exists() {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(
-                &shell,
-                "#!/bin/sh\nPATH=/usr/bin:/bin exec /bin/sh -c \"$2\"\n",
-            )
-            .unwrap();
-            std::fs::set_permissions(&shell, PermissionsExt::from_mode(0o755)).unwrap();
-        }
-        command.env("HOME", dir.path()).env("SHELL", shell);
-    }
     command.stdin(Stdio::null());
     command
 }
@@ -272,6 +268,124 @@ esac
             .join("Library/LaunchAgents/dev.hush.daemon.plist")
             .exists()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses the signed-in Codex plan via scripts/test-live"]
+async fn codex_edits_a_shared_page() {
+    use hush_core::transcript::{ToolClass, ToolStatus};
+
+    assert!(std::env::var("HUSH_LIVE_TEST").as_deref() == Ok("codex_edits_a_shared_page"));
+    let mut daemon = Daemon::start(false);
+    let connection = daemon.connect().await;
+    connection
+        .call_within(Duration::from_secs(90), Request::RefreshHarnesses)
+        .await
+        .unwrap();
+    {
+        let view = connection.view();
+        let mut installed = view
+            .state
+            .machines
+            .values()
+            .flat_map(|m| &m.harnesses)
+            .filter(|h| h.path.is_some());
+        let codex = installed.next().expect("Codex not found");
+        assert!(codex.kind == HarnessKind::Codex && installed.next().is_none());
+        assert!(
+            matches!(&codex.auth, AuthState::SignedIn { method: Some(m) } if m.starts_with("ChatGPT")),
+            "Sign in to Codex with ChatGPT first"
+        );
+    }
+    let folder = daemon.dir.path().join("work");
+    std::fs::create_dir(&folder).unwrap();
+    let agent = AgentSpec {
+        harness: HarnessKind::Codex,
+        model: Some("gpt-6-luna".into()),
+        effort: Some(Effort::Low),
+        permission: Permission::Ask,
+    };
+    let create = Request::CreateThread {
+        project: project(&connection, &folder).await,
+        title: None,
+        orchestration: Orchestration::Solo { agent },
+        prompt: "Reply only READY. Do not use tools.".into(),
+        images: vec![],
+        worktree: false,
+    };
+    let Ok(Response::Thread { thread }) = connection.call(create).await else {
+        panic!("Could not start Codex")
+    };
+    let _watch = connection.watch_thread(thread);
+    let agent = connection.view().state.threads[&thread].lead;
+    let finished = || async {
+        let mut updates = connection.updates();
+        loop {
+            updates.next().await.unwrap();
+            match connection.view().state.agents[&agent].status {
+                AgentStatus::Starting | AgentStatus::Working => continue,
+                AgentStatus::Done => return,
+                status => panic!("Unexpected Codex status: {status:?}"),
+            }
+        }
+    };
+    let limit = Duration::from_secs(120);
+    tokio::time::timeout(limit, finished())
+        .await
+        .expect("first turn");
+    let save = Request::SavePage {
+        thread,
+        base: 0,
+        markdown: "# Trip\n\nMeet at Cedar Pier.\n\nBring tea.\n".into(),
+        agent: None,
+    };
+    connection.call(save).await.unwrap();
+    connection
+        .call(Request::SetPageSharing {
+            thread,
+            enabled: true,
+        })
+        .await
+        .unwrap();
+    let edit = Request::Send {
+        agent,
+        text: "Use only hush MCP: call read_page, then edit_page once with the returned \
+               revision. Replace just the meeting place with Oak Park. Reply DONE."
+            .into(),
+        images: vec![],
+    };
+    connection.call(edit).await.unwrap();
+    tokio::time::timeout(limit, finished())
+        .await
+        .expect("edit turn");
+    let read = Request::ReadPage {
+        thread,
+        revision: None,
+    };
+    let Response::Page { page } = connection.call(read).await.unwrap() else {
+        panic!("Expected a Page")
+    };
+    daemon.stop();
+    assert_eq!(page.markdown, "# Trip\n\nMeet at Oak Park.\n\nBring tea.\n");
+    assert_eq!((page.revision, page.agent), (2, Some(agent)));
+    assert!(
+        page.history
+            .iter()
+            .map(|r| (r.revision, r.agent))
+            .eq([(2, Some(agent)), (1, None)])
+    );
+    let view = connection.view();
+    let calls = view.state.transcripts[&thread]
+        .items
+        .iter()
+        .filter(|i| i.agent == agent)
+        .filter_map(|i| match &i.body {
+            ItemBody::Tool(t) if t.class == ToolClass::Mcp && t.status == ToolStatus::Ok => {
+                Some(t.title.as_str())
+            }
+            _ => None,
+        });
+    assert!(calls.eq(["hush: read_page", "hush: edit_page"]));
 }
 
 /// Costs a few cents of plan usage: `cargo test -p hush -- --ignored --nocapture`.

@@ -5,13 +5,13 @@ mod support;
 use hush_core::{harness::HarnessKind, ids::MachineId};
 use hush_sync::{Source, Target};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     time::{Duration, Instant},
 };
-use support::{CONFIGS, Lab, errors, put};
+use support::{CONFIGS, Lab, errors, fake_ssh, local_target, put};
 
 fn fleet(lab: &Lab, version: usize) {
     let mut text = String::from("[skills]\ninclude = [\"*\"]\n[instructions]\nfile = \"all.md\"\n");
@@ -41,10 +41,9 @@ fn victim() {
     let Ok(home) = std::env::var("VICTIM_HOME") else {
         return;
     };
-    let path = format!("{home}/first:/usr/bin:/bin");
-    let env = BTreeMap::from([("HOME".into(), home), ("PATH".into(), path)]);
     let config = std::env::var("VICTIM_CONFIG").unwrap();
-    let work = apply(Target::Local(env), config.as_ref());
+    fake_ssh::assert_fixture(config.as_ref());
+    let work = apply(local_target(home.as_ref()), config.as_ref());
     tokio::runtime::Runtime::new().unwrap().block_on(work);
 }
 
@@ -104,7 +103,8 @@ async fn kill_often(first: u32) {
     }
     lab.write(".codex/AGENTS.md", "mine\n");
     let victim = || {
-        let mut command = Command::new(std::env::current_exe().unwrap());
+        let executable = std::env::current_exe().unwrap();
+        let mut command = fake_ssh::command(executable.to_str().unwrap());
         command
             .args(["victim", "--exact", "--ignored"])
             .env("VICTIM_HOME", &lab.home)

@@ -16,7 +16,7 @@ isolation() {
 }
 
 suite() {
-    scripts/test-isolation --locked --workspace --features "$features" "$@"
+    scripts/test-isolation --locked --workspace --no-fail-fast --features "$features" "$@"
 }
 
 case ${1:-verify} in

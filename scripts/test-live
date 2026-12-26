@@ -4,8 +4,13 @@
 import json
 import os
 from pathlib import Path
+import re
+import runpy
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = """
@@ -47,9 +52,13 @@ adapters::pi::tests::live_approvals
 adapters::pi::tests::live_interrupt
 adapters::pi::tests::live_mcp_and_plan_mode
 """.split()
+PAGE = 'codex_edits_a_shared_page'
 TESTS = {name: ('hush-harness', 'lib', 'hush_harness', name) for name in HARNESS}
 for package, target, name in [
+    ('hush', 'daemon', PAGE),
     ('hush', 'daemon', 'a_claude_lead_delegates_to_a_codex_worker'),
+    ('hush-fleet', 'real_machine', 'jobs_on_a_real_machine'),
+    ('hush-sync', 'live', 'the_harnesses_accept_what_hush_writes'),
     ('hush-fleet', 'sample_live', 'live_over_ssh'),
     ('hush-fleet', 'tailnet', 'live'),
 ]:
@@ -64,9 +73,9 @@ if len(sys.argv) != 3 or sys.argv[1] != '--confirm' or sys.argv[2] not in TESTS:
 
 package, kind, target, test = TESTS[sys.argv[2]]
 crate = ROOT / 'crates' / package
-select = ['--lib'] if kind == 'lib' else ['--test', target]
+target_args = ['--lib'] if kind == 'lib' else ['--test', target]
 command = ['cargo', 'test', '--locked', '--offline', '--no-run',
-           '--message-format=json-render-diagnostics', '-p', package, *select]
+           '--message-format=json-render-diagnostics', '-p', package, *target_args]
 result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
 if result.returncode:
     sys.exit(result.returncode)
@@ -82,5 +91,65 @@ listing = subprocess.check_output(
 )
 if f'{test}: test' not in listing.splitlines():
     sys.exit(f'{test} is not an ignored test in {target}.')
-os.chdir(crate)
-os.execv(binaries[0], [binaries[0], '--ignored', '--exact', test])
+args = [binaries[0], '--ignored', '--exact', test]
+if package == 'hush-sync':
+    runner = runpy.run_path(str(ROOT / 'scripts/test-isolation-runner'))
+    with runner['isolated'](runner['test_tmp'](Path(binaries[0]))) as env:
+        env.update(HUSH_LIVE_TEST=test, HUSH_LIVE_PATH=os.environ['PATH'])
+        sys.exit(subprocess.run(args, cwd=crate, env=env, stdin=subprocess.DEVNULL).returncode)
+if package == 'hush-fleet':
+    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+        env = dict(os.environ, HUSH_LIVE_TEST=test, HUSH_RUNTIME_ROOT=tmp)
+        sys.exit(subprocess.run(args, cwd=crate, env=env, stdin=subprocess.DEVNULL).returncode)
+if test != PAGE:
+    os.chdir(crate)
+    os.execv(binaries[0], args)
+
+home = Path.home()
+codex = shutil.which('codex', path=f'{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin')
+if not codex or not Path(codex).is_absolute():
+    sys.exit('Install the official standalone Codex CLI first.')
+with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    root = Path(tmp).resolve()
+    bin_dir = root / 'bin'
+    bin_dir.mkdir()
+    shell = root / 'shell'
+    shell.write_text('#!/bin/sh\nexec /bin/sh -c "$2"\n')
+    shell.chmod(0o700)
+    env = dict(HOME=str(root), TMPDIR=str(root), PATH=str(bin_dir), SHELL=str(shell),
+               HUSH_LIVE_TEST=test, HUSH_LOG='off')
+    options = [codex, '-c', 'features.plugins=false', '-c', 'features.hooks=false',
+               '-c', 'features.apps=false', '-c', 'features.memories=false',
+               '-c', 'features.shell_tool=false', '-c', 'features.shell_snapshot=false',
+               '-c', 'notify=[]']
+    launcher = bin_dir / 'codex'
+
+    def configured_servers():
+        launcher.write_text('#!/bin/sh\nexport CODEX_HOME=' + shlex.quote(str(home / '.codex')) +
+                            '\nexec ' + shlex.join(options) + ' "$@"\n')
+        launcher.chmod(0o700)
+        check = subprocess.run([launcher, 'mcp', 'list'], cwd=root, env=env, timeout=30,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True)
+        if check.returncode or not check.stdout.strip():
+            sys.exit('Could not check Codex MCP servers.')
+        if check.stdout.startswith('No MCP servers configured') and len(check.stdout.splitlines()) == 1:
+            return {}
+        servers = {}
+        for line in check.stdout.splitlines():
+            if not line.strip() or (line.startswith('Name ') and ' Status ' in line):
+                continue
+            match = re.fullmatch(r'([A-Za-z0-9_-]+)\s+.*\s+(enabled|disabled)\s+.+', line)
+            if not match or match[1] == 'hush' or match[1] in servers:
+                sys.exit('Unable to isolate the configured MCP servers.')
+            servers[match[1]] = match[2]
+        if not servers:
+            sys.exit('Unrecognized Codex MCP listing.')
+        return servers
+
+    servers = configured_servers()
+    for name in servers:
+        options.extend(['-c', f'mcp_servers.{name}.enabled=false'])
+    if servers and configured_servers() != dict.fromkeys(servers, 'disabled'):
+        sys.exit('Could not disable other MCP servers for this test.')
+    sys.exit(subprocess.run(args, cwd=root, env=env, stdin=subprocess.DEVNULL).returncode)

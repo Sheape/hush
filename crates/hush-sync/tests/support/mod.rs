@@ -98,29 +98,35 @@ json.dump(state, open(path + ".new", "w"), indent=2)
 os.rename(path + ".new", path)
 "#;
 
+pub fn local_target(home: &Path) -> Target {
+    let fixture = fake_ssh::seal();
+    fake_ssh::assert_fixture(home);
+    let env = [
+        ("HOME", home.display().to_string()),
+        (
+            "PATH",
+            format!("{}/first:{}/tools", home.display(), fixture.display()),
+        ),
+        (
+            "SHELL",
+            fixture.join("bin/login-shell").display().to_string(),
+        ),
+        ("TMPDIR", std::env::temp_dir().display().to_string()),
+    ];
+    let env = env.into_iter().map(|(k, v)| (k.to_string(), v));
+    Target::Local(env.collect())
+}
+
 impl Lab {
     pub fn local() -> Self {
-        let fixture = fake_ssh::seal();
+        fake_ssh::seal();
         let temp = tempfile::tempdir().unwrap();
         // As harnesses and shells see it, /var is /private/var on macOS.
         let root = temp.path().canonicalize().unwrap();
         let home = root.join("home");
         fs::create_dir(&home).unwrap();
-        let env = [
-            ("HOME", home.display().to_string()),
-            (
-                "PATH",
-                format!("{}/first:{}/tools", home.display(), fixture.display()),
-            ),
-            (
-                "SHELL",
-                fixture.join("bin/login-shell").display().to_string(),
-            ),
-            ("TMPDIR", std::env::temp_dir().display().to_string()),
-        ];
-        let env = env.into_iter().map(|(k, v)| (k.to_string(), v));
         Self {
-            target: Target::Local(env.collect()),
+            target: local_target(&home),
             config: root.join("config"),
             home,
             running: BTreeSet::new(),

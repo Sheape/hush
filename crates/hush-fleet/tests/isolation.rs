@@ -18,6 +18,7 @@ fn a_new_test_and_its_children_start_sealed() {
                     | "USER"
                     | "LANG"
                     | "HUSH_FAKE_SSH"
+                    | "HUSH_RUNTIME_ROOT"
                     | "RUSTC"
                     | "GIT_CONFIG_NOSYSTEM"
                     | "CARGO_NET_OFFLINE"
@@ -171,4 +172,59 @@ set -eu
             .unwrap()
             .success()
     );
+}
+
+#[tokio::test]
+async fn ssh_and_jobserver_share_only_the_fixtures_private_runtime() {
+    use hush_core::ids::AgentId;
+    use hush_fleet::{
+        cores::{Jobserver, Scope},
+        ssh::Host,
+    };
+    use std::{
+        fs,
+        os::unix::fs::{FileTypeExt, PermissionsExt},
+        time::Duration,
+    };
+
+    let machine = fake_ssh::Machine::new();
+    let host = Host::new(&machine.name, None).unwrap();
+    let out = host
+        .run("true", b"", Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(out.code, 0);
+    let dir = fs::read_dir(env::temp_dir())
+        .unwrap()
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().starts_with("hush-"))
+        .expect("SSH control directory in private TMPDIR")
+        .path();
+    let metadata = dir.symlink_metadata().unwrap();
+    assert!(metadata.is_dir());
+    assert_eq!(metadata.permissions().mode() & 0o077, 0);
+    let scope = Scope::agent(AgentId::new());
+    let server = Jobserver::new(&scope, 2).unwrap();
+    let fifo = dir.join(format!("{scope}.jobs"));
+    assert!(fifo.symlink_metadata().unwrap().file_type().is_fifo());
+    drop(server);
+    assert!(!fifo.exists());
+}
+
+#[test]
+fn only_exact_names_are_offered_for_live_machines_and_installed_harnesses() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/test-live");
+    let output = fake_ssh::command(script).arg("--list").output().unwrap();
+    assert!(output.status.success());
+    let list = String::from_utf8(output.stdout).unwrap();
+    for name in [
+        "hush-fleet::real_machine::jobs_on_a_real_machine",
+        "hush-sync::live::the_harnesses_accept_what_hush_writes",
+        "hush::daemon::codex_edits_a_shared_page",
+    ] {
+        assert!(list.lines().any(|line| line == name));
+        let rejected = fake_ssh::command(script).arg(name).output().unwrap();
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("--confirm"));
+    }
 }

@@ -106,6 +106,7 @@ pub fn command(program: &str) -> Command {
         "SHELL",
         "TMPDIR",
         "HUSH_FAKE_SSH",
+        "HUSH_RUNTIME_ROOT",
         "GIT_CONFIG_NOSYSTEM",
     ] {
         command.env(key, env::var_os(key).unwrap());
@@ -122,6 +123,7 @@ pub fn root() -> PathBuf {
     assert_eq!(root.parent(), Some(target.as_path()));
     assert_eq!(root.canonicalize().unwrap(), root);
     assert_eq!(root.join("tmp").canonicalize().unwrap(), env::temp_dir());
+    assert_eq!(env::var_os("HUSH_RUNTIME_ROOT").unwrap(), env::temp_dir());
     root
 }
 

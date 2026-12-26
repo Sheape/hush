@@ -1,4 +1,5 @@
-//! What only a real sshd shows. Runs with `HUSH_TEST_SSH=<ssh destination>` set to a Linux
+//! `scripts/test-live --confirm hush-fleet::real_machine::jobs_on_a_real_machine`
+//! runs with `HUSH_TEST_SSH=<ssh destination>` set to a Linux
 //! machine with systemd, on which it makes one project copy in `~/.cache/hush/work` and
 //! ends everything it starts.
 
@@ -53,11 +54,10 @@ fn ssh_client() -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs explicit approval and a real SSH machine via scripts/test-live"]
 async fn jobs_on_a_real_machine() {
-    let Ok(destination) = std::env::var("HUSH_TEST_SSH") else {
-        println!("skipped: HUSH_TEST_SSH is not set");
-        return;
-    };
+    assert!(std::env::var("HUSH_LIVE_TEST").as_deref() == Ok("jobs_on_a_real_machine"));
+    let destination = std::env::var("HUSH_TEST_SSH").expect("HUSH_TEST_SSH names a host");
     let host = Host::new(&destination, None).unwrap();
     let target = Target::Ssh(host.clone());
     let look = preflight(&target).await.unwrap();

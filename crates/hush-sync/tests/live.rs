@@ -1,8 +1,8 @@
 //! Do the real programs accept what hush writes? Runs the harnesses that are installed
-//! here in a throwaway home, without a login and without calling a model. They are linked
-//! into the lab one by one, so that nothing else that is installed can be reached.
+//! here in a throwaway home, without a login and without calling a model. Only the named
+//! programs are available inside the lab.
 //!
-//! `cargo test -p hush-sync --test live -- --ignored --nocapture`
+//! `scripts/test-live --confirm hush-sync::live::the_harnesses_accept_what_hush_writes`
 
 mod support;
 
@@ -12,7 +12,6 @@ use hush_sync::Target;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::symlink,
     path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
@@ -28,12 +27,14 @@ const NO_UPDATES: [(&str, &str); 3] = [
     ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
 ];
 
-/// The harnesses' own programs. Has to be called before the first lab, which changes PATH.
+/// The launcher's search path is not on the lab's PATH.
 fn installed() -> Vec<(HarnessKind, PathBuf)> {
-    let path = std::env::var_os("PATH").unwrap();
+    let path = std::env::var_os("HUSH_LIVE_PATH").unwrap();
     let find = |kind: HarnessKind| {
-        let mut found = std::env::split_paths(&path).map(|dir| dir.join(kind.binary()));
-        let real = found.find(|p| p.exists())?.canonicalize().unwrap();
+        let mut found = std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(kind.binary()));
+        let real = found.find(|p| p.is_file())?.canonicalize().unwrap();
         // The shims of mise and Vite+ lead to an installer, which has a name of its own.
         let own = real.file_name().is_some_and(|name| name == kind.binary());
         println!(
@@ -107,16 +108,19 @@ fn opencode(lab: &Lab) -> String {
 #[tokio::test]
 #[ignore = "runs the installed harnesses"]
 async fn the_harnesses_accept_what_hush_writes() {
+    assert!(
+        std::env::var("HUSH_LIVE_TEST").as_deref() == Ok("the_harnesses_accept_what_hush_writes")
+    );
     let installed = installed();
     assert!(!installed.is_empty(), "no harness is installed here");
     let mut lab = Lab::local();
-    std::fs::create_dir_all(lab.home.join("first")).unwrap();
     for (kind, real) in &installed {
-        symlink(real, lab.home.join("first").join(kind.binary())).unwrap();
+        let program = hush_fleet::ssh::quote(real.to_str().unwrap()).unwrap();
+        lab.program(
+            kind.binary(),
+            &format!("#!/bin/sh\nexec {program} \"$@\"\n"),
+        );
     }
-    let temp = lab.home.join("tmp");
-    std::fs::create_dir(&temp).unwrap();
-    lab.set_env("TMPDIR", temp.to_str().unwrap());
     for (name, value) in NO_UPDATES {
         lab.set_env(name, value);
     }
