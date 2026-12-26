@@ -1,8 +1,7 @@
 //! The Markdown of a file on the page: a picture, or a link to something stored with it.
 
 use hush_core::ids::AttachmentId;
-
-pub const SCHEME: &str = "hush-media:";
+use hush_protocol::page::{MEDIA_SCHEME, attachment_target};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -29,15 +28,15 @@ impl Line {
         let rest = text.strip_prefix('!').unwrap_or(text).strip_prefix('[')?;
         let close = closing(rest)?;
         let (words, tail) = rest.split_at(close);
-        let inside = tail.strip_prefix("](")?.strip_suffix(')')?;
-        let address = address(inside)?;
-        let target = match address.strip_prefix(SCHEME) {
-            Some(id) => match id.parse() {
-                Ok(id) => Target::Stored(id),
-                Err(_) => Target::Elsewhere(address.into()),
-            },
-            None if picture => Target::Elsewhere(address.into()),
-            None => return None,
+        let target = if let Some((id, "")) = attachment_target(tail) {
+            Target::Stored(id)
+        } else {
+            let inside = tail.strip_prefix("](")?.strip_suffix(')')?;
+            let address = address(inside)?;
+            if !picture && !address.starts_with(MEDIA_SCHEME) {
+                return None;
+            }
+            Target::Elsewhere(address.into())
         };
         (!text.contains('\n')).then(|| Self {
             words: plain(words),
@@ -53,7 +52,7 @@ impl Line {
             words: words.into(),
             target: Target::Stored(id),
             picture,
-            tail: format!("]({SCHEME}{id})"),
+            tail: format!("]({MEDIA_SCHEME}{id})"),
         }
     }
 

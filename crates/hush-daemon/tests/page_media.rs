@@ -9,7 +9,7 @@ use hush_core::{
 use hush_harness::TurnOutcome::Completed;
 use hush_protocol::{
     ErrorCode, Request, Response,
-    page::{Attachment, CHUNK_BYTES, MAX_ATTACHMENT_BYTES, MediaKind},
+    page::{Attachment, CHUNK_BYTES, HISTORY_LIMIT, MAX_ATTACHMENT_BYTES, MediaKind},
 };
 use std::{
     io::Write,
@@ -159,11 +159,37 @@ async fn only_readers_of_this_thread_can_fetch_completed_bytes_and_history_keeps
     let dir = world.stop().await;
     let world = World::with(dir, full(), script(|_| async { Completed })).await;
     assert_eq!(world.call(info.clone()).await.unwrap(), finished);
-    for base in 2..50 {
-        world.call(save(thread, base, "No image")).await.unwrap();
+    let mut revision = 2;
+    for markdown in [
+        format!(r#"![still](hush-media:{id} "title")"#),
+        format!("![still](<hush-media:{id}>)"),
+    ] {
+        for _ in 0..HISTORY_LIMIT {
+            world.call(save(thread, revision, &markdown)).await.unwrap();
+            revision += 1;
+        }
+        let read = Request::ReadPageChunk {
+            thread,
+            id,
+            offset: 0,
+        };
+        let Response::PageChunk { data } = world.call(read).await.unwrap() else {
+            panic!("expected data")
+        };
+        assert_eq!(STANDARD.decode(data).unwrap(), bytes[..CHUNK_BYTES]);
+    }
+    for _ in 1..HISTORY_LIMIT {
+        world
+            .call(save(thread, revision, "No image"))
+            .await
+            .unwrap();
+        revision += 1;
     }
     assert_eq!(world.call(info.clone()).await.unwrap(), finished);
-    world.call(save(thread, 50, "No image")).await.unwrap();
+    world
+        .call(save(thread, revision, "No image"))
+        .await
+        .unwrap();
     assert_eq!(
         world.call(info).await.unwrap_err().code,
         ErrorCode::NotFound

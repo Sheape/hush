@@ -116,14 +116,84 @@ impl MediaKind {
     }
 }
 
-pub fn attachment_ids(markdown: &str) -> impl Iterator<Item = AttachmentId> + '_ {
-    markdown
-        .match_indices("](hush-media:")
-        .filter_map(|(i, token)| {
-            let tail = &markdown[i + token.len()..];
-            if tail.as_bytes().get(36) != Some(&b')') {
-                return None;
+pub const MEDIA_SCHEME: &str = "hush-media:";
+
+pub fn attachment_target(tail: &str) -> Option<(AttachmentId, &str)> {
+    let inside = tail.strip_prefix("](")?.trim_start();
+    let angled = inside.strip_prefix('<');
+    let value = angled.unwrap_or(inside).strip_prefix(MEDIA_SCHEME)?;
+    let end = value.find(|c: char| c.is_whitespace() || matches!(c, '>' | ')' | ']'))?;
+    let (id, rest) = value.split_at(end);
+    let id = id.parse().ok()?;
+    let rest = if angled.is_some() {
+        rest.strip_prefix('>')?
+    } else {
+        rest
+    };
+    let mut end = rest.trim_start();
+    if let Some(quote @ ('"' | '\'')) = end.chars().next() {
+        end = end[1..].split_once(quote)?.1.trim_start();
+    }
+    Some((id, end.strip_prefix(')')?))
+}
+
+fn line_ids(line: &str) -> impl Iterator<Item = AttachmentId> + '_ {
+    let mut chars = line.chars();
+    let mut depth = 0;
+    let mut ticks = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let tail = chars.as_str();
+            match chars.next()? {
+                '`' if depth == 0 => {
+                    let rest = tail.trim_start_matches('`');
+                    let width = tail.len() - rest.len();
+                    if ticks == 0 {
+                        ticks = width;
+                    } else if ticks == width {
+                        ticks = 0;
+                    }
+                    chars = rest.chars();
+                }
+                _ if ticks != 0 => {}
+                '\\' => _ = chars.next(),
+                '[' => depth += 1,
+                ']' if depth > 0 => {
+                    depth -= 1;
+                    if depth == 0
+                        && let Some((id, rest)) = attachment_target(tail)
+                    {
+                        chars = rest.chars();
+                        return Some(id);
+                    }
+                }
+                _ => {}
             }
-            tail.get(..36)?.parse().ok()
+        }
+    })
+}
+
+pub fn attachment_ids(markdown: &str) -> impl Iterator<Item = AttachmentId> + '_ {
+    let mut fence: Option<&str> = None;
+    markdown
+        .lines()
+        .filter(move |line| {
+            let line = line.trim();
+            if let Some(open) = fence {
+                if line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty() {
+                    fence = None;
+                }
+                return false;
+            }
+            if let Some(mark @ ('`' | '~')) = line.chars().next() {
+                let rest = line.trim_start_matches(mark);
+                let width = line.len() - rest.len();
+                if width >= 3 && (mark != '`' || !rest.contains('`')) {
+                    fence = Some(&line[..width]);
+                    return false;
+                }
+            }
+            line.contains(MEDIA_SCHEME)
         })
+        .flat_map(line_ids)
 }
