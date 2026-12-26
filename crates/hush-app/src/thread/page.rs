@@ -267,6 +267,8 @@ impl ThreadPage {
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.read(window, cx);
+                } else {
+                    this.checkpoint(cx);
                 }
             }),
             cx.on_release(|this, cx| this.keep(false, cx).detach()),

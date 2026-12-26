@@ -3,8 +3,8 @@ mod merge;
 
 use futures_util::FutureExt as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Point, TestAppContext, Window, WindowBounds,
-    WindowOptions, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Bounds, Point, TestAppContext, VisualTestContext,
+    Window, WindowBounds, WindowOptions, px, size, test::TestWindowExt as _,
 };
 use hush_app::{
     demo,
@@ -298,6 +298,47 @@ fn a_dirty_draft_survives_quit_and_rebases_on_the_new_remote_text() {
 }
 
 #[test]
+fn offline_work_survives_a_process_lost_without_quitting() {
+    for background in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app.json");
+        let mut cx = TestAppContext::single();
+        let mut editor = Editor::with(&mut cx, Prefs::load(file.clone()), None)
+            .now_or_never()
+            .unwrap();
+        editor.act(|window, _| window.activate_window());
+        editor.wait(10);
+        editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
+        editor.act(|window, cx| window.input(" draft", cx));
+        if background {
+            VisualTestContext::from_window(editor.window, editor.cx).deactivate_window();
+            editor.wait(10);
+        } else {
+            editor.wait(1800);
+        }
+        let recovered = Prefs::load(file.clone());
+        cx.quit();
+
+        let mut cx = TestAppContext::single();
+        let mut editor = Editor::with(&mut cx, recovered, Some("FIRST and last"))
+            .now_or_never()
+            .unwrap();
+        editor.wait(2500);
+        let page = editor.saved().now_or_never().unwrap();
+        assert_eq!(
+            page.markdown, "FIRST and last draft",
+            "background={background}"
+        );
+        assert!(
+            !std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("first and last draft")
+        );
+        cx.quit();
+    }
+}
+
+#[test]
 fn a_recovered_conflict_survives_quit_but_not_confirmed_deletion() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("test.json");
@@ -497,7 +538,17 @@ async fn offline_undo_never_publishes_an_unsent_autosave(cx: &mut TestAppContext
     editor.act(|_, cx| demo::lose(DaemonId::LOCAL, Some("offline"), cx));
     editor.act(|window, cx| window.input(" discarded", cx));
     editor.wait(1800);
+    let draft = |cx: &App| hush_app::prefs::get::<serde_json::Value>("page_drafts", cx);
+    let held = editor.act(|_, cx| draft(cx));
+    assert!(held.to_string().contains("first and last discarded"));
     editor.act(|window, cx| window.press("secondary-z", cx));
+    assert!(
+        editor
+            .act(|_, cx| draft(cx))
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
     editor.act(|_, cx| demo::lose(DaemonId::LOCAL, None, cx));
     editor.wait(4000);
     assert!(

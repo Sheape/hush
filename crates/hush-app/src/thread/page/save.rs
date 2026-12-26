@@ -366,10 +366,17 @@ impl ThreadPage {
         if !self.unsaved && self.queue.is_empty() && self.sync.uncertain.is_none() {
             self.saved_draft(cx);
         }
-        if self.unsaved && self.theirs.is_none() && !self.sync.repairing {
+        if self.unsaved && !self.sync.repairing {
             self.pause = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(PAUSE).await;
-                let _ = this.update_in(cx, |this, window, cx| this.submit(true, window, cx));
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.theirs.is_some() {
+                        this.pause = None;
+                        this.checkpoint(cx);
+                    } else {
+                        this.submit(true, window, cx);
+                    }
+                });
             }));
         }
     }
@@ -451,6 +458,7 @@ impl ThreadPage {
         let Some(daemon) = self.daemon(cx) else {
             self.asking = false;
             self.problem = Some("Its machine is out of reach. Your text is kept here.".into());
+            self.remember(cx);
             return;
         };
         self.problem = None;
@@ -515,6 +523,7 @@ impl ThreadPage {
                 } else {
                     self.drop_superseded(cx);
                 }
+                self.checkpoint(cx);
                 self.read(window, cx);
             }
             Err(failure) if matches!(failure.code, ErrorCode::Invalid | ErrorCode::NotFound) => {
@@ -545,6 +554,7 @@ impl ThreadPage {
                 self.drop_superseded(cx);
                 self.asking = false;
                 self.problem = Some(failure.message.into());
+                self.checkpoint(cx);
                 if self.sync.refresh {
                     self.read(window, cx);
                 }
@@ -657,11 +667,20 @@ impl ThreadPage {
         persist(cx);
     }
 
+    fn needs_checkpoint(&self) -> bool {
+        !self.sync.closing
+            && self.is_ready()
+            && (self.unsaved || !self.queue.is_empty() || self.sync.uncertain.is_some())
+    }
+
+    pub(super) fn checkpoint(&self, cx: &mut App) {
+        if self.needs_checkpoint() {
+            self.remember(cx);
+        }
+    }
+
     pub(super) fn keep(&mut self, quits: bool, cx: &mut App) -> Task<()> {
-        if self.sync.closing
-            || !self.is_ready()
-            || (!self.unsaved && self.queue.is_empty() && self.sync.uncertain.is_none())
-        {
+        if !self.needs_checkpoint() {
             return Task::ready(());
         }
         self.sync.closing = quits;
