@@ -4,7 +4,7 @@
 #[path = "../../../hush-fleet/tests/support/fake_ssh.rs"]
 pub mod fake_ssh;
 
-use fake_ssh::script_file;
+use fake_ssh::{assert_inside, script_file};
 use hush_core::{harness::HarnessKind, ids::MachineId};
 use hush_fleet::ssh::Host;
 use hush_protocol::sync::{Change, MachinePlan, Outcome, Subject};
@@ -100,7 +100,7 @@ os.rename(path + ".new", path)
 
 impl Lab {
     pub fn local() -> Self {
-        fake_ssh::seal();
+        let fixture = fake_ssh::seal();
         let temp = tempfile::tempdir().unwrap();
         // As harnesses and shells see it, /var is /private/var on macOS.
         let root = temp.path().canonicalize().unwrap();
@@ -108,7 +108,15 @@ impl Lab {
         fs::create_dir(&home).unwrap();
         let env = [
             ("HOME", home.display().to_string()),
-            ("PATH", format!("{}/first:/usr/bin:/bin", home.display())),
+            (
+                "PATH",
+                format!("{}/first:{}/tools", home.display(), fixture.display()),
+            ),
+            (
+                "SHELL",
+                fixture.join("bin/login-shell").display().to_string(),
+            ),
+            ("TMPDIR", std::env::temp_dir().display().to_string()),
         ];
         let env = env.into_iter().map(|(k, v)| (k.to_string(), v));
         Self {
@@ -147,22 +155,38 @@ impl Lab {
     }
 
     pub fn program(&self, name: &str, script: &str) {
-        script_file(&self.home.join("first").join(name), script);
+        let path = self.home.join("first").join(name);
+        assert_inside(&self.home, &path);
+        script_file(&path, script);
     }
 
     pub fn set_env(&mut self, name: &str, value: &str) {
+        assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+        let tools;
+        let value = if name == "PATH"
+            && let Some(prefix) = value.strip_suffix(":/usr/bin:/bin")
+        {
+            tools = format!("{prefix}:{}/tools", fake_ssh::root().display());
+            &tools
+        } else {
+            value
+        };
         match &mut self.target {
             Target::Local(env) => drop(env.insert(name.into(), value.into())),
             Target::Ssh(_) => {
                 let profile = self.home.join(".profile");
+                assert_inside(&self.home, &profile);
                 let text = fs::read_to_string(&profile).unwrap();
-                fs::write(profile, format!("{text}{name}='{value}'; export {name}\n")).unwrap();
+                let quoted = hush_fleet::ssh::quote(value).unwrap();
+                fs::write(profile, format!("{text}{name}={quoted}; export {name}\n")).unwrap();
             }
         }
     }
 
     pub fn write(&self, path: &str, text: &str) {
-        put(&self.home.join(path), text);
+        let path = self.home.join(path);
+        assert_inside(&self.home, &path);
+        put(&path, text);
     }
 
     pub fn read(&self, path: &str) -> String {
@@ -189,13 +213,17 @@ impl Lab {
 
     /// Fails the test before hush looks at anything outside of the made-up machine.
     pub fn assert_sealed(&self) {
+        let root = fake_ssh::seal();
+        fake_ssh::assert_fixture(&self.home);
+        assert_links(&self.home, &self.home);
         let env = match (&self.target, &self._machine) {
             (Target::Local(env), _) => env.clone(),
             (Target::Ssh(_), Some(machine)) => {
-                let mut ssh = std::process::Command::new("ssh");
-                // By way of the login shell, as hush does it.
-                ssh.args(["--", &machine.name, "\"$SHELL\" -lic env"]);
-                let out = ssh.stdin(std::process::Stdio::null()).output().unwrap();
+                let out = fake_ssh::command("ssh")
+                    .args(["--", &machine.name, "\"$SHELL\" -lic /usr/bin/env"])
+                    .output()
+                    .unwrap();
+                assert!(out.status.success());
                 let out = String::from_utf8_lossy(&out.stdout).into_owned();
                 let pairs = out.lines().filter_map(|l| l.split_once('='));
                 pairs.map(|(k, v)| (k.into(), v.into())).collect()
@@ -203,18 +231,17 @@ impl Lab {
             _ => unreachable!("an ssh lab has a machine"),
         };
         assert_eq!(Path::new(&env["HOME"]), self.home);
+        assert_eq!(Path::new(&env["SHELL"]), root.join("bin/login-shell"));
+        assert_eq!(Path::new(&env["TMPDIR"]), std::env::temp_dir());
         for name in MOVERS {
-            let inside = env
-                .get(name)
-                .is_none_or(|v| Path::new(v).starts_with(&self.home));
-            assert!(inside, "{name} leads out of the lab");
+            if let Some(value) = env.get(name) {
+                assert_inside(&self.home, Path::new(value));
+            }
         }
-        // Programs from elsewhere are real: an installer among them would really install.
         for dir in std::env::split_paths(&env["PATH"]) {
-            let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-            let system = system.iter().any(|s| dir == Path::new(s));
-            let inside = system || dir.starts_with(&self.home);
-            assert!(inside, "{} on PATH is out of the lab", dir.display());
+            if dir != root.join("tools") {
+                assert_inside(&self.home, &dir);
+            }
         }
     }
 
@@ -225,8 +252,11 @@ impl Lab {
                 continue; // The target is a command.
             }
             let target = Path::new(&change.target);
-            let inside = target.starts_with("~") || target.starts_with(&self.home);
-            assert!(inside, "{} leads out of the lab", change.target);
+            let target = match target.strip_prefix("~") {
+                Ok(rest) => self.home.join(rest),
+                Err(_) => target.to_owned(),
+            };
+            assert_inside(&self.home, &target);
         }
     }
 
@@ -319,7 +349,20 @@ pub fn settled(plan: &MachinePlan) -> Vec<About> {
         .collect()
 }
 
+fn assert_links(home: &Path, dir: &Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        if kind.is_symlink() {
+            assert_inside(home, &entry.path());
+        } else if kind.is_dir() {
+            assert_links(home, &entry.path());
+        }
+    }
+}
+
 pub fn put(path: &Path, text: &str) {
+    fake_ssh::assert_fixture(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }

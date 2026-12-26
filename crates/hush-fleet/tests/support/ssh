@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ "$#" -ge 3 ] || exit 255
+root=${HUSH_FAKE_SSH:?}
+name=$2; shift 2
+case $name in fake-[0-9]*-[0-9]*) ;; *) exit 255 ;; esac
+case $name in *[!a-z0-9-]*) exit 255 ;; esac
+home=$root/$name
+if [ -f "$home.refuse" ]; then cat "$home.refuse" >&2; exit 255; fi
+if [ -L "$home" ] || ! cd "$home" 2>/dev/null; then
+  echo "ssh: Could not resolve hostname $name: Name or service not known" >&2; exit 255
+fi
+[ ! -f .greeting ] || cat .greeting
+exec /usr/bin/env -i HOME="$home" SHELL="$root/bin/login-shell" \
+  PATH="$home/first:$root/tools" TMPDIR="${TMPDIR:?}" \
+  USER=test LANG=C GIT_CONFIG_NOSYSTEM=1 /bin/sh -c "$*"

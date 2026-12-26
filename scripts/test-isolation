@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+targets=--tests
+for arg do
+    case $arg in
+        --ignored*|--include-ignored*|--doc*|--config*)
+            echo 'Only offline tests are allowed.' >&2; exit 2 ;;
+        --lib|--bin|--bins|--test|--tests|--test=*|--all-targets) targets= ;;
+    esac
+done
+cd "${0%/*}/.."
+exec cargo test --offline $targets "$@"

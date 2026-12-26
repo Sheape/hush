@@ -615,11 +615,10 @@ async fn outdated(worker: &Machine, script: Script) -> World {
 
     let dir = Arc::new(tempfile::tempdir().unwrap());
     // Once the update is over, the hub looks for the program itself.
-    let programs = dir.path().join("programs");
-    fake_ssh::script_file(&programs.join("claude"), "#!/bin/sh\n");
-    let path = std::env::var("PATH").unwrap();
-    // SAFETY: as in fake_ssh.
-    unsafe { std::env::set_var("PATH", format!("{path}:{}", programs.display())) };
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        fake_ssh::script_file(&fake_ssh::seal().join("bin/claude"), "#!/bin/sh\n");
+    });
 
     let world = living_on(worker, dir, vec![], script).await;
     let toml = "version = 1\n[harness.claude]\nversion = \"2.0.0\"\n".into();

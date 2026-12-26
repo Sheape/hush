@@ -1,0 +1,89 @@
+#!/usr/bin/python3 -I
+"""Cargo runner for Unix tests. Leave cargo run and its arguments alone."""
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = Path(__file__).resolve().parents[1]
+SUPPORT = REPO / 'crates/hush-fleet/tests/support'
+# Never put a whole system directory on PATH: even /usr/bin can contain npm.
+TOOLS = '''
+as awk base64 basename cat cc chmod cmp cp cut date dd df dirname du env false find
+flock gawk getconf git grep gzip head id ioreg kill ld ln lockf ls make mawk mkdir
+mkfifo mktemp mv pgrep ps pwd python3 readlink rm rmdir sed seq setsid sh sleep sort
+stat sync tail tar taskset touch tr true uname wc xargs yes
+'''.split()
+
+
+def test_tmp(executable):
+    # Cargo places tests under deps, or under build/<crate>/<hash>/out on newer Rust.
+    parent = executable.parent
+    if parent.name == 'deps':
+        return parent.parents[1] / 'tmp'
+    if re.search(r'-[0-9a-f]{16}$', executable.name):
+        if parent.name == 'out' and parent.parents[2].name == 'build':
+            return parent.parents[4] / 'tmp'
+        if parent.name == 'examples':
+            return parent.parents[1] / 'tmp'
+        sys.exit('Unknown Cargo test layout; refusing to run without isolation.')
+    return None
+
+
+def number(name, default, maximum):
+    value = os.environ.get(name, default)
+    if not re.fullmatch('[0-9]{1,20}', value) or int(value) > maximum:
+        sys.exit(f'{name} must be a decimal number no greater than {maximum}.')
+    return value
+
+
+def run(executable, target_tmp, args):
+    if any(arg.startswith(('--ignored', '--include-ignored')) for arg in args):
+        sys.exit('Only offline tests are allowed.')
+    seed = number('PROPTEST_RNG_SEED', '20261226', 2**64 - 1)
+    threads = number('RUST_TEST_THREADS', '2', 16)
+    if not int(threads):
+        sys.exit('RUST_TEST_THREADS must be between 1 and 16.')
+    cargo = os.environ.get('CARGO') or shutil.which('cargo')
+    rustc = Path(cargo).resolve().with_name('rustc') if cargo else None
+    target_tmp.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target_tmp) as root, \
+            tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+        root = Path(root).resolve()
+        if ':' in str(root) or '\n' in str(root):
+            sys.exit('The test folder must be usable on PATH.')
+        # macOS socket names are too short for the shared Cargo target path.
+        (root / 'tmp').symlink_to(tmp)
+        home, bin_dir, tools = root / 'home', root / 'bin', root / 'tools'
+        for directory in (home, bin_dir, tools):
+            directory.mkdir()
+        for tool in TOOLS:
+            path = shutil.which(tool, path='/usr/bin:/bin:/usr/sbin:/sbin')
+            if path:
+                (tools / tool).symlink_to(path)
+        for script in ('ssh', 'login-shell'):
+            shutil.copyfile(SUPPORT / script, bin_dir / script)
+            (bin_dir / script).chmod(0o700)
+        env = dict(HOME=str(home), PATH=f'{bin_dir}:{tools}', TMPDIR=os.path.realpath(tmp),
+                   SHELL=str(bin_dir / 'login-shell'), USER='test', LANG='C',
+                   HUSH_FAKE_SSH=str(root), GIT_CONFIG_NOSYSTEM='1',
+                   PROPTEST_RNG_SEED=seed, RUST_TEST_THREADS=threads, CARGO_NET_OFFLINE='true')
+        if rustc and rustc.is_file():
+            env['RUSTC'] = str(rustc)
+        if os.environ.get('PROPTEST_CASES', '').isdecimal():
+            env['PROPTEST_CASES'] = os.environ['PROPTEST_CASES']
+        result = subprocess.run([executable, *args], env=env, stdin=subprocess.DEVNULL)
+        if result.returncode:
+            sys.exit(result.returncode)
+
+
+if __name__ == '__main__':
+    executable = Path(sys.argv[1]).absolute()
+    target_tmp = test_tmp(executable)
+    if target_tmp is None:
+        os.execv(executable, sys.argv[1:])
+    run(executable, target_tmp, sys.argv[2:])

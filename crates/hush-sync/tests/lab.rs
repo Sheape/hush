@@ -6,9 +6,8 @@ mod support;
 use hush_core::harness::HarnessKind;
 use std::{
     fs,
+    os::unix::fs::symlink,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::Path,
-    process::Command,
 };
 use support::{CONFIGS, Lab, MOVERS, put};
 
@@ -61,12 +60,13 @@ fn programs_from_elsewhere_are_noticed() {
     }
 }
 
-/// Not a test: runs with every variable set to a decoy.
 #[tokio::test]
-#[ignore = "started by the test below"]
-async fn exposed() {
-    if std::env::var_os("HUSH_TEST_EXPOSED").is_none() {
-        return;
+async fn the_environment_of_the_test_run_does_not_leak_in() {
+    for name in MOVERS {
+        assert!(
+            std::env::var_os(name).is_none(),
+            "{name} leaked into the test"
+        );
     }
     for lab in [Lab::local(), Lab::ssh()] {
         furnish(&lab);
@@ -79,29 +79,45 @@ async fn exposed() {
     }
 }
 
-#[test]
-fn the_environment_of_the_test_run_does_not_leak_in() {
-    let decoy = tempfile::tempdir().unwrap();
-    // Found, this would show up in the plan.
-    let config = "{\"mcp\": {\"servers\": {}}}";
-    put(&decoy.path().join("opencode/opencode.jsonc"), config);
-    let mut child = Command::new(std::env::current_exe().unwrap());
-    child
-        .args(["exposed", "--exact", "--ignored"])
-        .env("HUSH_TEST_EXPOSED", "1");
-    for name in MOVERS {
-        child.env(name, decoy.path());
+#[tokio::test]
+async fn traversal_and_links_are_refused_even_for_files_not_yet_created() {
+    for mut lab in [Lab::local(), Lab::ssh()] {
+        furnish(&lab);
+        let mut prepared = lab.plan().await;
+        for target in ["~/../outside", "~/missing/../../outside"] {
+            prepared.plan.changes[0].target = target.into();
+            assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_inside(&prepared))).is_err());
+        }
+        let path = lab.home.join("../outside");
+        lab.set_env("CODEX_HOME", path.to_str().unwrap());
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_sealed())).is_err());
+        lab.set_env("CODEX_HOME", lab.home.join(".codex").to_str().unwrap());
+        lab.assert_sealed();
+        symlink("not-yet-created", lab.home.join(".codex")).unwrap();
+        lab.assert_sealed();
+        let decoy = tempfile::tempdir().unwrap();
+        symlink(decoy.path(), lab.home.join("not-yet-created")).unwrap();
+        prepared.plan.changes[0].target = "~/.codex/config.toml".into();
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_inside(&prepared))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_sealed())).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.write(".codex/config.toml", ""))).is_err());
+        assert_eq!(fs::read_dir(decoy.path()).unwrap().count(), 0);
     }
-    let out = child.output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stdout)
-    );
-    assert_eq!(files(decoy.path()), 1);
 }
 
-fn files(dir: &Path) -> usize {
-    let items = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
-    items.map(|p| if p.is_dir() { files(&p) } else { 1 }).sum()
+#[test]
+fn neither_a_real_shell_nor_an_installer_link_can_replace_a_fixture() {
+    for mut lab in [Lab::local(), Lab::ssh()] {
+        let decoy = tempfile::tempdir().unwrap();
+        let npm = decoy.path().join("npm");
+        fs::write(&npm, "never run").unwrap();
+        fs::create_dir(lab.home.join("first")).unwrap();
+        let link = lab.home.join("first/npm");
+        symlink(&npm, &link).unwrap();
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_sealed())).is_err());
+        fs::remove_file(link).unwrap();
+        lab.assert_sealed();
+        lab.set_env("SHELL", "/bin/sh");
+        assert!(catch_unwind(AssertUnwindSafe(|| lab.assert_sealed())).is_err());
+    }
 }

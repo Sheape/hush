@@ -1,0 +1,5 @@
+#!/bin/sh
+# Only the fixture's profile. A real login shell can put Homebrew ahead of the fakes.
+[ ! -f "$HOME/.profile" ] || . "$HOME/.profile"
+while case $1 in -*) ;; *) false ;; esac; do shift; done
+eval "$1"
