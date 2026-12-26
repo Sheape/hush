@@ -104,12 +104,9 @@ fn long_stripes_fit_the_texture_in_both_directions(cx: &mut TestAppContext) {
         let kept = stripe.image.size(0);
         assert_eq!((kept.width.0, kept.height.0), expected);
         assert_eq!(stripe.bytes(), (expected.0 * expected.1 * 4) as usize);
-        let pixels = stripe.image.as_bytes(0).unwrap();
-        assert!(
-            pixels
-                .chunks_exact(4)
-                .all(|pixel| pixel == [30, 20, 10, 128])
-        );
+        let (pixels, tail) = stripe.image.as_bytes(0).unwrap().as_chunks::<4>();
+        assert!(tail.is_empty());
+        assert!(pixels.iter().all(|pixel| *pixel == [30, 20, 10, 128]));
     }
 }
 
