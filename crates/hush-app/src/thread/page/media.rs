@@ -74,7 +74,7 @@ enum Shown {
     Player(native::Player),
     Page {
         view: Option<NativeView>,
-        html: SharedString,
+        html: files::Html,
         source: bool,
     },
 }
@@ -110,7 +110,10 @@ enum Then {
 enum Got {
     Picture(Picture),
     Play(Arc<Path>),
-    Page { html: String, harmless: String },
+    Page {
+        html: files::Html,
+        sandbox: Option<String>,
+    },
     Open(Arc<Path>),
     Saved,
     Export(Arc<Path>),
@@ -336,10 +339,10 @@ impl Media {
                 }
                 None => cx.open_with_system(&path),
             },
-            Got::Page { html, harmless } => {
+            Got::Page { html, sandbox } => {
                 self.shown = Some(Shown::Page {
-                    view: native::page(&harmless, window, cx),
-                    html: html.into(),
+                    view: sandbox.and_then(|page| native::page(&page, window, cx)),
+                    html,
                     source: false,
                 });
             }
@@ -644,9 +647,8 @@ async fn use_file(path: Arc<Path>, then: Then, svg: SvgRenderer) -> Result<Got, 
     Ok(match then {
         Then::Picture => Got::Picture(picture::read(path, svg).await?),
         Then::Page => {
-            let html = files::read_html(&path)?;
-            let harmless = files::harmless(&html);
-            Got::Page { html, harmless }
+            let (html, sandbox) = files::read_html(&path)?;
+            Got::Page { html, sandbox }
         }
         Then::Play => {
             files::prepare(&path)?;

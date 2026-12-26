@@ -23,7 +23,6 @@ const TALLEST: f32 = 560.;
 const PAGE_HEIGHT: Pixels = px(440.);
 const SOUND_HEIGHT: Pixels = px(56.);
 const NARROW: f32 = 260.;
-const MOST_SOURCE: usize = 64 << 10;
 
 impl Render for Media {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -388,14 +387,17 @@ impl Media {
                         }
                     }));
                 let page = match view {
-                    _ if *source => scrolled("page-source", coloured(html)),
+                    _ if *source => scrolled(
+                        "page-source",
+                        Markdown::new("source-text", html.source.clone()),
+                    ),
                     Some(view) => frame
                         .id("page")
                         .test_support()
                         .h(PAGE_HEIGHT)
                         .child(view.clone())
                         .into_any_element(),
-                    None => scrolled("page-words", only_words(html)),
+                    None => scrolled("page-words", only_words(&html.body)),
                 };
                 Some(
                     v_flex()
@@ -472,24 +474,6 @@ fn scrolled(id: &'static str, what: impl IntoElement) -> AnyElement {
         .overflow_y_scroll()
         .child(what)
         .into_any_element()
-}
-
-fn coloured(html: &SharedString) -> impl IntoElement {
-    let mut end = html.len().min(MOST_SOURCE);
-    while !html.is_char_boundary(end) {
-        end -= 1;
-    }
-    let shown = &html[..end];
-    let longest = shown.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    let more = match end < html.len() {
-        true => "\n\nThe rest is not shown. Save a copy to read all of it.",
-        false => "",
-    };
-    Markdown::new(
-        "source-text",
-        format!("{fence}html\n{shown}\n{fence}{more}"),
-    )
 }
 
 fn only_words(html: &SharedString) -> impl IntoElement {

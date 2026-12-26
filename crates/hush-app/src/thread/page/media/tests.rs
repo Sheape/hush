@@ -731,12 +731,23 @@ async fn a_phone_opens_only_the_chosen_cached_file(cx: &mut TestAppContext) {
 async fn a_phone_keeps_html_local_and_exports_it_only_on_request(cx: &mut TestAppContext) {
     let mut desk = open(360., cx).await;
     install_files(&mut desk);
-    let bytes = b"<html><script>alert(1)</script><p>Plan</p></html>";
+    let bytes = b"<html><HEAD><title>Signal log</title><script>alert(1)</script></HEAD>\n<body><h1>Signal log</h1><p>Plan</p></body></html>";
     let page = desk.file("Plan.HTML", bytes);
     desk.add_files(&[page]);
     assert!(!desk.shows("open"));
     desk.click("main");
     assert!(desk.shows("page-words"));
+    desk.act(|window, _| {
+        let words = gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .map(|item| item.text().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            words.iter().filter(|s| s.contains("Signal log")).count(),
+            1,
+            "{words:?}"
+        );
+    });
     desk.cx.update(|cx| {
         let files = cx.global::<PhoneFiles>();
         assert!(files.opened.is_empty() && files.saved.is_empty());

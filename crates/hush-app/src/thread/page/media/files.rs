@@ -1,6 +1,7 @@
 use gpui_kit::SharedString;
 use std::{io::Read as _, path::Path};
 
+const MOST_SOURCE: usize = 64 << 10;
 const MOST_HTML: u64 = 8 << 20;
 
 pub fn opens(name: &str) -> bool {
@@ -54,7 +55,12 @@ pub fn save(from: &Path, to: &Path) -> Result<(), SharedString> {
     Ok(())
 }
 
-pub fn read_html(path: &Path) -> Result<String, SharedString> {
+pub struct Html {
+    pub source: SharedString,
+    pub body: SharedString,
+}
+
+pub fn read_html(path: &Path) -> Result<(Html, Option<String>), SharedString> {
     let failed = |e| format!("Could not read the page: {e}.");
     let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(failed)?;
@@ -62,33 +68,64 @@ pub fn read_html(path: &Path) -> Result<String, SharedString> {
         .read_to_end(&mut bytes)
         .map_err(failed)?;
     if bytes.len() as u64 > MOST_HTML {
-        return Err("This page is too large to show here. Open it instead.".into());
+        return Err("This page is too large to preview. Save a copy to read it.".into());
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let html = String::from_utf8_lossy(&bytes);
+    let sandbox = cfg!(target_os = "macos").then(|| harmless(&html));
+    let source = source_text(&html);
+    let body = html
+        .match_indices('<')
+        .find_map(|(at, _)| {
+            let rest = &html[at..];
+            if rest.get(..6)?.eq_ignore_ascii_case("</head") {
+                rest[6..].trim_start().strip_prefix('>')
+            } else {
+                None
+            }
+        })
+        .unwrap_or(&html)
+        .into();
+    Ok((Html { source, body }, sandbox))
+}
+
+fn source_text(html: &str) -> SharedString {
+    let mut end = html.len().min(MOST_SOURCE);
+    while !html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let shown = &html[..end];
+    let longest = shown.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let more = match end < html.len() {
+        true => "\n\nThe rest is not shown. Save a copy to read all of it.",
+        false => "",
+    };
+    format!("{fence}html\n{shown}\n{fence}{more}").into()
 }
 
 pub fn harmless(page: &str) -> String {
-    let page = without_hints(page)
-        .replace('&', "&amp;")
-        .replace('"', "&quot;");
-    format!(
-        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'"><style>html,body{{margin:0;height:100%}}iframe{{display:block;border:0;width:100%;height:100%;background:#fff}}</style><iframe sandbox="" srcdoc="{page}"></iframe>"#
-    )
-}
-
-fn without_hints(page: &str) -> String {
-    let lower = page.to_ascii_lowercase();
-    let mut out = String::with_capacity(page.len());
+    const HEAD: &str = r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; form-action 'none'; base-uri 'none'"><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%;background:#fff}</style><iframe sandbox="" srcdoc=""#;
+    const END: &str = r#""></iframe>"#;
+    let mut out = String::with_capacity(HEAD.len() + page.len() + END.len());
+    out.push_str(HEAD);
     let mut from = 0;
-    for (at, _) in lower.match_indices('<') {
-        if ["link", "meta"]
-            .iter()
-            .any(|tag| lower[at + 1..].starts_with(tag))
-        {
-            out.push_str(&page[from..=at]);
-            out.push_str("x-");
-            from = at + 1;
+    for (at, token) in page.match_indices(['<', '&', '"']) {
+        out.push_str(&page[from..at]);
+        from = at + 1;
+        match token {
+            "&" => out.push_str("&amp;"),
+            "\"" => out.push_str("&quot;"),
+            _ => {
+                out.push('<');
+                if page[from..].get(..4).is_some_and(|name| {
+                    name.eq_ignore_ascii_case("link") || name.eq_ignore_ascii_case("meta")
+                }) {
+                    out.push_str("x-");
+                }
+            }
         }
     }
-    out + &page[from..]
+    out.push_str(&page[from..]);
+    out.push_str(END);
+    out
 }
