@@ -407,11 +407,20 @@ impl Media {
                         .child(page)
                         .child(
                             h_flex()
+                                .w_full()
                                 .flex_wrap()
                                 .justify_between()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Its scripts do not run here, and nothing is loaded from the web.")
+                                .child(
+                                    div()
+                                        .id("page-notice")
+                                        .test_support()
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .whitespace_normal()
+                                        .child("Its scripts do not run here, and nothing is loaded from the web."),
+                                )
                                 .child(turn),
                         )
                         .into_any_element(),

@@ -795,7 +795,16 @@ async fn a_phone_opens_only_the_chosen_cached_file(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_phone_keeps_html_local_and_exports_it_only_on_request(cx: &mut TestAppContext) {
-    let mut desk = open(360., cx).await;
+    use std::rc::Rc;
+
+    cx.update(|cx| {
+        cx.set_global(crate::ui::Touch {
+            open_url: Rc::new(|_| {}),
+            text_scale: 1.,
+            notifications: Rc::new(|_| gpui_kit::Empty.into_any_element()),
+        });
+    });
+    let mut desk = open(320., cx).await;
     install_files(&mut desk);
     let bytes = b"<html><HEAD><title>Signal log</title><script>alert(1)</script></HEAD>\n<body><h1>Signal log</h1><p>Plan</p></body></html>";
     let page = desk.file("Plan.HTML", bytes);
@@ -814,6 +823,22 @@ async fn a_phone_keeps_html_local_and_exports_it_only_on_request(cx: &mut TestAp
             "{words:?}"
         );
     });
+    for id in ["page-words", "page-source"] {
+        desk.act(|window, _| {
+            let page = window.find(id).bounds();
+            let notice = window.find("page-notice").bounds();
+            let toggle = window.find("source").bounds();
+            assert!(notice.size.height > window.line_height(), "{notice:?}");
+            for bounds in [notice, toggle] {
+                assert!(
+                    bounds.left() >= page.left() && bounds.right() <= page.right(),
+                    "{bounds:?} outside {page:?}"
+                );
+            }
+        });
+        desk.click("source");
+    }
+    assert!(desk.shows("page-words"));
     desk.cx.update(|cx| {
         let files = cx.global::<PhoneFiles>();
         assert!(files.opened.is_empty() && files.saved.is_empty());
