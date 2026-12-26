@@ -213,6 +213,36 @@ async fn dropped_files_stay_in_order_and_are_there_again(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn a_file_selection_outlives_the_thread_cache(cx: &mut TestAppContext) {
+    let mut desk = open("", 1320., cx).await;
+    let file = desk.file("plan.html", b"<h1>Plan</h1>");
+    desk.click("undo");
+    desk.write("/");
+    desk.write("web page");
+    desk.press("enter");
+    let home = desk.thread;
+    let others: Vec<_> = desk.cx.update(|cx| {
+        cx.fleet()
+            .threads()
+            .map(|t| t.id)
+            .filter(|id| *id != home)
+            .take(10)
+            .collect()
+    });
+    assert!(others.len() > 8);
+    for thread in others {
+        desk.act(|_, cx| nav::go(Route::Thread(thread), cx));
+    }
+    desk.cx.simulate_path_prompt_response(|_| Some(vec![file]));
+    desk.settle();
+    desk.act(|_, cx| nav::go(Route::Thread(home), cx));
+    if !desk.shows("page-state") {
+        desk.click("view-page");
+    }
+    assert_eq!(files(&desk.saved().await), ["plan.html"]);
+}
+
+#[gpui_kit::test]
 async fn the_menu_asks_for_a_file(cx: &mut TestAppContext) {
     let mut desk = open("", 1320., cx).await;
     let page = desk.file("plan.html", b"<h1>Plan</h1><script>alert(1)</script>");

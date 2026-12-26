@@ -228,6 +228,10 @@ struct Held {
 impl Global for Held {}
 
 impl ThreadPage {
+    pub(super) fn has_pending_files(&self) -> bool {
+        !self.adding.is_empty()
+    }
+
     pub(super) fn new(
         thread: ThreadId,
         focused: Entity<Focused>,

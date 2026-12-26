@@ -1025,6 +1025,43 @@ fn created() -> Option<(ProjectId, Orchestration, String, bool)> {
 }
 
 #[test]
+fn blank_project_forms_are_released_and_unfinished_setups_survive_navigation() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut desk = Desk::new();
+    let project = desk.read(|cx| {
+        cx.fleet()
+            .projects()
+            .find(|p| p.name == "lanternfish")
+            .unwrap()
+            .id
+    });
+    let forms = Rc::new(RefCell::new(Vec::new()));
+    let _watch = desk.read(|cx| {
+        let forms = forms.clone();
+        cx.observe_new::<new_thread::NewThreadView>(move |_, _, cx| {
+            forms.borrow_mut().push(cx.weak_entity());
+        })
+    });
+    let route = Route::NewThreadIn(project);
+    desk.go(route);
+    desk.go(Route::Settings);
+    assert!(forms.borrow()[0].upgrade().is_none());
+
+    desk.go(route);
+    desk.click(("mode", Mode::Review as usize));
+    desk.click("fewer-rounds");
+    desk.go(Route::Settings);
+    desk.go(route);
+    desk.write("Check the release");
+    desk.click("start");
+    let (target, mode, prompt, _) = created().unwrap();
+    assert_eq!(target, project);
+    assert!(matches!(mode, Orchestration::ReviewLoop { max_rounds: 2, .. }));
+    assert_eq!(prompt, "Check the release");
+}
+
+#[test]
 fn a_thread_starts_and_its_setup_is_remembered() {
     let mut desk = Desk::new();
     desk.page("new-thread");

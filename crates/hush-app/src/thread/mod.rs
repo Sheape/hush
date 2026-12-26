@@ -336,6 +336,12 @@ enum Talk {
 }
 
 impl ThreadView {
+    pub(crate) fn has_pending_files(&self, cx: &App) -> bool {
+        self.page
+            .as_ref()
+            .is_some_and(|page| page.read(cx).has_pending_files())
+    }
+
     pub fn new(
         thread: ThreadId,
         focused: Entity<Focused>,

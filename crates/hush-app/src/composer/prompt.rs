@@ -132,6 +132,14 @@ impl Prompt {
         !self.images.is_empty()
     }
 
+    pub(crate) fn untouched(&self, cx: &App) -> bool {
+        self.unread == 0
+            && self.problem.is_none()
+            && self.input.read(cx).value().is_empty()
+            && !self.has_images()
+            && !self.has_quotes()
+    }
+
     pub fn has_words(&self, cx: &App) -> bool {
         !self.input.read(cx).value().trim().is_empty()
     }

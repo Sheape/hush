@@ -90,16 +90,32 @@ impl Kept {
         Some(self.0.remove(at))
     }
 
-    pub fn put(&mut self, page: Page) {
-        // The fleet page asks daemons for samples for as long as it exists.
-        if page.route != Route::Fleet {
-            self.0.push(page);
+    pub fn put(&mut self, page: Page, cx: &App) {
+        if page.route == Route::Fleet {
+            return;
         }
-        let threads = self.0.iter().filter(|page| page.is_thread()).count();
-        if threads > THREADS_KEPT
-            && let Some(oldest) = self.0.iter().position(Page::is_thread)
+        if matches!(page.route, Route::NewThreadIn(_))
+            && let Ok(form) = page.main.clone().downcast::<NewThreadView>()
+            && form.read(cx).can_discard(cx)
         {
-            self.0.remove(oldest);
+            return;
+        }
+        self.0.push(page);
+        let threads = self.0.iter().filter(|page| page.is_thread()).count();
+        let mut excess = threads.saturating_sub(THREADS_KEPT);
+        if excess != 0 {
+            self.0.retain(|page| {
+                if excess == 0 || !page.is_thread() {
+                    return true;
+                }
+                if let Ok(view) = page.main.clone().downcast::<ThreadView>()
+                    && view.read(cx).has_pending_files(cx)
+                {
+                    return true;
+                }
+                excess -= 1;
+                false
+            });
         }
     }
 }

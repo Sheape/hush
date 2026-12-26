@@ -239,7 +239,7 @@ impl Shell {
                 Some(page) => page,
                 None => Page::new(route, window, cx),
             };
-            self.kept.put(std::mem::replace(&mut self.current, page));
+            self.kept.put(std::mem::replace(&mut self.current, page), cx);
             self.over = None;
             self.watch_talk(window, cx);
             self.focus.focus(window, cx);

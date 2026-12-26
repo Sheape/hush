@@ -96,6 +96,15 @@ struct Place {
 }
 
 impl NewThreadView {
+    pub(crate) fn can_discard(&self, cx: &App) -> bool {
+        self.project.map(Route::NewThreadIn) == Some(self.route)
+            && !self.edited
+            && self.starting.is_none()
+            && self.trusting.is_none()
+            && self.looking.is_none()
+            && self.prompt.read(cx).untouched(cx)
+    }
+
     /// For `project` if it was chosen already.
     pub fn new(project: Option<ProjectId>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let route = project.map_or(Route::NewThread, Route::NewThreadIn);
@@ -373,10 +382,7 @@ impl NewThreadView {
         let machines: Vec<Machine> = {
             let fleet = cx.fleet();
             let mut machines: BTreeMap<DaemonId, Machine> = BTreeMap::new();
-            for project in fleet
-                .projects()
-                .filter(|p| !p.archived && p.online && p.workspace.is_none())
-            {
+            for project in fleet.projects().filter(|p| !p.archived && p.online && p.workspace.is_none()) {
                 let machine = machines.entry(project.daemon).or_insert_with(|| {
                     let machine = fleet.machine_of(project.daemon);
                     let name = machine.map_or("This machine".into(), |m| m.name.clone());
@@ -645,11 +651,7 @@ const WIDTH: Pixels = px(784.);
 fn usual_project(cx: &App) -> Option<ProjectId> {
     let remembered: Remembered = prefs::get(REMEMBERED, cx);
     let fleet = cx.fleet();
-    let open = |id: &ProjectId| {
-        fleet
-            .project(*id)
-            .is_some_and(|p| p.online && !p.archived && p.workspace.is_none())
-    };
+    let open = |id: &ProjectId| fleet.project(*id).is_some_and(|p| p.online && !p.archived && p.workspace.is_none());
     let recent = || {
         let threads = fleet.threads().filter(|t| open(&t.project));
         threads.max_by_key(|t| t.updated_at).map(|t| t.project)
