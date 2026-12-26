@@ -8,12 +8,14 @@ use std::{io::Read as _, path::Path, sync::Arc};
 
 /// Twice as wide as the page, for a dense screen.
 const WIDEST: f64 = 1504.;
-const MOST_DRAWN: f64 = 1504. * 2256.;
+const TALLEST: f64 = 2256.;
 /// 4 bytes each while it is decoded.
 const MOST_PIXELS: u64 = 50_000_000;
 /// All frames of an animation, which stay in memory.
 const MOST_MOVING: u64 = 64 << 20;
+const LONGEST_MOVING_SIDE: u32 = 8192;
 const MOST_BYTES: u64 = 64 << 20;
+const TOO_LARGE: &str = "This picture is too large to show here. Open it instead.";
 /// Of all pictures that were drawn. Those out of view go first.
 const KEPT: usize = 160 << 20;
 
@@ -44,8 +46,12 @@ pub async fn read(path: Arc<Path>, svg: SvgRenderer) -> Result<Picture, SharedSt
     let _alone = DECODING.lock().await;
     let failed =
         |e: std::io::Error| SharedString::from(format!("Could not read the picture: {e}."));
-    let mut bytes = Vec::new();
     let file = std::fs::File::open(&path).map_err(failed)?;
+    let len = file.metadata().map_err(failed)?.len();
+    if len > MOST_BYTES {
+        return Err(TOO_LARGE.into());
+    }
+    let mut bytes = Vec::with_capacity(len as usize + 1);
     file.take(MOST_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(failed)?;
@@ -54,17 +60,19 @@ pub async fn read(path: Arc<Path>, svg: SvgRenderer) -> Result<Picture, SharedSt
 
 pub fn decode(mut bytes: Vec<u8>, svg: SvgRenderer) -> Result<Picture, SharedString> {
     if bytes.len() as u64 > MOST_BYTES {
-        return Err("This picture is too large to show here. Open it instead.".into());
+        return Err(TOO_LARGE.into());
     }
     let Some(measured) = measure(&bytes) else {
         return Err("This kind of picture cannot be shown here. Open it instead.".into());
     };
     let pixels = u64::from(measured.width) * u64::from(measured.height);
     if pixels == 0 || pixels > MOST_PIXELS {
-        return Err("This picture is too large to show here. Open it instead.".into());
+        return Err(TOO_LARGE.into());
     }
     let moving = measured.frames > 1;
-    let still = moving && pixels.saturating_mul(4 * measured.frames) > MOST_MOVING;
+    let still = moving
+        && (measured.width.max(measured.height) > LONGEST_MOVING_SIDE
+            || pixels.saturating_mul(4 * measured.frames) > MOST_MOVING);
     if still {
         let Some(first) = measured.first_frame else {
             return Err("This animation is too large to show here. Open it instead.".into());
@@ -73,8 +81,9 @@ pub fn decode(mut bytes: Vec<u8>, svg: SvgRenderer) -> Result<Picture, SharedStr
         bytes.push(GIF_END);
     }
     let broken = |_| SharedString::from("This picture is damaged and cannot be shown.");
-    let image = Image::from_bytes(measured.format, bytes);
-    let image = image.to_image_data(svg.clone()).map_err(broken)?;
+    let image = Image::from_bytes(measured.format, bytes)
+        .to_image_data(svg.clone())
+        .map_err(broken)?;
     let size = image.size(0).map(|side| side.0 as f32);
     let image = match image.frame_count() {
         1 => match smaller(&image) {
@@ -253,7 +262,7 @@ fn webp(bytes: &[u8]) -> Option<(u32, u32, u64)> {
 fn smaller(image: &RenderImage) -> Option<Vec<u8>> {
     let from = image.size(0).map(|side| side.0 as usize);
     let (width, height) = (from.width as f64, from.height as f64);
-    let by = (width / WIDEST).max((width * height / MOST_DRAWN).sqrt());
+    let by = (width / WIDEST).max(height / TALLEST);
     if by <= 1. {
         return None;
     }
@@ -266,6 +275,7 @@ fn smaller(image: &RenderImage) -> Option<Vec<u8>> {
         to.width, to.height
     );
     let mut out = header.into_bytes();
+    out.reserve_exact(to.width * to.height * 4);
     shrink(image.as_bytes(0)?, from, to, &mut out);
     Some(out)
 }
@@ -274,7 +284,7 @@ fn smaller(image: &RenderImage) -> Option<Vec<u8>> {
 /// Takes BGRA, as the kit has it, and gives RGBA, as files do.
 fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) {
     /// Which old pixels a new one covers, and how much of each.
-    fn shares(old: usize, new: usize, at: usize) -> impl Iterator<Item = (usize, f32)> {
+    fn shares(old: usize, new: usize, at: usize) -> impl Iterator<Item = (usize, f32)> + Clone {
         let step = old as f64 / new as f64;
         let (start, end) = (at as f64 * step, ((at + 1) as f64 * step).min(old as f64));
         (start as usize..(end.ceil() as usize).min(old)).map(move |pixel| {
@@ -282,16 +292,17 @@ fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) 
             (pixel, covered as f32)
         })
     }
-    let columns: Vec<Vec<_>> = (0..to.width)
-        .map(|x| shares(from.width, to.width, x).collect())
+    let columns: Vec<_> = (0..to.width)
+        .map(|x| shares(from.width, to.width, x))
         .collect();
+    let covers = (from.width * from.height) as f32 / (to.width * to.height) as f32;
     let mut row = vec![[0f32; 4]; to.width];
     for y in 0..to.height {
         row.fill([0.; 4]);
         for (old, down) in shares(from.height, to.height, y) {
             let line = &pixels[old * from.width * 4..][..from.width * 4];
             for (sum, columns) in row.iter_mut().zip(&columns) {
-                for (x, across) in columns {
+                for (x, across) in columns.clone() {
                     let pixel = &line[x * 4..][..4];
                     // What cannot be seen has no say in the colour.
                     let share = down * across * f32::from(pixel[3]);
@@ -302,7 +313,6 @@ fn shrink(pixels: &[u8], from: Size<usize>, to: Size<usize>, out: &mut Vec<u8>) 
                 }
             }
         }
-        let covers = (from.width * from.height) as f32 / (to.width * to.height) as f32;
         for [blue, green, red, alpha] in &row {
             let of = alpha.max(f32::MIN_POSITIVE);
             let colour = |sum: &f32| (sum / of).round().clamp(0., 255.) as u8;
@@ -324,6 +334,9 @@ pub fn keep(media: &Entity<Media>, bytes: usize, cx: &mut App) {
     kept.retain(|(other, _)| *other != this && other.upgrade().is_some());
     kept.push((this, bytes));
     let mut total: usize = kept.iter().map(|(_, bytes)| bytes).sum();
+    if total <= KEPT {
+        return;
+    }
     let mut gone = Vec::new();
     for (other, bytes) in kept.clone() {
         if total <= KEPT {

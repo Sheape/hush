@@ -93,6 +93,38 @@ fn a_picture_is_kept_no_larger_than_it_is_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn long_stripes_fit_the_texture_in_both_directions(cx: &mut TestAppContext) {
+    let svg = svg(cx);
+    for (width, height, expected) in [(1, 50_000, (1, 2256)), (100_000, 1, (1504, 1))] {
+        let stripe = picture::decode(png(width, height, [10, 20, 30, 128]), svg.clone()).unwrap();
+        assert_eq!(
+            (stripe.size.width, stripe.size.height),
+            (width as f32, height as f32)
+        );
+        let kept = stripe.image.size(0);
+        assert_eq!((kept.width.0, kept.height.0), expected);
+        assert_eq!(stripe.bytes(), (expected.0 * expected.1 * 4) as usize);
+        let pixels = stripe.image.as_bytes(0).unwrap();
+        assert!(
+            pixels
+                .chunks_exact(4)
+                .all(|pixel| pixel == [30, 20, 10, 128])
+        );
+    }
+}
+
+#[gpui_kit::test]
+async fn an_oversized_file_is_refused_before_decoding(cx: &mut TestAppContext) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    file.as_file().set_len((64 << 20) + 1).unwrap();
+    let why = picture::read(file.path().into(), svg(cx))
+        .await
+        .err()
+        .unwrap();
+    assert!(why.contains("too large"), "{why}");
+}
+
+#[gpui_kit::test]
 fn what_would_fill_the_memory_is_refused_before_it_is_decoded(cx: &mut TestAppContext) {
     let svg = svg(cx);
     let mut bomb = png(1, 1, [0; 4]);
@@ -108,6 +140,10 @@ fn what_would_fill_the_memory_is_refused_before_it_is_decoded(cx: &mut TestAppCo
 
     let moving = picture::decode(gif(40, 30, 5), svg.clone()).unwrap();
     assert_eq!((moving.image.frame_count(), moving.still), (5, false));
+    assert_eq!(moving.bytes(), 40 * 30 * 4 * 5);
+    let tall = picture::decode(gif(1, 32_768, 2), svg.clone()).unwrap();
+    assert_eq!((tall.image.frame_count(), tall.still), (1, true));
+    assert_eq!(tall.bytes(), 2256 * 4);
     let still = picture::decode(gif(1000, 1000, 200), svg).unwrap();
     assert_eq!((still.image.frame_count(), still.still), (1, true));
 }
