@@ -58,6 +58,9 @@ pub struct Card {
     problem: Option<SharedString>,
     /// How tall it may be.
     room: Pixels,
+    details: ScrollHandle,
+    /// Not all of the details fit, which the card says.
+    more: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -133,6 +136,8 @@ impl Card {
             sending: false,
             problem: None,
             room,
+            details: ScrollHandle::new(),
+            more: false,
             _subscriptions,
         }
     }
@@ -501,7 +506,7 @@ impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The answers must stay on screen however much there is to read.
         let height = window.viewport_size().height;
-        let room = (height * 0.3).min(height - px(440.)).max(px(64.));
+        let room = (height * 0.3).min(height - px(464.)).max(px(56.));
         let body = match &self.body {
             Body::Approval {
                 subject,
@@ -574,6 +579,22 @@ impl Render for Card {
                 .child(words)
         });
         let (edge, ring) = (cx.hush().waiting.opacity(0.35), cx.theme().ring);
+        // Whether it all fits is known once it has been laid out. The line that says so
+        // takes room itself, so it leaves later than it came.
+        let cut = |details: &ScrollHandle, more: bool| {
+            details.max_offset().y > px(if more { 20. } else { 1. })
+        };
+        self.more = cut(&self.details, self.more);
+        let this = cx.weak_entity();
+        let (details, more) = (self.details.clone(), self.more);
+        let look = canvas(
+            move |_, _, cx| {
+                if cut(&details, more) != more {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
+            },
+            |_, (), _, _| {},
+        );
         let focused = self.focus.contains_focused(window, cx);
         let keys = focused && !is_touch(cx) && self.hears_keys(window, cx);
         v_flex()
@@ -609,8 +630,21 @@ impl Render for Card {
                     .id("details")
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.details)
                     .child(body),
             )
+            .child(look.absolute().size_0())
+            .when(self.more, |this| {
+                this.child(
+                    div()
+                        .id("more-details")
+                        .test_support()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(cx.hush().waiting)
+                        .child("There is more. Scroll to read all of it."),
+                )
+            })
             .children(self.problem.clone().map(|why| {
                 div()
                     .flex_none()

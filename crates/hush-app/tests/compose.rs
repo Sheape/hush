@@ -343,6 +343,78 @@ fn a_small_window_shows_the_buttons_of_the_open_card() {
 }
 
 #[test]
+fn a_small_window_hides_nothing_of_a_request_without_saying_so() {
+    let command = ["make"; 12].join("\n");
+    let note = "Runs for about two minutes.";
+    let long = ["It writes to the build folder."; 12].join("\n");
+    for (detail, fits) in [(note, true), (long.as_str(), false)] {
+        let mut desk = Desk::sized([820., 520.], Prefs::default(), demo::install);
+        let thread = desk.thread("solo");
+        for _ in 0..3 {
+            let body = RequestBody::Approval {
+                title: command.clone(),
+                detail: Some(detail.into()),
+                always: Some(COVERS.into()),
+            };
+            desk.ask(thread, body);
+        }
+        desk.settle();
+        assert_eq!(desk.shows("more-details"), !fits, "{detail}");
+        for lines in 0..4 {
+            desk.settle();
+            desk.act(|window, _| {
+                let place = |id: &'static str| window.find(id).bounds();
+                let (dock, card) = (place("requests"), place("request"));
+                assert!(card.top() >= dock.top() - px(1.), "{lines} lines: {card:?}");
+                assert!(card.bottom() <= dock.bottom() + px(1.), "{lines} lines");
+                assert!(place("always-covers").top() > card.top());
+                assert!(place("allow").bottom() < card.bottom(), "{lines} lines");
+                assert!(dock.bottom() < place("composer").top());
+                assert!(place("composer").bottom() < px(520.));
+            });
+            desk.press("secondary-l");
+            desk.write("a line");
+            desk.press("shift-enter");
+        }
+        assert!(desk.shows("more-details"), "the field took its room");
+    }
+}
+
+#[test]
+fn a_side_talk_has_room_for_the_model() {
+    for wide in [820., 1000., 1440.] {
+        let mut desk = Desk::sized([wide, 700.], Prefs::default(), |cx| {
+            demo::install(cx);
+            demo::showcase(cx); // nobody waits for an answer over the words
+        });
+        let thread = desk.thread("thread");
+        let head = desk.read(|cx| {
+            let fleet = cx.fleet();
+            let items = &fleet.transcript(thread).unwrap().items;
+            items.iter().find_map(|item| item.reply_to).unwrap()
+        });
+        desk.read(|cx| nav::go_to(thread, nav::Spot::Item(head), cx));
+        desk.draw();
+        desk.click((ElementId::from("replies"), head.to_string()));
+        desk.act(|window, _| {
+            let talk = window.find("side-talk").bounds();
+            let model = window
+                .find_all((ElementId::from("spec"), "button"))
+                .into_iter();
+            let model: Vec<_> = model
+                .map(|e| e.bounds())
+                .filter(|bounds| talk.contains(&bounds.center()))
+                .collect();
+            let [model] = model[..] else {
+                panic!("{model:?}")
+            };
+            assert!(model.size.width >= px(80.), "{wide}: {model:?}");
+            assert!(talk.contains(&model.origin) && talk.contains(&model.bottom_right()));
+        });
+    }
+}
+
+#[test]
 fn a_focused_card_takes_one_key() {
     for (key, answer) in [
         ("y", Answer::Allow { always: false }),

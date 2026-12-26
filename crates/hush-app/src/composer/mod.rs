@@ -59,8 +59,10 @@ const ROUND: Pixels = px(29.);
 const GAP: Pixels = px(18.);
 /// Between the requests and the field.
 const APART: Pixels = px(8.);
+/// How narrow the name of who gets the message may become.
+const LEAST: Pixels = px(44.);
 /// How far up the words below fade.
-const FADE: Pixels = px(112.);
+const FADE: Pixels = px(120.);
 /// As wide as the transcript, and a little more.
 const SHADE: Pixels = px(836.);
 
@@ -521,10 +523,9 @@ impl Composer {
                 )
             });
         let widest = px(if is_touch(cx) { 140. } else { 240. });
-        let least = px(44.);
         if !many || self.head.is_some() {
             return label
-                .min_w(least)
+                .min_w(LEAST)
                 .max_w(widest)
                 .pl_1()
                 .pr_2()
@@ -538,7 +539,7 @@ impl Composer {
             .for_fingers(cx)
             .ghost()
             .flex_shrink(1.)
-            .min_w(least)
+            .min_w(LEAST)
             .h(px(36.))
             .max_w(widest)
             .rounded(px(18.))
@@ -589,7 +590,7 @@ impl Composer {
             .when(is_touch(cx), |bar| {
                 bar.on_click(|_, _, cx| cx.stop_propagation())
             })
-            .child(self.who(target, cx))
+            .child(div().min_w(LEAST).child(self.who(target, cx)))
             .child(
                 h_flex().flex_1().min_w(px(80.)).child(
                     SpecButton::new(
@@ -761,8 +762,12 @@ impl Composer {
         if self.glass && glass::is_wanted(cx) {
             return glass::on_glass(field.rounded(ROUND).test_support(), ROUND);
         }
-        let field = field.glass_float(cx).rounded(ROUND);
-        field.test_support().into_any_element()
+        let field = field.glass_float(cx).rounded(ROUND).test_support();
+        // It lets a little through, and words cannot be blurred.
+        let page = div().w_full().flex_none().rounded(ROUND);
+        page.bg(cx.theme().background)
+            .child(field)
+            .into_any_element()
     }
 
     fn measured(&mut self, height: Pixels, cx: &mut Context<Self>) {
@@ -805,7 +810,7 @@ fn fade(side: Pixels, cx: &App) -> Div {
                 .flex_none()
                 .w_full()
                 .max_w(SHADE)
-                .h(px(104.))
+                .h(px(116.))
                 .mb(px(-48.))
                 .shadow(vec![shade]),
         )
