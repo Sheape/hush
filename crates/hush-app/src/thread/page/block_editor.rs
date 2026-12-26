@@ -753,7 +753,7 @@ impl ThreadPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(field) = self.field() {
+        if let Some(field) = self.field.take().and_then(|field| field.upgrade()) {
             field.update(cx, |field, cx| {
                 let caret = field.caret(cx);
                 field.select(caret..caret, cx);

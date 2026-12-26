@@ -186,7 +186,10 @@ proptest! {
         let (a, b) = (*a.get(&ends), *b.get(&ends));
         let selected = a.min(b)..a.max(b);
         prop_assume!(!text[selected.clone()].trim().is_empty());
-        let range = map.source(selected.clone());
+        let range = map.source(&text, selected.clone()).unwrap();
+        let padded = format!("  {text} ");
+        let shifted = selected.start + 2..selected.end + 2;
+        prop_assert_eq!(map.source(&padded, shifted), Some(range.clone()));
         let words = map.words(&range).unwrap();
         prop_assert!(words.start <= selected.start && words.end >= selected.end);
         let mut new = source.clone();

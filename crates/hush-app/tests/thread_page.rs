@@ -264,6 +264,30 @@ async fn formats_by_key_and_button_and_goes_on_with_lists(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn returning_from_reading_quotes_the_block_at_the_selection_head(cx: &mut TestAppContext) {
+    let mut desk = open("# a🦀zzzzz\n\n# abcdef", 1320., cx).await;
+    desk.focus();
+    desk.keys("down home shift-up");
+    desk.act(|window, cx| {
+        window.press("secondary-shift-r", cx);
+        window.press("secondary-shift-r", cx);
+    });
+    desk.write("12");
+    desk.keys("shift-end secondary-enter");
+    assert!(desk.shows(("quote", 0usize)));
+    demo::heard();
+    desk.write("Check this.");
+    desk.press("enter");
+    let sent = demo::heard().into_iter().find_map(|request| match request {
+        Request::Send { text, .. } => Some(text),
+        _ => None,
+    });
+    let sent = sent.expect("a message was sent");
+    assert!(sent.contains("a🦀zzzzz") && !sent.contains("abcdef"));
+    assert_eq!(desk.saved().await.markdown, "# 12a🦀zzzzz\n\n# abcdef");
+}
+
+#[gpui_kit::test]
 async fn an_agent_gets_only_the_passage(cx: &mut TestAppContext) {
     let mut desk = open(PLAN, 1320., cx).await;
     desk.focus();

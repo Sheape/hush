@@ -420,20 +420,22 @@ impl ThreadPage {
 
     /// What is selected, in the Markdown of the page.
     fn selected(&self, cx: &App) -> Option<Range<usize>> {
-        if let Some(range) = self.chosen_range() {
-            return Some(self.doc.place(range.start).start..self.doc.place(range.end - 1).end);
-        }
-        let ix = self.here()?;
-        let words = self.field()?.read(cx).selection(cx);
-        if words.is_empty() {
-            return None;
-        }
-        match Map::new(&self.doc, ix) {
-            Some(map) if words.end <= map.rich.text.len() => Some(map.source(words)),
-            Some(_) => None,
-            // Only all of a table can be replaced and still be one.
-            None => Some(self.doc.place(ix)),
-        }
+        let range = if let Some(range) = self.chosen_range() {
+            self.doc.place(range.start).start..self.doc.place(range.end - 1).end
+        } else {
+            let ix = self.here()?;
+            let field = self.field()?;
+            let field = field.read(cx);
+            let words = field.selection(cx);
+            if words.is_empty() {
+                return None;
+            }
+            match Map::new(&self.doc, ix) {
+                Some(map) => map.source(&field.rich().text, words)?,
+                None => self.doc.place(ix),
+            }
+        };
+        (!self.text.get(range.clone())?.trim().is_empty()).then_some(range)
     }
 
     /// The selection goes to the composer, which sends it with what the user asks.
@@ -445,9 +447,7 @@ impl ThreadPage {
         if self.formatted {
             return toast::failed("Go back to writing to select a passage.", cx);
         }
-        let selected = self.selected(cx);
-        let selected = selected.filter(|range| !self.text[range.clone()].trim().is_empty());
-        let Some(range) = selected else {
+        let Some(range) = self.selected(cx) else {
             return toast::failed("Select some text on the page first.", cx);
         };
         if self.theirs.is_some() {

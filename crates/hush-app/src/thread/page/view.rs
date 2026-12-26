@@ -522,10 +522,10 @@ impl ThreadPage {
         if self.formatted || self.theirs.is_some() || !self.focus.contains_focused(window, cx) {
             return None;
         }
-        let range = self.selected(cx)?;
-        if self.text[range].trim().is_empty() || self.menu.is_some() || self.link.is_some() {
+        if self.menu.is_some() || self.link.is_some() {
             return None;
         }
+        self.selected(cx)?;
         let selected = match self.chosen_range() {
             Some(range) => {
                 let row = |ix| self.list.bounds_for_item(self.row_of(self.id(ix))?);

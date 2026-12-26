@@ -49,8 +49,18 @@ impl Map {
 
     /// The Markdown of some words. A mark that begins or ends among them is taken in as a
     /// whole, or its other half would be left behind.
-    pub fn source(&self, words: Range<usize>) -> Range<usize> {
-        let mut words = words;
+    pub fn source(&self, shown: &str, mut words: Range<usize>) -> Option<Range<usize>> {
+        if shown.get(words.clone())?.trim().is_empty() {
+            return None;
+        }
+        if shown != self.rich.text {
+            let (before, after) = shown.split_once(&self.rich.text)?;
+            if !before.trim().is_empty() || !after.trim().is_empty() {
+                return None;
+            }
+            words = words.start.saturating_sub(before.len())
+                ..(words.end - before.len()).min(self.rich.text.len());
+        }
         loop {
             let before = words.clone();
             for (mark, _) in &self.marks {
@@ -70,7 +80,7 @@ impl Map {
                 source = source.start.min(whole.start)..source.end.max(whole.end);
             }
         }
-        source
+        Some(source)
     }
 
     /// The words that some Markdown is about.
