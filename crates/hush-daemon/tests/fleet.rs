@@ -146,14 +146,14 @@ async fn a_machine_is_measured_watched_and_removed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_machine_has_one_id_with_or_without_a_daemon() {
+async fn ssh_uses_the_system_id_or_the_address_if_the_system_has_none() {
     let worker = Machine::new();
     let host = hush_fleet::ssh::Host::new(&worker.name, None).unwrap();
     let (id, name) = hush_daemon::machine::identify(&host).await.unwrap();
     assert_eq!(
         (id, name),
         (
-            hush_daemon::machine::id("none"),
+            hush_daemon::machine::id(&host.to_string()),
             hush_daemon::machine::name()
         )
     );
@@ -550,6 +550,19 @@ async fn configuration_is_planned_shown_and_applied_to_a_worker() {
 async fn another_address_of_a_known_machine_is_refused() {
     let world = World::new(caller(AgentTool::FleetStatus)).await;
     let (worker, other) = (Machine::new(), Machine::new());
+    #[cfg(target_os = "linux")]
+    for machine in [&worker, &other] {
+        machine.install(
+            "cat",
+            r#"#!/bin/sh
+if [ "$1" = /etc/machine-id ]; then
+  echo 8d0cad2d4f954cf989bfe9f80bff0f6d
+else
+  PATH=${PATH#*:} exec cat "$@"
+fi
+"#,
+        );
+    }
     let id = add(&world, &worker).await;
     let before = world.state().machines[&id].link.clone();
     let link = MachineLink::Ssh {
