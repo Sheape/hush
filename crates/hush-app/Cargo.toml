@@ -72,6 +72,10 @@ name = "ui"
 required-features = ["shots"]
 
 [[test]]
+name = "text_size"
+required-features = ["shots"]
+
+[[test]]
 name = "daemon"
 required-features = ["shots"]
 

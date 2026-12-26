@@ -125,6 +125,7 @@ fn fit_text(cx: &mut App) {
     let scale = text_size(cx).scale() * touch.unwrap_or(1.);
     let sized = |name: &str, cx: &App| {
         let mut theme = (*ThemeRegistry::global(cx).themes()[name]).clone();
+        theme.name = format!("{name}, sized").into();
         for size in [&mut theme.font_size, &mut theme.mono_font_size] {
             *size = size.map(|points| points * scale);
         }
