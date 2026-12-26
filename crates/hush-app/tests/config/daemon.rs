@@ -52,11 +52,11 @@ impl Inside {
     fn note(&mut self, request: &Request, answer: &Answer) {
         match (request, answer) {
             (_, Ok(Response::SyncPlan(plan))) => self.plan = Some(plan.clone()),
-            (Request::ApplySync { plan, picked }, Ok(Response::Done)) => {
-                if self.state.sync.as_ref().is_none_or(|run| run.plan != *plan) {
-                    let latest = self.plan.take().expect("planned before");
-                    self.set_run(ended(begun(&latest, picked)));
-                }
+            (Request::ApplySync { plan, picked }, Ok(Response::Done))
+                if self.state.sync.as_ref().is_none_or(|run| run.plan != *plan) =>
+            {
+                let latest = self.plan.take().expect("planned before");
+                self.set_run(ended(begun(&latest, picked)));
             }
             _ => {}
         }

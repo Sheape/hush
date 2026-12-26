@@ -136,10 +136,8 @@ impl Gate {
             if plan {
                 return Verdict::Refuse(CANNOT_WRITE.into());
             }
-        } else if name == "manage_task" {
-            if args["Action"] != "send_input" {
-                return Verdict::Approve;
-            }
+        } else if name == "manage_task" && args["Action"] != "send_input" {
+            return Verdict::Approve;
         }
 
         let (class, title) = self.names.describe(name, args);
