@@ -330,7 +330,7 @@ async fn touch_page_can_format_insert_and_share(cx: &mut TestAppContext) {
     desk.act(|window, _| {
         for (at, label) in [(0usize, "Table"), (2, "Picture"), (3, "Video")] {
             let row = window.find(("menu-item", at));
-            assert_eq!(row.label().as_deref(), Some(label));
+            assert_eq!(row.label(), Some(label));
             assert!(row.bounds().size.height >= px(44.));
         }
     });
