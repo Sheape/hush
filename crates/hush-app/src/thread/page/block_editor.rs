@@ -21,6 +21,12 @@ pub enum View {
     Divider,
 }
 
+impl View {
+    pub(super) fn replacing(&self, cx: &App) -> bool {
+        matches!(self, Self::Media(media) if media.read(cx).replacing())
+    }
+}
+
 pub struct Item {
     pub index: usize,
     pub view: View,
@@ -48,10 +54,11 @@ fn look(kind: Kind) -> Look {
 pub(super) const KEPT: usize = 120;
 
 impl ThreadPage {
-    pub(super) fn let_go(&mut self) {
+    pub(super) fn let_go(&mut self, cx: &App) {
         if self.items.len() > KEPT.max(self.drawn.len() * 2) {
-            self.items
-                .retain(|id, _| self.active == Some(*id) || self.drawn.contains(id));
+            self.items.retain(|id, item| {
+                self.active == Some(*id) || self.drawn.contains(id) || item.view.replacing(cx)
+            });
         }
     }
 
@@ -97,7 +104,14 @@ impl ThreadPage {
             Kind::Media => {
                 let media = cx.new(|cx| Media::new(thread, &body, window, cx));
                 let events = self.follow_part(id, &media, reading, window, cx);
-                (View::Media(media), vec![events])
+                let mut pending = false;
+                let replaced = cx.observe(&media, move |_, media, cx| {
+                    let replacing = media.read(cx).replacing();
+                    if std::mem::replace(&mut pending, replacing) && !replacing {
+                        cx.notify();
+                    }
+                });
+                (View::Media(media), vec![events, replaced])
             }
             _ => {
                 let words = cx.new(|cx| RichText::new(&body, look(kind), window, cx));
@@ -979,7 +993,7 @@ impl ThreadPage {
         cx: &mut Context<Self>,
     ) {
         let id = self.id(ix);
-        let _events = cx.subscribe_in(&adding, window, |this, adding, event, window, cx| {
+        let events = cx.subscribe_in(&adding, window, |this, adding, event, window, cx| {
             let key = adding.entity_id();
             match event {
                 Added::Lines(lines) => this.added(key, lines, window, cx),
@@ -991,10 +1005,15 @@ impl ThreadPage {
                 }
             }
         });
+        let finished = cx.observe(&adding, |_, adding, cx| {
+            if !adding.read(cx).pending() {
+                cx.notify();
+            }
+        });
         self.adding.push(Waiting {
             adding,
             after: Some(id),
-            _events,
+            _events: [events, finished],
         });
         self.relist();
         cx.notify();

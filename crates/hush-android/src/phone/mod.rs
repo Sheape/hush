@@ -13,10 +13,11 @@ use hush_app::{
     shell::{cached, page::Page},
     sidebar::Sidebar,
     theme::ActiveHush as _,
+    thread::ThreadView,
     toast,
     ui::{ForFingers as _, keyboard_visible},
 };
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use thread::ThreadScreen;
 
 const TABS: [(Route, &str, IconName); 4] = [
@@ -31,6 +32,7 @@ const AWAY: Duration = Duration::from_secs(20);
 pub struct Phone {
     threads: Entity<Sidebar>,
     page: Option<Shown>,
+    sending: HashMap<Route, (Shown, Subscription)>,
     focus: FocusHandle,
     typing: bool,
     leaving: Option<Task<()>>,
@@ -77,6 +79,7 @@ impl Phone {
         Self {
             threads: cx.new(|cx| Sidebar::new(window, cx)),
             page: None,
+            sending: HashMap::new(),
             focus: cx.focus_handle(),
             typing: false,
             leaving: None,
@@ -84,12 +87,26 @@ impl Phone {
         }
     }
 
+    fn leave_page(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = self.page.take() else { return };
+        let Some(thread) = &page.thread else { return };
+        let view = thread.read(cx).view();
+        let route = page.route;
+        if let Some(done) = ThreadView::on_files_done(&view, cx, move |this, _| {
+            this.sending.remove(&route);
+        }) {
+            self.sending.insert(route, (page, done));
+        }
+    }
+
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let route = nav::current(cx);
         if self.page.as_ref().map(|page| page.route) != Some(route) {
             self.focus.focus(window, cx);
+            self.leave_page(cx);
             self.page = match route {
                 Route::Threads | Route::Config => None,
+                _ if let Some((page, _)) = self.sending.remove(&route) => Some(page),
                 Route::Thread(id) => {
                     let page = Page::new(route, window, cx);
                     let phone = cx.weak_entity();

@@ -293,11 +293,12 @@ impl Media {
         let quiet = cx.theme().muted_foreground;
         let row = h_flex().w_full().flex_wrap().gap_x_3().gap_y_1().text_sm();
         if let Some(work) = &self.work {
+            let action = if work.uploading { "Sending" } else { "Loading" };
             let says = match work.total {
-                0 => work.says.to_string(),
+                0 => action.to_string(),
                 total => format!(
                     "{} {} of {}",
-                    work.says,
+                    action,
                     fmt::bytes(work.done),
                     fmt::bytes(total)
                 ),
@@ -312,7 +313,7 @@ impl Media {
                         div()
                             .flex_1()
                             .min_w(px(80.))
-                            .child(Meter::new("done", work.says, share).height(px(4.))),
+                            .child(Meter::new("done", action, share).height(px(4.))),
                     )
                     .child(div().text_color(quiet).child(says))
                     .child(

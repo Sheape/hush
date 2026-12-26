@@ -137,7 +137,7 @@ enum Row {
 struct Waiting {
     adding: Entity<Adding>,
     after: Option<BlockId>,
-    _events: Subscription,
+    _events: [Subscription; 2],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -241,8 +241,11 @@ impl ThreadPage {
         true
     }
 
-    pub(super) fn has_pending_files(&self) -> bool {
-        !self.adding.is_empty()
+    pub(super) fn has_pending_files(&self, cx: &App) -> bool {
+        self.adding
+            .iter()
+            .any(|waiting| waiting.adding.read(cx).pending())
+            || self.items.values().any(|item| item.view.replacing(cx))
     }
 
     pub(super) fn new(

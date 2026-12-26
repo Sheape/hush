@@ -1,6 +1,7 @@
 use super::{Added, Adding, Media, choose, from_clipboard, from_files, line::Line, picture};
 use crate::{
     demo,
+    fleet::{Changed, FleetExt as _},
     nav::Route,
     prefs::Prefs,
     thread::page::embedded_block::{Part as _, PartEvent},
@@ -576,6 +577,63 @@ async fn another_file_takes_its_place_and_keeps_the_caption(cx: &mut TestAppCont
         assert!(markdown.starts_with(want), "{markdown}");
         assert!(desk.shows("picture"));
     }
+}
+
+#[gpui_kit::test]
+async fn a_late_replacement_cannot_overwrite_a_changed_target(cx: &mut TestAppContext) {
+    let mut desk = open(900., cx).await;
+    let old = desk.file("old.txt", b"old");
+    let new = desk.file("new.txt", b"new");
+    desk.add_files(&[old]);
+    let media = desk.host(|host| host.media[0].clone());
+    let line = "![Changed](https://example.com/other.png)";
+    desk.click("replace");
+    desk.act(|window, cx| {
+        media.update(cx, |media, cx| {
+            assert!(media.replacing());
+            media.set_markdown(line, window, cx);
+            assert!(!media.replacing());
+        })
+    });
+    desk.cx.simulate_path_prompt_response(|_| Some(vec![new]));
+    desk.act(|_, _| {});
+    assert_eq!(desk.markdown(), line);
+    assert!(desk.host(|host| host.said.is_empty()));
+}
+
+#[gpui_kit::test]
+async fn changing_a_target_mid_upload_cancels_the_replacement(cx: &mut TestAppContext) {
+    let mut desk = open(900., cx).await;
+    let old = desk.file("old.txt", b"old");
+    let new = desk.file("new.txt", &vec![1; hush_protocol::page::CHUNK_BYTES + 1]);
+    desk.add_files(&[old]);
+    let media = desk.host(|host| host.media[0].clone());
+    let line = "![Changed](https://example.com/other.png)";
+    let window = desk.window;
+    demo::heard();
+    let _change = desk.cx.update(|cx| {
+        cx.subscribe(&cx.daemons(), move |_, _: &Changed, cx| {
+            if demo::heard()
+                .iter()
+                .any(|r| matches!(r, Request::StartPageUpload { .. }))
+            {
+                window
+                    .update(cx, |_, window, cx| {
+                        media.update(cx, |media, cx| {
+                            assert!(media.replacing());
+                            media.set_markdown(line, window, cx);
+                            assert!(!media.replacing());
+                        })
+                    })
+                    .unwrap();
+            }
+        })
+    });
+    desk.click("replace");
+    desk.cx.simulate_path_prompt_response(|_| Some(vec![new]));
+    desk.act(|_, _| {});
+    assert_eq!(desk.markdown(), line);
+    assert!(desk.host(|host| host.said.is_empty()));
 }
 
 #[gpui_kit::test]

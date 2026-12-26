@@ -9,7 +9,7 @@ use gpui_kit::{
 use hush_android::phone::Phone;
 use hush_app::{
     demo,
-    fleet::{DaemonId, FleetExt as _},
+    fleet::{Changed, DaemonId, FleetExt as _},
     nav::{self, Route},
     prefs::Prefs,
     theme::{self, TextSize},
@@ -448,6 +448,114 @@ async fn a_long_absence_in_the_file_picker_keeps_the_picture_and_its_copy(cx: &m
     assert!(sees("picture", window, cx));
     assert_eq!(std::fs::read(copy).unwrap(), gif);
     assert_eq!(saved_page(cx).await, saved);
+}
+
+#[gpui_kit::test]
+async fn file_transfers_follow_their_page_across_phone_navigation(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    activate(window, cx);
+    go("solo", window, cx);
+    let home = now(cx);
+    click("view-page", window, cx);
+    click("page-end", window, cx);
+    cx.update_window(window, |_, window, cx| window.input("My draft", cx))
+        .unwrap();
+    draw(window, cx);
+    click("insert", window, cx);
+    press("File", window, cx);
+    go("busy", window, cx);
+    let other = now(cx);
+    go("solo", window, cx);
+    assert!(sees("thread-page", window, cx));
+    go("busy", window, cx);
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("old.txt");
+    std::fs::write(&first, b"first").unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![first]));
+    draw(window, cx);
+    assert_eq!(now(cx), other);
+    go("solo", window, cx);
+    assert!(sees("transcript", window, cx));
+    let saved = saved_page(cx).await;
+    assert!(
+        saved.contains("My draft") && saved.contains("[old.txt](hush-media:"),
+        "{saved}"
+    );
+    click("view-page", window, cx);
+    click("replace", window, cx);
+    click("view-chat", window, cx);
+    leave_for(25, window, cx);
+    assert!(sees("transcript", window, cx));
+    activate(window, cx);
+    click("view-page", window, cx);
+    go("busy", window, cx);
+    go("solo", window, cx);
+    assert!(sees("thread-page", window, cx));
+    let second = dir.path().join("new.txt");
+    std::fs::write(&second, vec![42; hush_protocol::page::CHUNK_BYTES + 1]).unwrap();
+    demo::heard();
+    let _switch = cx.update(|cx| {
+        cx.subscribe(&cx.daemons(), move |_, _: &Changed, cx| {
+            if demo::heard()
+                .iter()
+                .any(|r| matches!(r, Request::StartPageUpload { .. }))
+            {
+                assert_eq!(nav::current(cx), home);
+                nav::go(other, cx);
+            }
+        })
+    });
+    cx.simulate_path_prompt_response(|_| Some(vec![second]));
+    draw(window, cx);
+    assert_eq!(now(cx), other);
+    go("solo", window, cx);
+    assert!(sees("transcript", window, cx));
+    let saved = saved_page(cx).await;
+    assert!(
+        saved.contains("My draft")
+            && saved.contains("[new.txt](hush-media:")
+            && !saved.contains("old.txt"),
+        "{saved}"
+    );
+}
+
+#[gpui_kit::test]
+async fn cancelling_or_removing_a_replacement_releases_the_page(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("solo", window, cx);
+    let Route::Thread(thread) = now(cx) else {
+        panic!("not a thread")
+    };
+    let original = "![Remote](https://example.com/old.png)";
+    let save = Request::SavePage {
+        thread,
+        base: 0,
+        markdown: original.into(),
+        agent: None,
+    };
+    cx.update(|cx| cx.call(DaemonId::LOCAL, save))
+        .await
+        .unwrap();
+    click("view-page", window, cx);
+    click("replace", window, cx);
+    go("busy", window, cx);
+    cx.simulate_path_prompt_response(|_| None);
+    draw(window, cx);
+    go("solo", window, cx);
+    assert!(sees("transcript", window, cx));
+    assert_eq!(saved_page(cx).await, original);
+    click("view-page", window, cx);
+    click("replace", window, cx);
+    click("remove", window, cx);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("late.txt");
+    std::fs::write(&file, b"late").unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![file]));
+    draw(window, cx);
+    cx.executor().advance_clock(Duration::from_secs(2));
+    draw(window, cx);
+    assert!(saved_page(cx).await.trim().is_empty());
+    assert!(!sees("media", window, cx));
 }
 
 #[gpui_kit::test]

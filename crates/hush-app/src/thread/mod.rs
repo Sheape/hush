@@ -230,7 +230,7 @@ impl ThreadView {
     pub(crate) fn has_pending_files(&self, cx: &App) -> bool {
         self.page
             .as_ref()
-            .is_some_and(|page| page.read(cx).has_pending_files())
+            .is_some_and(|page| page.read(cx).has_pending_files(cx))
     }
 
     pub fn new(
@@ -290,6 +290,22 @@ impl ThreadView {
         let thread = self.thread;
         self.focused
             .update(cx, |focused, cx| focused.show(view, thread, cx));
+    }
+
+    pub fn on_files_done<V: 'static>(
+        view: &Entity<Self>,
+        cx: &mut Context<V>,
+        done: impl Fn(&mut V, &mut Context<V>) + 'static,
+    ) -> Option<Subscription> {
+        let page = view.read(cx).page.clone()?;
+        if !page.read(cx).has_pending_files(cx) {
+            return None;
+        }
+        Some(cx.observe(&page, move |this, page, cx| {
+            if !page.read(cx).has_pending_files(cx) {
+                done(this, cx);
+            }
+        }))
     }
 
     pub fn keep_while_away(&self, cx: &App) -> bool {

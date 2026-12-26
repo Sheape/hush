@@ -192,6 +192,10 @@ impl Adding {
         }
     }
 
+    pub(in crate::thread::page) fn pending(&self) -> bool {
+        self.sending.is_some()
+    }
+
     fn add(&mut self, name: String, from: From, total: u64) {
         self.files.push(File {
             id: self.next,

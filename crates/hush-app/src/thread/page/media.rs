@@ -49,6 +49,7 @@ pub struct Media {
     seat: WeakEntity<Seat>,
     leaving: Option<Subscription>,
     asking: Option<Task<()>>,
+    choosing_replacement: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,7 +77,7 @@ enum Shown {
 }
 
 struct Work {
-    says: &'static str,
+    uploading: bool,
     done: u64,
     total: u64,
     _task: Task<()>,
@@ -149,6 +150,7 @@ impl Media {
             seat: WeakEntity::new_invalid(),
             leaving: None,
             asking: None,
+            choosing_replacement: None,
             _subscriptions,
         };
         this.set_markdown(markdown, window, cx);
@@ -265,7 +267,14 @@ impl Media {
         cx.notify();
     }
 
+    pub(super) fn replacing(&self) -> bool {
+        self.choosing_replacement.is_some() || self.work.as_ref().is_some_and(|work| work.uploading)
+    }
+
     fn get(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
+        if self.replacing() {
+            return;
+        }
         let Some(file) = self.file().cloned() else {
             return;
         };
@@ -290,7 +299,7 @@ impl Media {
             });
         });
         self.work = Some(Work {
-            says: "Loading",
+            uploading: false,
             done: 0,
             total: file.len,
             _task: task,
@@ -498,19 +507,27 @@ impl Media {
     }
 
     fn replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.replacing() {
+            return;
+        }
         let chosen = cx.prompt_for_paths(adding::prompt(false, "Replace"));
-        self.asking = Some(cx.spawn_in(window, async move |this, cx| {
+        self.choosing_replacement = Some(cx.spawn_in(window, async move |this, cx| {
             let chosen = chosen.await;
-            let _ = this.update_in(cx, |this, window, cx| match chosen {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        this.send(adding::Local::new(path, Some(cx)), window, cx);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.choosing_replacement = None;
+                match chosen {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.send(adding::Local::new(path, Some(cx)), window, cx);
+                        }
                     }
+                    Ok(Err(e)) => toast::failed(format!("Could not choose a file: {e}."), cx),
+                    _ => {}
                 }
-                Ok(Err(e)) => toast::failed(format!("Could not choose a file: {e}."), cx),
-                _ => {}
+                cx.notify();
             });
         }));
+        cx.notify();
     }
 
     fn send(&mut self, local: Arc<adding::Local>, window: &mut Window, cx: &mut Context<Self>) {
@@ -545,7 +562,7 @@ impl Media {
             });
         });
         self.work = Some(Work {
-            says: "Sending",
+            uploading: true,
             done: 0,
             total: 0,
             _task: task,
@@ -684,6 +701,7 @@ impl Part for Media {
         if !same {
             self.forget(cx);
             self.shape = None;
+            self.choosing_replacement = None;
             (self.work, self.problem) = (None, None);
             self.stage = match target(&self.line) {
                 Some(Target::Stored(_)) => Stage::New,

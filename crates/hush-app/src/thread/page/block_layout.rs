@@ -85,7 +85,7 @@ impl ThreadPage {
                 window.defer(cx, move |_, cx| {
                     let _ = page.update(cx, |page, cx| {
                         page.uncover_caret(cx);
-                        page.let_go();
+                        page.let_go(cx);
                     });
                 });
             },
