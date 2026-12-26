@@ -136,6 +136,86 @@ pub fn attachment_target(tail: &str) -> Option<(AttachmentId, &str)> {
     Some((id, end.strip_prefix(')')?))
 }
 
+pub enum MediaTarget<'a> {
+    Stored(AttachmentId),
+    Elsewhere(&'a str),
+}
+
+pub struct MediaLine<'a> {
+    pub words: &'a str,
+    pub target: MediaTarget<'a>,
+    pub picture: bool,
+    pub tail: &'a str,
+}
+
+impl<'a> MediaLine<'a> {
+    pub fn read(text: &'a str) -> Option<Self> {
+        let text = text.trim();
+        let picture = text.starts_with('!');
+        let rest = text.strip_prefix('!').unwrap_or(text).strip_prefix('[')?;
+        let close = closing(rest)?;
+        let (words, tail) = rest.split_at(close);
+        let target = if let Some((id, "")) = attachment_target(tail) {
+            MediaTarget::Stored(id)
+        } else {
+            let inside = tail.strip_prefix("](")?.strip_suffix(')')?;
+            let address = address(inside)?;
+            if !picture && !address.starts_with(MEDIA_SCHEME) {
+                return None;
+            }
+            MediaTarget::Elsewhere(address)
+        };
+        (!text.contains('\n')).then_some(Self {
+            words,
+            target,
+            picture,
+            tail,
+        })
+    }
+}
+
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => _ = chars.next(),
+            '[' => depth += 1,
+            ']' if depth == 0 => return Some(at),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn address(inside: &str) -> Option<&str> {
+    let inside = inside.trim();
+    let (address, title) = match inside.strip_prefix('<') {
+        Some(rest) => rest.split_once('>')?,
+        None => inside.split_at(inside.find(char::is_whitespace).unwrap_or(inside.len())),
+    };
+    let mut depth = 0;
+    for c in address.chars() {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        if depth < 0 {
+            return None;
+        }
+    }
+    let title = title.trim();
+    let quoted = ['"', '\''].iter().any(|quote| {
+        let words = title
+            .strip_prefix(*quote)
+            .and_then(|t| t.strip_suffix(*quote));
+        words.is_some_and(|words| !words.contains(*quote))
+    });
+    (!address.is_empty() && depth == 0 && (title.is_empty() || quoted)).then_some(address)
+}
+
 fn line_ids(line: &str) -> impl Iterator<Item = AttachmentId> + '_ {
     let mut chars = line.chars();
     let mut depth = 0;
@@ -172,27 +252,21 @@ fn line_ids(line: &str) -> impl Iterator<Item = AttachmentId> + '_ {
     })
 }
 
-pub fn attachment_ids(markdown: &str) -> impl Iterator<Item = AttachmentId> + '_ {
-    let mut fence: Option<&str> = None;
-    markdown
-        .lines()
-        .filter(move |line| {
-            let line = line.trim();
-            if let Some(open) = fence {
-                if line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty() {
-                    fence = None;
-                }
-                return false;
+pub fn attachment_ids(mut markdown: &str) -> impl Iterator<Item = AttachmentId> + '_ {
+    if !markdown.contains(MEDIA_SCHEME) {
+        markdown = "";
+    }
+    std::iter::from_fn(move || {
+        while !markdown.is_empty() {
+            let (len, kind, _) = crate::page::markdown::take(markdown);
+            let (text, rest) = markdown.split_at(len);
+            markdown = rest.strip_prefix('\n').unwrap_or(rest);
+            if !kind.is_verbatim() && text.contains(MEDIA_SCHEME) {
+                return Some(text);
             }
-            if let Some(mark @ ('`' | '~')) = line.chars().next() {
-                let rest = line.trim_start_matches(mark);
-                let width = line.len() - rest.len();
-                if width >= 3 && (mark != '`' || !rest.contains('`')) {
-                    fence = Some(&line[..width]);
-                    return false;
-                }
-            }
-            line.contains(MEDIA_SCHEME)
-        })
-        .flat_map(line_ids)
+        }
+        None
+    })
+    .flat_map(str::lines)
+    .flat_map(line_ids)
 }

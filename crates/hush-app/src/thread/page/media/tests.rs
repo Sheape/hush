@@ -1,4 +1,4 @@
-use super::{Added, Adding, Media, choose, from_clipboard, from_files, is, line::Line, picture};
+use super::{Added, Adding, Media, choose, from_clipboard, from_files, line::Line, picture};
 use crate::{
     demo,
     nav::Route,
@@ -150,7 +150,7 @@ fn only_a_line_that_is_one_file_is_one() {
         "![](https://example.com/a_(1).png)".into(),
         "![x](hush-media:nonsense)".into(),
     ] {
-        assert!(is(&line), "{line}");
+        assert!(Line::read(&line).is_some(), "{line}");
         let read = Line::read(&line).unwrap();
         assert_eq!(Line::read(&read.write()), Some(read), "{line}");
     }
@@ -164,7 +164,7 @@ fn only_a_line_that_is_one_file_is_one() {
         "![a".into(),
         String::new(),
     ] {
-        assert!(!is(&line), "{line}");
+        assert!(Line::read(&line).is_none(), "{line}");
     }
 }
 
@@ -179,7 +179,7 @@ proptest! {
 
     #[test]
     fn nothing_that_was_written_makes_it_fail(line in r"[!\[\]()<>\\ a:\x22é🦀]{0,24}", bytes: Vec<u8>) {
-        is(&line);
+        Line::read(&line);
         for start in [&b"\x89PNG"[..], b"\xff\xd8\xff", b"GIF89a", b"RIFF1234WEBPVP8X"] {
             picture::measure(&[start, &bytes].concat());
         }

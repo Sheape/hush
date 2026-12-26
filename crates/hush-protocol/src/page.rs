@@ -1,3 +1,6 @@
+pub mod markdown;
+pub mod table;
+
 pub use crate::page_media::*;
 use hush_core::{ids::AgentId, time::Timestamp};
 use serde::{Deserialize, Serialize};

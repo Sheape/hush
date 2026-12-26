@@ -923,6 +923,35 @@ fn a_deleted_thread_leaves_search_but_not_the_charts() {
 }
 
 #[test]
+fn a_visible_page_attachment_after_raw_html_outlives_the_original_revision() {
+    use hush_protocol::page::{Attachment, HISTORY_LIMIT};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hush.db");
+    let mut store = Store::open(&path).unwrap();
+    let world = World::new();
+    store.commit(world.setup()).unwrap();
+    let thread = world.thread;
+    let file = Attachment::start("photo.png".into(), 123).unwrap();
+    let id = file.id;
+    assert!(store.reserve_attachment(thread, &file).unwrap());
+    store
+        .finish_attachment(thread, &file, Timestamp(i64::MAX))
+        .unwrap();
+    let link = format!("![photo](hush-media:{id})");
+    store.save_page(thread, 0, link, None).unwrap();
+    let page = format!("<pre>\n~~~\n</pre>\n\n![photo](<hush-media:{id}> \"title\")\n");
+    for base in 1..=HISTORY_LIMIT as u64 {
+        store.save_page(thread, base, page.clone(), None).unwrap();
+    }
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.read_page(thread, None).unwrap().markdown, page);
+    assert!(store.expired_attachments(true).unwrap().is_empty());
+    assert_eq!(store.page_attachment(thread, id).unwrap(), file);
+}
+
+#[test]
 fn pages_stay_out_of_replay_and_are_deleted_with_the_thread() {
     let mut store = Store::in_memory().unwrap();
     let gone = World::new();

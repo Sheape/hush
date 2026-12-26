@@ -1,48 +1,18 @@
-use super::{media, table};
+pub use hush_protocol::page::markdown::Kind;
+use hush_protocol::page::markdown::{
+    closes, fence, first_line, heading, is_divider, is_raw, is_underline, item, starts_block, take,
+};
 use std::{collections::HashMap, ops::Range};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Kind {
-    Text,
-    Heading(u8),
-    Bullet,
-    Number,
-    Task(bool),
-    Quote,
-    Code,
-    Raw,
-    Divider,
-    Table,
-    Media,
-}
-
-impl Kind {
-    pub fn is_list(self) -> bool {
-        matches!(self, Self::Bullet | Self::Number | Self::Task(_))
-    }
-
-    pub fn has_words(self) -> bool {
-        !matches!(self, Self::Divider | Self::Table | Self::Media)
-    }
-
-    pub fn is_rich(self) -> bool {
-        self.has_words() && !self.is_verbatim()
-    }
-
-    pub fn is_verbatim(self) -> bool {
-        matches!(self, Self::Code | Self::Raw)
-    }
-
-    fn marker(self) -> String {
-        match self {
-            Self::Heading(level) => format!("{} ", "#".repeat(level.into())),
-            Self::Bullet => "- ".into(),
-            Self::Number => "1. ".into(),
-            Self::Task(false) => "- [ ] ".into(),
-            Self::Task(true) => "- [x] ".into(),
-            Self::Quote => "> ".into(),
-            _ => String::new(),
-        }
+fn marker(kind: Kind) -> String {
+    match kind {
+        Kind::Heading(level) => format!("{} ", "#".repeat(level.into())),
+        Kind::Bullet => "- ".into(),
+        Kind::Number => "1. ".into(),
+        Kind::Task(false) => "- [ ] ".into(),
+        Kind::Task(true) => "- [x] ".into(),
+        Kind::Quote => "> ".into(),
+        _ => String::new(),
     }
 }
 
@@ -92,7 +62,7 @@ impl Block {
             depth,
             gap: String::new(),
             source: String::new(),
-            prefix: kind.marker(),
+            prefix: marker(kind),
         };
         block.write(body, "");
         block
@@ -192,7 +162,7 @@ impl Block {
 
     fn write(&mut self, body: &str, language: &str) {
         if matches!(self.kind, Kind::Heading(_)) && !self.prefix.contains('#') {
-            self.prefix.push_str(&self.kind.marker());
+            self.prefix.push_str(&marker(self.kind));
         }
         if !self.prefix.is_empty() && !self.prefix.ends_with([' ', '\t']) {
             self.prefix.push(' ');
@@ -454,7 +424,7 @@ impl Doc {
 
     pub fn set_kind(&mut self, ix: usize, kind: Kind, body: &str) {
         let block = &mut self.blocks[ix];
-        block.prefix = format!("{}{}", block.indent(), kind.marker());
+        block.prefix = format!("{}{}", block.indent(), marker(kind));
         block.kind = kind;
         block.write(body, "");
         self.mend(ix..ix + 1);
@@ -821,10 +791,6 @@ fn keep_ids(old: &[Block], new: &mut [Block]) {
     pair(&old[from..], &mut new[to..]);
 }
 
-fn first_line(text: &str) -> &str {
-    text.split('\n').next().unwrap_or_default()
-}
-
 fn columns(indent: &str) -> usize {
     let width = |columns, letter| match letter {
         '\t' => columns / 4 * 4 + 4,
@@ -841,180 +807,6 @@ fn trim(source: &str, range: Range<usize>) -> Range<usize> {
 
 fn is_callout(line: &str) -> bool {
     line.starts_with("[!") && line.ends_with(']')
-}
-
-fn fence(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    let letter = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let len = line.len() - line.trim_start_matches(letter).len();
-    let fits = len >= 3 && !(letter == '`' && line[len..].contains('`'));
-    fits.then_some(&line[..len])
-}
-
-fn closes(line: &str, source: &str) -> bool {
-    let line = line.trim();
-    fence(first_line(source)).is_some_and(|open| {
-        line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty()
-    })
-}
-
-fn is_divider(line: &str) -> bool {
-    let line = line.trim();
-    let sign = line.chars().next().filter(|c| matches!(c, '-' | '*' | '_'));
-    sign.is_some_and(|sign| {
-        line.chars().all(|c| c == sign || c == ' ') && line.matches(sign).count() >= 3
-    })
-}
-
-fn is_underline(line: &str) -> bool {
-    let line = line.trim();
-    let all = |sign| line.len() > 1 && line.chars().all(|c| c == sign);
-    all('=') || all('-')
-}
-
-fn heading(line: &str) -> Option<u8> {
-    let level = line.len() - line.trim_start_matches('#').len();
-    let rest = &line[level..];
-    ((1..=6).contains(&level) && (rest.is_empty() || rest.starts_with(' '))).then_some(level as u8)
-}
-
-fn item(line: &str) -> Option<(usize, Kind)> {
-    if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
-        let rest = match rest.strip_prefix(' ') {
-            Some(rest) => rest,
-            None => return rest.is_empty().then_some((1, Kind::Bullet)),
-        };
-        return Some(match rest.get(..3) {
-            Some("[ ]") if rest[3..].is_empty() || rest[3..].starts_with(' ') => {
-                (5 + usize::from(rest.len() > 3), Kind::Task(false))
-            }
-            Some("[x]" | "[X]") if rest[3..].is_empty() || rest[3..].starts_with(' ') => {
-                (5 + usize::from(rest.len() > 3), Kind::Task(true))
-            }
-            _ => (2, Kind::Bullet),
-        });
-    }
-    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let rest = line[digits..].strip_prefix(['.', ')'])?;
-    let spaced = rest.is_empty() || rest.starts_with(' ');
-    ((1..=9).contains(&digits) && spaced)
-        .then_some((digits + 1 + usize::from(!rest.is_empty()), Kind::Number))
-}
-
-fn is_raw(line: &str) -> bool {
-    let html = line.strip_prefix('<').is_some_and(|rest| {
-        let name = rest.trim_start_matches(['/', '!']);
-        let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '-');
-        let after = end.and_then(|end| name[end..].chars().next());
-        let named = name.starts_with(|c: char| c.is_ascii_alphabetic());
-        (named && matches!(after, Some('>' | ' ' | '/') | None)) || rest.starts_with("!--")
-    });
-    let definition = line.starts_with('[')
-        && line
-            .find("]:")
-            .is_some_and(|at| at > 1 && !line[1..at].contains(']'));
-    html || definition
-}
-
-fn starts_block(line: &str, in_list: bool) -> bool {
-    let line = line.trim_start();
-    fence(line).is_some()
-        || heading(line).is_some()
-        || is_divider(line)
-        || line.starts_with('>')
-        || is_raw(line)
-        || media::is(line.trim_end())
-        || match item(line) {
-            Some((marker, Kind::Number)) => in_list || marker < 5,
-            other => other.is_some(),
-        }
-}
-
-fn table(text: &str) -> Option<usize> {
-    let first = first_line(text);
-    let rule = first_line(text.get(first.len() + 1..)?).trim();
-    if !rule.contains('|') || !rule.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-        return None;
-    }
-    let columns = rule.split('|').filter(|column| !column.trim().is_empty());
-    if item(rule).is_some() && columns.count() < 2 {
-        return None;
-    }
-    let indent = first.len() - first.trim_start_matches([' ', '\t']).len();
-    let mut plain = String::new();
-    for line in text.split('\n').take_while(|line| !line.trim().is_empty()) {
-        let spaces = line.len() - line.trim_start_matches([' ', '\t']).len();
-        plain.extend([&line[spaces.min(indent)..], "\n"]);
-    }
-    let rows = plain[..table::length(&plain)?].split('\n').count();
-    Some(
-        text.split('\n')
-            .take(rows)
-            .map(|line| line.len() + 1)
-            .sum::<usize>()
-            - 1,
-    )
-}
-
-fn take(text: &str) -> (usize, Kind, usize) {
-    let first = first_line(text).trim_end_matches('\r');
-    let line = first.trim_start_matches([' ', '\t']);
-    let lines = |keep: &mut dyn FnMut(&str) -> bool| {
-        let mut len = first_line(text).len();
-        while let Some(rest) = text[len..].strip_prefix('\n') {
-            let next = first_line(rest);
-            if !keep(next) {
-                break;
-            }
-            len += 1 + next.len();
-        }
-        len
-    };
-    let one = first_line(text).len();
-    if fence(line).is_some() {
-        let mut open = true;
-        let len = lines(&mut |next| std::mem::replace(&mut open, !closes(next, line)));
-        return (len, Kind::Code, 0);
-    }
-    if let Some(len) = table(text) {
-        return (len, Kind::Table, 0);
-    }
-    if is_divider(line) {
-        return (one, Kind::Divider, 0);
-    }
-    if let Some(level) = heading(line) {
-        let marker = (usize::from(level) + 1).min(line.len());
-        return (one, Kind::Heading(level), marker);
-    }
-    if is_raw(line) {
-        return (lines(&mut |next| !next.trim().is_empty()), Kind::Raw, 0);
-    }
-    if media::is(line.trim_end()) {
-        return (one, Kind::Media, 0);
-    }
-    if let Some(rest) = line.strip_prefix('>') {
-        let len = lines(&mut |next| next.trim_start().starts_with('>'));
-        return (len, Kind::Quote, 1 + usize::from(rest.starts_with(' ')));
-    }
-    let (marker, kind) = item(line).unwrap_or((0, Kind::Text));
-    let mut at = one;
-    let mut underline = None;
-    let len = lines(&mut |next| {
-        if underline.is_some() || next.trim().is_empty() {
-            return false;
-        }
-        if kind == Kind::Text && is_underline(next) {
-            underline = Some(if next.trim().starts_with('=') { 1 } else { 2 });
-            return true;
-        }
-        let rest = &text[at + 1..];
-        at += 1 + next.len();
-        !starts_block(next, kind.is_list()) && table(rest).is_none()
-    });
-    match underline {
-        Some(level) => (len, Kind::Heading(level), 0),
-        None => (len, kind, marker),
-    }
 }
 
 fn escape(line: &str, below: bool, marker: &str) -> String {

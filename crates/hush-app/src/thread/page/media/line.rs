@@ -1,5 +1,5 @@
 use hush_core::ids::AttachmentId;
-use hush_protocol::page::{MEDIA_SCHEME, attachment_target};
+use hush_protocol::page::{MEDIA_SCHEME, MediaLine, MediaTarget};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -17,26 +17,15 @@ pub struct Line {
 
 impl Line {
     pub fn read(text: &str) -> Option<Self> {
-        let text = text.trim();
-        let picture = text.starts_with('!');
-        let rest = text.strip_prefix('!').unwrap_or(text).strip_prefix('[')?;
-        let close = closing(rest)?;
-        let (words, tail) = rest.split_at(close);
-        let target = if let Some((id, "")) = attachment_target(tail) {
-            Target::Stored(id)
-        } else {
-            let inside = tail.strip_prefix("](")?.strip_suffix(')')?;
-            let address = address(inside)?;
-            if !picture && !address.starts_with(MEDIA_SCHEME) {
-                return None;
-            }
-            Target::Elsewhere(address.into())
-        };
-        (!text.contains('\n')).then(|| Self {
-            words: plain(words),
-            target,
-            picture,
-            tail: tail.into(),
+        let line = MediaLine::read(text)?;
+        Some(Self {
+            words: plain(line.words),
+            target: match line.target {
+                MediaTarget::Stored(id) => Target::Stored(id),
+                MediaTarget::Elsewhere(address) => Target::Elsewhere(address.into()),
+            },
+            picture: line.picture,
+            tail: line.tail.into(),
         })
     }
 
@@ -53,48 +42,6 @@ impl Line {
         let bang = if self.picture { "!" } else { "" };
         format!("{bang}[{}{}", escaped(&self.words), self.tail)
     }
-}
-
-fn closing(text: &str) -> Option<usize> {
-    let mut depth = 0;
-    let mut chars = text.char_indices();
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '\\' => _ = chars.next(),
-            '[' => depth += 1,
-            ']' if depth == 0 => return Some(at),
-            ']' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
-}
-
-fn address(inside: &str) -> Option<&str> {
-    let inside = inside.trim();
-    let (address, title) = match inside.strip_prefix('<') {
-        Some(rest) => rest.split_once('>')?,
-        None => inside.split_at(inside.find(char::is_whitespace).unwrap_or(inside.len())),
-    };
-    let mut depth = 0;
-    for c in address.chars() {
-        depth += match c {
-            '(' => 1,
-            ')' => -1,
-            _ => 0,
-        };
-        if depth < 0 {
-            return None;
-        }
-    }
-    let title = title.trim();
-    let quoted = ['"', '\''].iter().any(|quote| {
-        let words = title
-            .strip_prefix(*quote)
-            .and_then(|t| t.strip_suffix(*quote));
-        words.is_some_and(|words| !words.contains(*quote))
-    });
-    (!address.is_empty() && depth == 0 && (title.is_empty() || quoted)).then_some(address)
 }
 
 fn plain(words: &str) -> String {

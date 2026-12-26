@@ -25,6 +25,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
+#[cfg(all(test, feature = "shots"))]
 pub use grid::length;
 use grid::{Align, Grid};
 use std::ops::Range;

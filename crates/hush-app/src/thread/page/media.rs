@@ -33,10 +33,6 @@ use std::{
 
 const BY_ITSELF: u64 = 20 << 20;
 
-pub fn is(line: &str) -> bool {
-    Line::read(line).is_some()
-}
-
 pub struct Media {
     thread: ThreadId,
     source: String,
