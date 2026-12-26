@@ -22,7 +22,7 @@ use gpui_kit::{
     *,
 };
 use hush_core::ids::ItemId;
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 pub(super) type Id = (ItemId, usize);
 
@@ -37,7 +37,7 @@ pub(super) struct Note {
     /// Where the passage is now, if it still is there.
     pub range: Option<Range<usize>>,
     /// What the suggestion changes.
-    change: Option<Words>,
+    change: Option<Rc<Words>>,
 }
 
 impl Note {
@@ -54,8 +54,15 @@ impl Note {
 impl ThreadPage {
     /// Bring the notes in line with the messages and the text.
     pub(super) fn take_notes(&mut self, cx: &mut Context<Self>) {
+        if self.refresh_notes(cx) {
+            self.mark(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn refresh_notes(&mut self, cx: &App) -> bool {
         if !self.is_ready() {
-            return;
+            return false;
         }
         let text = self.text(cx);
         let latest = self.theirs.as_ref().unwrap_or(&self.page);
@@ -82,7 +89,9 @@ impl ThreadPage {
                     }
                     let known = self.notes.iter().find(|n| n.question == question);
                     let known = known.and_then(|note| note.change.clone());
-                    Some(known.unwrap_or_else(|| word_diff::compare(&question.passage.text, new)))
+                    Some(known.unwrap_or_else(|| {
+                        Rc::new(word_diff::compare(&question.passage.text, new))
+                    }))
                 }
                 // Nothing came of it, and the passage moved on.
                 Answer::Said(_) | Answer::None if range.is_none() => continue,
@@ -99,11 +108,11 @@ impl ThreadPage {
         }
         drop(fleet);
         notes.sort_by_key(|note| note.range.as_ref().map(|range| range.start));
-        if notes != self.notes {
-            self.notes = notes;
-            self.mark(cx);
-            cx.notify();
+        if notes == self.notes {
+            return false;
         }
+        self.notes = notes;
+        true
     }
 
     fn dismiss(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {

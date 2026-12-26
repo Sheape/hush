@@ -262,7 +262,7 @@ impl ThreadPage {
     }
 
     fn show_menu(&mut self, what: For, place: Point<Pixels>, cx: &mut Context<Self>) {
-        self.link = None;
+        self.dismiss_link(cx);
         self.menu = Some(Menu {
             what,
             query: String::new(),

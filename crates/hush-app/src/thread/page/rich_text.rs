@@ -175,12 +175,8 @@ impl RichText {
         let input = self.input.read(cx);
         let at = |offset| moved(offset, &self.rich.text, &rich.text);
         let selected = input.selected_range();
-        self.put(
-            rich.clone(),
-            at(selected.start)..at(selected.end),
-            window,
-            cx,
-        );
+        let selection = at(selected.start)..at(selected.end);
+        self.put(rich, selection, window, cx);
         self.typed = None;
     }
 

@@ -355,11 +355,14 @@ impl ThreadPage {
     /// Everything that follows from the page being another.
     fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.text = self.doc.source().into();
+        self.text_changed(window, cx);
+    }
+
+    fn text_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.unsaved = self.theirs.is_some() || self.text != self.page.markdown;
         self.difference = None;
         self.save_soon(window, cx);
-        self.take_notes(cx);
-        if !self.notes.is_empty() || self.link.is_some() {
+        if self.refresh_notes(cx) || !self.notes.is_empty() || self.link.is_some() {
             self.mark(cx);
         }
         cx.notify();
@@ -376,15 +379,16 @@ impl ThreadPage {
             let here = self.here();
             let writes = self.focus.contains_focused(window, cx) && !self.formatted;
             self.menu = None;
-            self.link = None;
+            self.dismiss_link(cx);
             self.doc.adopt(&text);
+            self.text = text;
             self.refresh(window, cx);
             if writes && self.here().is_none() {
                 let ix = here.unwrap_or(0).min(self.blocks() - 1);
                 self.go(ix, To::End, window, cx);
             }
         }
-        self.edited(window, cx);
+        self.text_changed(window, cx);
     }
 
     /// Put other Markdown in the place of a part of the page.
@@ -514,7 +518,7 @@ impl ThreadPage {
         }
         self.formatted = !self.formatted;
         self.menu = None;
-        self.link = None;
+        self.dismiss_link(cx);
         self.chosen = None;
         self.set_reading(self.formatted, cx);
         self.follow = true;
@@ -532,26 +536,23 @@ impl ThreadPage {
     }
 
     fn mark_block(&self, ix: usize, words: &Entity<RichText>, cx: &mut Context<Self>) {
-        let place = if self.notes.is_empty() {
-            0..0
-        } else {
-            self.doc.place(ix)
-        };
-        let here = self.notes.iter().filter_map(|note| {
-            let range = note.range.clone()?;
-            (range.start < place.end && range.end > place.start).then_some((range, note.color(cx)))
-        });
-        let here: Vec<_> = here.collect();
-        let marks = match here.is_empty() {
-            true => Vec::new(),
-            false => {
-                let map = Map::new(&self.doc, ix);
-                let place = |(range, color)| Some((map.as_ref()?.words(&range)?, color));
-                here.into_iter().filter_map(place).collect()
+        let mut marks = Vec::new();
+        if !self.notes.is_empty() {
+            let place = self.doc.place(ix);
+            let mut map = None;
+            for note in &self.notes {
+                let Some(range) = &note.range else { continue };
+                if range.start >= place.end {
+                    break;
+                }
+                if range.end > place.start {
+                    let map = map.get_or_insert_with(|| Map::new(&self.doc, ix));
+                    if let Some(words) = map.as_ref().and_then(|m| m.words(range)) {
+                        marks.push((words, note.color(cx)));
+                    }
+                }
             }
-        };
-        let mut marks: Vec<_> = marks;
-        // They are not selected while the address is written.
+        }
         if let Some(link) = self.link.as_ref().filter(|link| link.is_for(words)) {
             marks.push((link.words(), cx.theme().primary));
         }

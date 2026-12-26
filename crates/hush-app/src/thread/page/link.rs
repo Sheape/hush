@@ -78,11 +78,16 @@ impl ThreadPage {
         true
     }
 
+    pub(super) fn dismiss_link(&mut self, cx: &mut Context<Self>) -> Option<Link> {
+        let link = self.link.take()?;
+        self.mark(cx);
+        Some(link)
+    }
+
     fn set_link(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(link) = self.link.take() else {
+        let Some(link) = self.dismiss_link(cx) else {
             return;
         };
-        self.mark(cx);
         let address = whole(&link.address.read(cx).value());
         link.field.update(cx, |field, cx| {
             // Someone may have changed the words meanwhile.
@@ -97,8 +102,7 @@ impl ThreadPage {
     }
 
     fn close_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(link) = self.link.take() {
-            self.mark(cx);
+        if let Some(link) = self.dismiss_link(cx) {
             link.field.update(cx, |field, cx| field.focus(window, cx));
             cx.notify();
         }

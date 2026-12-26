@@ -173,10 +173,11 @@ impl ThreadPage {
         }
         self.past.trim();
         self.menu = None;
-        self.link = None;
+        self.dismiss_link(cx);
         self.doc.adopt(&text);
+        self.text = text;
         self.refresh(window, cx);
-        self.edited(window, cx);
+        self.text_changed(window, cx);
         self.go_to(step.spot, window, cx);
     }
 }
