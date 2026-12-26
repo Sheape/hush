@@ -320,7 +320,7 @@ fn scenes() -> Vec<(String, Scene)> {
             "draft".into(),
             Box::new(|stage| {
                 show(stage, "team");
-                let png = include_bytes!("../../../docs/design/avatars.png");
+                let png = include_bytes!("fixtures/avatars.png");
                 let image = Image::from_bytes(ImageFormat::Png, png.to_vec());
                 stage.act(|window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_image(&image));
