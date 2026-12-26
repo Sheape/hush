@@ -3,7 +3,7 @@ use gpui_kit::{App, Global};
 use hush_core::{
     agent::AgentStatus,
     fleet::JobState,
-    ids::{AgentId, ThreadId},
+    ids::{AgentId, RequestId, ThreadId},
     project::WorkspaceKind,
     request::RequestBody,
     time::Timestamp,
@@ -16,7 +16,7 @@ use std::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboxKind {
-    Request,
+    Request(RequestId),
     Change,
     Report,
     Blocked,
@@ -44,30 +44,35 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_global(ReadThrough(prefs::get(READ_THROUGH, cx)));
 }
 
-fn visit(cx: &App, mut see: impl FnMut(ThreadId, AgentId, Timestamp, InboxKind, &str, &str, bool)) {
+enum Detail<'a> {
+    Request(&'a RequestBody),
+    Text(&'a str),
+}
+
+fn visit(
+    cx: &App,
+    mut see: impl FnMut(ThreadId, AgentId, Timestamp, InboxKind, &str, Detail<'_>, bool),
+) {
     let fleet = cx.fleet();
-    let read = &cx.global::<ReadThrough>().0;
-    let mut post = |thread, agent, at, kind, title: &str, detail: &str| {
-        let unread = kind == InboxKind::Request || read.get(&thread).is_none_or(|last| at > *last);
-        see(thread, agent, at, kind, title, detail, unread);
-    };
     for request in fleet.requests() {
         let Some(thread) = fleet.thread(request.thread) else {
             continue;
         };
-        let detail = match request.body {
-            RequestBody::Approval { .. } => "Review the requested action",
-            RequestBody::Question { .. } => "An agent has a question",
-        };
-        post(
+        see(
             thread.id,
             request.agent,
             request.at,
-            InboxKind::Request,
+            InboxKind::Request(request.id),
             &thread.title,
-            detail,
+            Detail::Request(&request.body),
+            true,
         );
     }
+    let read = &cx.global::<ReadThrough>().0;
+    let mut post = |thread, agent, at, kind, title: &str, detail: &str| {
+        let unread = read.get(&thread).is_none_or(|last| at > *last);
+        see(thread, agent, at, kind, title, Detail::Text(detail), unread);
+    };
     let experiments: BTreeSet<_> = fleet
         .projects()
         .filter(|p| !p.archived && p.workspace == Some(WorkspaceKind::Experiment))
@@ -143,7 +148,16 @@ pub fn inbox_items(cx: &App) -> Vec<InboxItem> {
             kind,
             unread,
             title: title.into(),
-            detail: detail.into(),
+            detail: match detail {
+                Detail::Text(text) => text.into(),
+                Detail::Request(RequestBody::Approval { title, .. }) => {
+                    format!("Wants your OK: {title}")
+                }
+                Detail::Request(RequestBody::Question { questions }) => questions
+                    .first()
+                    .map(|q| q.text.clone())
+                    .unwrap_or_else(|| "An agent has a question".into()),
+            },
         });
     });
     items.sort_by_key(|item| Reverse(item.at));
@@ -160,7 +174,7 @@ pub fn mark_read(cx: &mut App) {
     let current = &cx.global::<ReadThrough>().0;
     let mut read = current.clone();
     visit(cx, |thread, _, at, kind, _, _, unread| {
-        if unread && kind != InboxKind::Request {
+        if unread && !matches!(kind, InboxKind::Request(_)) {
             let latest = read.entry(thread).or_default();
             *latest = at.max(*latest);
         }

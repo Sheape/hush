@@ -474,14 +474,62 @@ fn the_inbox_leads_to_what_waits_and_forgets_what_was_seen() {
             always: None,
         },
     };
-    let at = request.at;
+    let id = request.id;
     desk.happen(Event::RequestOpened { request });
     assert_eq!(desk.read(|cx| inbox_count(cx)), left + 1);
     desk.go(Route::Inbox);
-    let agent = desk.lead(thread).id.as_uuid().as_u128() as u64;
-    let id = agent ^ (at.0 as u64).rotate_left(20) ^ InboxKind::Request as u64;
-    desk.click(("inbox", id));
+    desk.click(id.as_uuid());
     assert_eq!(desk.here(), Route::Thread(thread));
+}
+
+#[test]
+fn the_inbox_opens_the_chosen_simultaneous_request_without_answering() {
+    let mut desk = Desk::new();
+    let (_, thread) = desk.begin(Route::Assistant, "Build the crab");
+    let agent = desk.lead(thread).id;
+    let at = Timestamp::now();
+    let [first, second] = [RequestId::new(), RequestId::new()];
+    desk.go(Route::Inbox);
+    for (id, title) in [(first, "make crab"), (second, "make test")] {
+        let request = Request {
+            id,
+            agent,
+            thread,
+            at,
+            item: None,
+            body: RequestBody::Approval {
+                title: title.into(),
+                detail: None,
+                always: Some(title.into()),
+            },
+        };
+        desk.happen(Event::RequestOpened { request });
+        desk.act(|window, _| {
+            let row = window.find(id.as_uuid());
+            assert!(
+                row.label()
+                    .unwrap()
+                    .ends_with(&format!("Wants your OK: {title}"))
+            );
+        });
+    }
+    desk.click(second.as_uuid());
+    assert_eq!(desk.here(), Route::Thread(thread));
+    desk.act(|window, _| {
+        assert_eq!(
+            window.find("always-covers").label(),
+            Some("Always allow: make test")
+        );
+    });
+    assert!(
+        !demo::heard()
+            .iter()
+            .any(|ask| matches!(ask, Ask::Answer { .. }))
+    );
+    assert_eq!(
+        desk.read(|cx| cx.fleet().thread_requests(thread).count()),
+        2
+    );
 }
 
 #[test]

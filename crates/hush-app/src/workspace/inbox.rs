@@ -20,7 +20,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use hush_core::{request::RequestBody, time::Timestamp};
+use hush_core::time::Timestamp;
 use jiff::{ToSpan as _, ZonedDateTime, civil::Date, tz::TimeZone};
 
 const WIDTH: Pixels = px(812.);
@@ -73,7 +73,6 @@ impl Inbox {
             .map(|project| project.name.clone());
         let name = agent.map(|agent| agent.persona.name.clone());
         let from: Vec<String> = name.into_iter().chain(place).collect();
-        let detail = asked(item, cx).unwrap_or_else(|| item.detail.clone());
         let online = thread.is_some_and(|thread| thread.online);
         let face = match agent {
             Some(agent) => AgentAvatar::new(&agent)
@@ -81,14 +80,18 @@ impl Inbox {
                 .into_any_element(),
             None => div().size(px(28.)).into_any_element(),
         };
-        let id = (item.agent.as_uuid().as_u128() as u64)
-            ^ (item.at.0 as u64).rotate_left(20)
-            ^ item.kind as u64;
-        let (thread, agent) = (item.thread, item.agent);
+        let thread = item.thread;
+        let (id, spot) = match item.kind {
+            InboxKind::Request(id) => (ElementId::Uuid(id.as_uuid()), Spot::Request(id)),
+            _ => (
+                format!("inbox-{}-{}-{:?}", item.agent, item.at.0, item.kind).into(),
+                Spot::Agent(item.agent),
+            ),
+        };
         let muted = cx.theme().muted_foreground;
         let edge = cx.theme().primary.opacity(0.5);
-        let label = format!("{action}: {}. {detail}", item.title);
-        chrome::pressable(("inbox", id), label, cx)
+        let label = format!("{action}: {}. {}", item.title, item.detail);
+        chrome::pressable(id.clone(), label, cx)
             .w_full()
             .min_w_0()
             .items_start()
@@ -119,7 +122,7 @@ impl Inbox {
                             .when(item.unread, |this| {
                                 this.child(
                                     div()
-                                        .id(("unread", id))
+                                        .id((id, "unread"))
                                         .test_support()
                                         .flex_none()
                                         .size(px(7.))
@@ -128,7 +131,7 @@ impl Inbox {
                                 )
                             }),
                     )
-                    .child(div().line_clamp(3).child(detail))
+                    .child(div().line_clamp(3).child(item.detail.clone()))
                     .child(
                         div()
                             .truncate()
@@ -156,28 +159,14 @@ impl Inbox {
                             .child(Icon::new(IconName::ArrowRight).size(px(13.))),
                     ),
             )
-            .on_click(move |_, _, cx| nav::go_to(thread, Spot::Agent(agent), cx))
-    }
-}
-
-/// What the agent wants to do or know, in its own words.
-fn asked(item: &InboxItem, cx: &App) -> Option<String> {
-    if item.kind != InboxKind::Request {
-        return None;
-    }
-    let fleet = cx.fleet();
-    let mut requests = fleet.thread_requests(item.thread);
-    let request = requests.find(|r| r.agent == item.agent && r.at == item.at)?;
-    match &request.body {
-        RequestBody::Approval { title, .. } => Some(format!("Wants your OK: {title}")),
-        RequestBody::Question { questions } => questions.first().map(|q| q.text.clone()),
+            .on_click(move |_, _, cx| nav::go_to(thread, spot, cx))
     }
 }
 
 fn look(kind: InboxKind, cx: &App) -> (IconName, Hsla, &'static str) {
     let hush = cx.hush();
     match kind {
-        InboxKind::Request => (IconName::MessageSquareDot, hush.waiting, "Answer"),
+        InboxKind::Request(_) => (IconName::MessageSquareDot, hush.waiting, "Answer"),
         InboxKind::Blocked => (IconName::TriangleAlert, hush.waiting, "Unblock"),
         InboxKind::Failed => (IconName::CircleX, hush.failed, "See why"),
         InboxKind::Change => (IconName::Droplet, hush.done, "Open"),
@@ -208,7 +197,7 @@ impl Render for Inbox {
         let today = moment(Timestamp::now(), &zone).date();
         let (asks, rest): (Vec<_>, Vec<_>) = items
             .into_iter()
-            .partition(|item| item.kind == InboxKind::Request);
+            .partition(|item| matches!(item.kind, InboxKind::Request(_)));
         let news = rest.iter().any(|item| item.unread);
         let empty = asks.is_empty() && rest.is_empty();
         let more = rest.len().saturating_sub(self.shown);

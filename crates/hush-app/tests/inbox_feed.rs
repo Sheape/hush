@@ -32,7 +32,7 @@ async fn only_new_results_and_pending_decisions_count(cx: &mut TestAppContext) {
         assert!(
             inbox_items(cx)
                 .iter()
-                .all(|i| i.unread == (i.kind == InboxKind::Request))
+                .all(|i| i.unread == matches!(i.kind, InboxKind::Request(_)))
         );
         let (owner, mut thread) = {
             let fleet = cx.fleet();
