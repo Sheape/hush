@@ -382,7 +382,10 @@ impl NewThreadView {
         let machines: Vec<Machine> = {
             let fleet = cx.fleet();
             let mut machines: BTreeMap<DaemonId, Machine> = BTreeMap::new();
-            for project in fleet.projects().filter(|p| !p.archived && p.online && p.workspace.is_none()) {
+            for project in fleet
+                .projects()
+                .filter(|p| !p.archived && p.online && p.workspace.is_none())
+            {
                 let machine = machines.entry(project.daemon).or_insert_with(|| {
                     let machine = fleet.machine_of(project.daemon);
                     let name = machine.map_or("This machine".into(), |m| m.name.clone());
@@ -651,7 +654,11 @@ const WIDTH: Pixels = px(784.);
 fn usual_project(cx: &App) -> Option<ProjectId> {
     let remembered: Remembered = prefs::get(REMEMBERED, cx);
     let fleet = cx.fleet();
-    let open = |id: &ProjectId| fleet.project(*id).is_some_and(|p| p.online && !p.archived && p.workspace.is_none());
+    let open = |id: &ProjectId| {
+        fleet
+            .project(*id)
+            .is_some_and(|p| p.online && !p.archived && p.workspace.is_none())
+    };
     let recent = || {
         let threads = fleet.threads().filter(|t| open(&t.project));
         threads.max_by_key(|t| t.updated_at).map(|t| t.project)

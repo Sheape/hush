@@ -1057,7 +1057,10 @@ fn blank_project_forms_are_released_and_unfinished_setups_survive_navigation() {
     desk.click("start");
     let (target, mode, prompt, _) = created().unwrap();
     assert_eq!(target, project);
-    assert!(matches!(mode, Orchestration::ReviewLoop { max_rounds: 2, .. }));
+    assert!(matches!(
+        mode,
+        Orchestration::ReviewLoop { max_rounds: 2, .. }
+    ));
     assert_eq!(prompt, "Check the release");
 }
 
