@@ -227,10 +227,33 @@ async fn everything_that_can_be_pressed_is_large_enough_and_on_screen(cx: &mut T
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The composer's row on narrow and wide phones, with text as large as Android and hush
+/// Every answer to a request can be brought on screen above the field.
+fn can_answer(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    let answers = ["allow", "always-allow", "deny", "deny-with-reason"];
+    let mut seen = [false; 4];
+    for _ in 0..30 {
+        cx.update_window(window, |_, window, cx| {
+            let below = window.find("composer").bounds().top();
+            let card = window.find("request").bounds();
+            for (id, seen) in answers.iter().zip(&mut seen) {
+                let answer = window.find(*id).bounds();
+                *seen |= answer.top() >= card.top()
+                    && answer.bottom() <= card.bottom().min(below)
+                    && answer.right() <= card.right();
+            }
+            let down = ScrollDelta::Pixels(point(px(0.), px(-90.)));
+            window.scroll("request", down, cx);
+        })
+        .unwrap();
+        draw(window, cx);
+    }
+    seen.iter().all(|seen| *seen)
+}
+
+/// The tabs, and the composer's row, on narrow and wide phones, with text as large as Android and hush
 /// together make it.
 #[gpui_kit::test]
-async fn every_phone_has_room_to_choose_stop_and_send(cx: &mut TestAppContext) {
+async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppContext) {
     let window = open(cx).await;
     let mut wrong = Vec::new();
     let mut plans = Vec::new();
@@ -247,8 +270,19 @@ async fn every_phone_has_room_to_choose_stop_and_send(cx: &mut TestAppContext) {
                 cx.global_mut::<Touch>().text_scale = scale;
                 theme::set_text_size(text, cx);
             });
+            cx.update(|cx| nav::go(Route::Threads, cx));
+            draw(window, cx);
+            let mut tabs = pressable(window, cx);
+            tabs.retain(|e| e.path().contains(&"tabs".into()));
+            let shown = tabs.iter().filter(|e| e.bounds().right() <= px(width));
+            if shown.count() != 4 {
+                wrong.push(format!("the tabs at {width}, {text:?} x {scale}"));
+            }
             for page in ["thread", "busy", "lanes", "team", "pipeline", "solo"] {
                 go(page, window, cx);
+                if page == "thread" && !can_answer(window, cx) {
+                    wrong.push(format!("no answer at {width}, {text:?} x {scale}"));
+                }
                 let at = format!("{page} at {width}, {text:?} x {scale}");
                 let field = cx
                     .update_window(window, |_, window, _| window.find("composer").bounds())
@@ -260,7 +294,7 @@ async fn every_phone_has_room_to_choose_stop_and_send(cx: &mut TestAppContext) {
                     row.find(|(label, _)| label.contains(part)).map(|(_, b)| b)
                 };
                 let model = row.iter().find(|e| e.path().contains(&"spec".into()));
-                if named("Send").is_none() || model.is_none_or(|m| m.bounds().size.width < px(60.))
+                if named("Send").is_none() || model.is_none_or(|m| m.bounds().size.width < px(80.))
                 {
                     wrong.push(format!("{at}: no room for Send or the model"));
                 }
@@ -288,7 +322,7 @@ async fn every_phone_has_room_to_choose_stop_and_send(cx: &mut TestAppContext) {
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
     // What is left of the plan gives way first, and only where it has to.
-    assert!(plans.contains(&("busy", 411, TextSize::Normal, 1.)));
+    assert!(plans.contains(&("busy", 480, TextSize::Normal, 1.)));
     assert!(!plans.contains(&("busy", 320, TextSize::Largest, 2.)));
 }
 

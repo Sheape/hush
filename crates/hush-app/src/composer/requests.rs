@@ -36,7 +36,7 @@ pub struct Requests {
     /// Something above or in the open request changed, so bring it back into view.
     room: Pixels,
     reveal: bool,
-    _answers: BTreeMap<RequestId, Subscription>,
+    _answers: BTreeMap<RequestId, [Subscription; 2]>,
     _changes: Subscription,
 }
 
@@ -88,8 +88,9 @@ impl Requests {
             let room = self.room;
             let card = known.remove(&id).unwrap_or_else(|| {
                 let card = cx.new(|cx| Card::new(request, room, window, cx));
-                self._answers
-                    .insert(id, cx.subscribe(&card, |_, _, Answered, cx| cx.notify()));
+                let answered = cx.subscribe(&card, |_, _, Answered, cx| cx.notify());
+                let changed = cx.observe(&card, |_, _, cx| cx.notify());
+                self._answers.insert(id, [answered, changed]);
                 card
             });
             self.cards.push((id, card));
@@ -254,6 +255,17 @@ impl Render for Requests {
         let shade = BoxShadow::new(px(0.), px(8.), cx.theme().background)
             .blur_radius(px(12.))
             .spread_radius(px(6.));
+        let moves = |scroll: &ScrollHandle| scroll.max_offset().y > px(1.);
+        let scrolls = moves(&self.scroll);
+        let (this, scroll) = (cx.weak_entity(), self.scroll.clone());
+        let look = canvas(
+            move |_, _, cx| {
+                if moves(&scroll) != scrolls {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
+            },
+            |_, (), _, _| {},
+        );
         // In a small window the requests scroll, and the message below stays in reach.
         v_flex()
             .id("requests")
@@ -262,7 +274,12 @@ impl Render for Requests {
             .rounded(px(20.))
             .shadow(vec![shade])
             // They float over the transcript, which must not hear their clicks.
-            .block_mouse_except_scroll()
+            // A wheel moves the transcript, unless something here can move: a row below that
+            // scrolls sideways would take it first.
+            .map(|this| match scrolls || card.read(cx).scrolls() {
+                true => this.occlude(),
+                false => this.block_mouse_except_scroll(),
+            })
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .gap_1()
@@ -278,7 +295,8 @@ impl Render for Requests {
                 )
             })
             .children(lines)
-            .child(div().flex_none().child(card))
+            .child(div().flex_none().child(card.clone()))
+            .child(look.absolute().size_0())
             .test_support()
             .into_any_element()
     }

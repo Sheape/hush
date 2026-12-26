@@ -59,6 +59,7 @@ pub struct Card {
     /// How tall it may be.
     room: Pixels,
     details: ScrollHandle,
+    scrolls: bool,
     /// Not all of the details fit, which the card says.
     more: bool,
     _subscriptions: Vec<Subscription>,
@@ -137,6 +138,7 @@ impl Card {
             problem: None,
             room,
             details: ScrollHandle::new(),
+            scrolls: false,
             more: false,
             _subscriptions,
         }
@@ -153,6 +155,28 @@ impl Card {
             self.room = room;
             cx.notify();
         }
+    }
+
+    /// Whether a wheel over it has something to move.
+    pub fn scrolls(&self) -> bool {
+        self.scrolls
+    }
+
+    fn can_scroll(&self) -> bool {
+        let inside = match &self.body {
+            Body::Approval {
+                subject, detail, ..
+            } => {
+                subject.as_ref().is_some_and(Verbatim::scrolls)
+                    || match detail {
+                        Some(Detail::Text(text)) => text.scrolls(),
+                        Some(Detail::Diff(_)) => true,
+                        Some(Detail::Words(_)) | None => false,
+                    }
+            }
+            Body::Question(_) => true,
+        };
+        inside || self.details.max_offset().y > px(1.)
     }
 
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
@@ -274,8 +298,10 @@ impl Card {
                 false => format!("{}, in {folder}{machine}", a.role),
             }
         });
+        // Very large text needs the width for who asks what.
+        let timed = cx.theme().font_size < px(24.);
         h_flex()
-            .gap_3()
+            .gap(px(12.))
             .children(agent.map(|a| AgentAvatar::new(&a).on(surface)))
             .child(
                 v_flex()
@@ -283,26 +309,25 @@ impl Card {
                     .min_w_0()
                     .child(
                         h_flex()
-                            .gap_1()
+                            .flex_wrap()
+                            .gap_x_1()
                             .child(
                                 div().min_w_0().truncate().font_semibold().child(
                                     agent.map_or("An agent".into(), |a| a.persona.name.clone()),
                                 ),
                             )
-                            .child(div().flex_none().child(asks)),
+                            .child(div().min_w_0().child(asks)),
                     )
                     .children(
                         place
                             .map(|place| div().text_xs().truncate().text_color(quiet).child(place)),
                     ),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(cx.hush().faint)
-                    .child(Ago::new("asked", self.request.at)),
-            )
+            .when(timed, |header| {
+                let ago = Ago::new("asked", self.request.at);
+                let quiet = cx.hush().faint;
+                header.child(div().flex_none().text_xs().text_color(quiet).child(ago))
+            })
     }
 
     /// `keys` says whether the letters answer now.
@@ -426,12 +451,17 @@ fn keyed(id: &'static str, label: &'static str, key: &'static str, works: bool) 
                 false => this.into_any_element(),
             }),
     );
-    let button = Button::new(id).small().accessibility_label(label);
+    let button = Button::new(id)
+        .small()
+        .max_w_full()
+        .accessibility_label(label);
     if works {
         return button.child(both);
     }
-    let alone = h_flex().absolute().inset_0().justify_center().child(label);
-    button.child(div().relative().child(both.invisible()).child(alone))
+    let alone = h_flex().absolute().inset_0().justify_center();
+    let alone = alone.child(div().min_w_0().truncate().child(label));
+    let both = both.invisible().min_w_0().overflow_hidden();
+    button.child(div().relative().min_w_0().child(both).child(alone))
 }
 
 /// The key that brings the focus to the card, where the letters work.
@@ -586,17 +616,38 @@ impl Render for Card {
         };
         self.more = cut(&self.details, self.more);
         let this = cx.weak_entity();
-        let (details, more) = (self.details.clone(), self.more);
         let look = canvas(
             move |_, _, cx| {
-                if cut(&details, more) != more {
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                }
+                let _ = this.update(cx, |this, cx| {
+                    let scrolls = this.can_scroll();
+                    if cut(&this.details, this.more) != this.more || scrolls != this.scrolls {
+                        this.scrolls = scrolls;
+                        cx.notify();
+                    }
+                });
             },
             |_, (), _, _| {},
         );
         let focused = self.focus.contains_focused(window, cx);
         let keys = focused && !is_touch(cx) && self.hears_keys(window, cx);
+        let header = self.header(cx).flex_none();
+        let answers = h_flex()
+            .flex_none()
+            .gap_3()
+            .child(self.buttons(keys, cx))
+            .children(way_here(focused, window, cx));
+        let covers = covers.map(IntoElement::into_any_element);
+        let foot = covers.into_iter().chain([answers.into_any_element()]);
+        // What an answer covers, and the answers, stay in sight. With large text on a small
+        // phone they would leave no room for what is asked, so there all of it scrolls.
+        let whole = is_touch(cx) && self.room < window.rem_size() * 24.;
+        let (head, details, foot) = match whole {
+            true => {
+                let all = v_flex().gap_3().child(header).child(body).children(foot);
+                (None, all.into_any_element(), Vec::new())
+            }
+            false => (Some(header), body, foot.collect()),
+        };
         v_flex()
             .id("request")
             .test_support()
@@ -623,15 +674,14 @@ impl Render for Card {
             .border_1()
             .border_color(if focused { ring } else { edge })
             .bg(surface(cx))
-            .child(self.header(cx).flex_none())
-            // What an answer covers, and the answers, stay in sight.
+            .children(head)
             .child(
                 div()
                     .id("details")
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.details)
-                    .child(body),
+                    .child(details),
             )
             .child(look.absolute().size_0())
             .when(self.more, |this| {
@@ -642,7 +692,10 @@ impl Render for Card {
                         .flex_none()
                         .text_xs()
                         .text_color(cx.hush().waiting)
-                        .child("There is more. Scroll to read all of it."),
+                        .child(match whole {
+                            true => "Scroll for more",
+                            false => "There is more. Scroll to read all of it.",
+                        }),
                 )
             })
             .children(self.problem.clone().map(|why| {
@@ -652,14 +705,7 @@ impl Render for Card {
                     .text_color(cx.hush().failed)
                     .child(why)
             }))
-            .children(covers)
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_3()
-                    .child(self.buttons(keys, cx))
-                    .children(way_here(focused, window, cx)),
-            )
+            .children(foot)
     }
 }
 

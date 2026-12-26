@@ -43,6 +43,11 @@ impl Verbatim {
         }
     }
 
+    /// Whether there is more of it than shows at once. Known once it has been laid out.
+    pub fn scrolls(&self) -> bool {
+        self.scroll.max_offset().y > px(1.) || self.rows.len() > PLAIN
+    }
+
     pub fn render(
         &self,
         max_height: Pixels,
@@ -51,7 +56,7 @@ impl Verbatim {
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let rows = self.rows.clone();
-        let more = self.scroll.max_offset().y > px(1.) || rows.len() > PLAIN;
+        let more = self.scrolls();
         let body = v_flex()
             .id("verbatim")
             .test_support()

@@ -169,6 +169,8 @@ impl Phone {
         let now = nav::current(cx);
         let waiting = self.threads.read(cx).waiting();
         let (strong, quiet) = (cx.theme().primary, cx.theme().muted_foreground);
+        // All four fit the narrowest phone, however large its text is.
+        let label_size = (cx.theme().font_size * 0.75).min(px(17.));
         let tab = |(route, label, icon): (Route, &'static str, IconName)| {
             let color = if route == now { strong } else { quiet };
             let dot = (route == Route::Threads && waiting > 0).then(|| {
@@ -185,11 +187,12 @@ impl Phone {
                 })
                 .aria_selected(route == now)
                 .flex_1()
+                .min_w_0()
                 .h(px(56.))
                 .items_center()
                 .justify_center()
                 .gap(px(3.))
-                .text_xs()
+                .text_size(label_size)
                 .text_color(color)
                 .child(
                     div()

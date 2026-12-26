@@ -65,7 +65,7 @@ const LEAST: Pixels = px(44.);
 const EDGE: Pixels = px(10.);
 const BETWEEN: Pixels = px(4.);
 const PLAN_EDGE: Pixels = px(6.);
-/// How narrow a name or a model can be and still say something.
+/// How narrow the model may become.
 const READABLE: Pixels = px(80.);
 /// How far up the words below fade.
 const FADE: Pixels = px(120.);
@@ -484,8 +484,9 @@ impl Composer {
         cx.send(old.daemon, changed);
     }
 
-    /// Who gets the message. A menu when there is a choice.
-    fn who(&self, target: &Target, cx: &mut Context<Self>) -> AnyElement {
+    /// Who gets the message. A menu when there is a choice. Without its name if that would
+    /// be cut to a letter: the field says it too.
+    fn who(&self, target: &Target, named: bool, cx: &mut Context<Self>) -> AnyElement {
         struct Choice {
             id: AgentId,
             seed: u64,
@@ -509,15 +510,12 @@ impl Composer {
         let face = AgentAvatar::from_seed(target.seed);
         let label = h_flex()
             .min_w_0()
-            .gap_2()
+            .gap(px(8.))
             .child(face)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_semibold()
-                    .child(target.name.clone()),
-            )
+            .when(named, |label| {
+                let name = div().min_w_0().truncate().font_semibold();
+                label.child(name.child(target.name.clone()))
+            })
             // A side talk is as narrow as a phone.
             .when(!is_touch(cx) && self.head.is_none(), |label| {
                 label.child(
@@ -537,7 +535,7 @@ impl Composer {
                 .pr_2()
                 .into_any_element();
         }
-        let caret = Icon::new(IconName::ChevronDown).xsmall();
+        let caret = Icon::new(IconName::ChevronDown).size(px(12.));
         let caret = caret.text_color(cx.theme().muted_foreground);
         let (focused, current) = (self.focused.clone(), target.id);
         Button::new("target")
@@ -595,9 +593,15 @@ impl Composer {
             false => px(36.),
         };
         let buttons = (round + BETWEEN) * (1. + f32::from(u8::from(can_stop)));
-        let taken = (EDGE + px(1.) + READABLE + BETWEEN) * 2. + buttons;
+        // The name and the model come first, each with a few letters beside its picture and
+        // arrow. Then the plan. A side talk has no measure and no plan.
+        let letters = window.rem_size();
+        let (name, model) = (px(56.) + letters * 3., px(32.) + letters * 3.5);
+        let room = self.field.width - (EDGE + px(1.)) * 2. - BETWEEN - buttons;
+        let spare = room - name - model;
+        let named = self.head.is_some() || spare >= px(0.);
         let plan = match self.head {
-            None => plan(target, self.field.width - taken, window, cx),
+            None => plan(target, spare - BETWEEN, window, cx),
             Some(_) => None,
         };
         h_flex()
@@ -611,7 +615,7 @@ impl Composer {
             .when(is_touch(cx), |bar| {
                 bar.on_click(|_, _, cx| cx.stop_propagation())
             })
-            .child(div().min_w(LEAST).child(self.who(target, cx)))
+            .child(div().min_w(LEAST).child(self.who(target, named, cx)))
             .child(
                 h_flex().flex_1().min_w(READABLE).child(
                     SpecButton::new(
