@@ -192,13 +192,13 @@ fn uname() -> (String, String) {
         let ok = libc::uname(&mut names) == 0;
         (names, ok)
     };
-    let text = |field: &[libc::c_char]| {
-        let bytes: Vec<u8> = field.iter().map(|c| *c as u8).collect();
+    fn text<const N: usize>(field: [libc::c_char; N]) -> String {
+        let bytes = field.map(|c| c.to_ne_bytes()[0]);
         let bytes = bytes.split(|b| *b == 0).next().unwrap_or_default();
         wire::printable(&String::from_utf8_lossy(bytes))
-    };
+    }
     if ok {
-        (text(&names.nodename), text(&names.machine))
+        (text(names.nodename), text(names.machine))
     } else {
         Default::default()
     }
