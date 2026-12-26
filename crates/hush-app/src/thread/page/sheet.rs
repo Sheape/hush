@@ -77,6 +77,7 @@ impl ThreadPage {
     }
 
     fn write_sheet(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.pin_caret();
         self.drawn.clear();
         let rows = list(
             self.list.clone(),
@@ -257,10 +258,10 @@ impl ThreadPage {
         let (first, last) = (0, self.blocks() - 1);
         let chosen = self.chosen.map(|chosen| (chosen.from, chosen.to));
         let head = chosen
-            .and_then(|(_, to)| self.doc.find(to))
+            .and_then(|(_, to)| self.block_index(to))
             .unwrap_or(start);
         let from = chosen
-            .and_then(|(from, _)| self.doc.find(from))
+            .and_then(|(from, _)| self.block_index(from))
             .unwrap_or(start);
         let key = stroke.key.as_str();
         cx.stop_propagation();
@@ -320,7 +321,7 @@ impl ThreadPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(from) = self.pressed.and_then(|id| self.doc.find(id)) else {
+        let Some(from) = self.pressed.and_then(|id| self.block_index(id)) else {
             return;
         };
         if !event.dragging() || cx.has_active_drag() {
@@ -349,7 +350,7 @@ impl ThreadPage {
                 _ => None,
             });
         let (_, id) = blocks.find(|(bounds, _)| position.y < bounds.bottom())?;
-        self.doc.find(id)
+        self.block_index(id)
     }
 
     /// Between which blocks something would be dropped.
@@ -382,7 +383,8 @@ impl ThreadPage {
             return;
         };
         cx.notify();
-        let (Some(from), Some(last)) = (self.doc.find(dragged.from), self.doc.find(dragged.to))
+        let (Some(from), Some(last)) =
+            (self.block_index(dragged.from), self.block_index(dragged.to))
         else {
             return;
         };
@@ -410,7 +412,7 @@ impl ThreadPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.doc.find(id).filter(|_| self.is_ready()) else {
+        let Some(ix) = self.block_index(id).filter(|_| self.is_ready()) else {
             return;
         };
         let chosen = self.chosen_range().filter(|range| range.contains(&ix));
@@ -507,8 +509,16 @@ impl ThreadPage {
                 .into_any_element()
         };
         match self.rows.get(row).copied() {
-            Some(Row::Block(_)) if self.adding.is_empty() => sheet(self.block(row, window, cx)),
-            Some(Row::Block(id)) => match self.doc.find(id) {
+            Some(Row::Block(id))
+                if self
+                    .doc
+                    .blocks()
+                    .get(row)
+                    .is_some_and(|block| block.id == id) =>
+            {
+                sheet(self.block(row, window, cx))
+            }
+            Some(Row::Block(id)) => match self.block_index(id) {
                 Some(ix) => sheet(self.block(ix, window, cx)),
                 None => div().into_any_element(),
             },
@@ -561,7 +571,6 @@ impl ThreadPage {
         let (id, kind, depth) = (block.id, block.kind, block.depth);
         let empty = block.source().is_empty();
         let blank = block.source().trim().is_empty();
-        let focus = self.items.get(&id).map(|item| item.focus.clone());
         let active = self.active == Some(id) && self.focus.contains_focused(window, cx);
         let chosen = self.chosen_range().is_some_and(|range| range.contains(&ix));
         if let View::Words(words) = &view {
@@ -626,7 +635,7 @@ impl ThreadPage {
                 .py(px(12.))
                 .child(div().w_full().h(px(1.)).bg(cx.theme().border))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(ix) = this.doc.find(id) {
+                    if let Some(ix) = this.block_index(id) {
                         this.choose(ix, ix, window, cx);
                     }
                 }))
@@ -660,7 +669,6 @@ impl ThreadPage {
             .on_drop(cx.listener(move |this, carried: &Carried, window, cx| {
                 this.hand_over(id, carried, window, cx);
             }))
-            .when_some(focus, |this, focus| this.track_focus(&focus))
             .group("block")
             .relative()
             .w_full()
@@ -739,7 +747,7 @@ impl ThreadPage {
     }
 
     fn tick(&mut self, id: u64, done: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.doc.find(id).filter(|_| self.is_ready()) {
+        if let Some(ix) = self.block_index(id).filter(|_| self.is_ready()) {
             self.change(window, cx, |doc| doc.set_done(ix, done));
         }
     }
@@ -792,7 +800,7 @@ impl ThreadPage {
             cx.new(|_| Ghost { name })
         })
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            let Some(ix) = this.doc.find(id).filter(|_| this.is_writing(cx)) else {
+            let Some(ix) = this.block_index(id).filter(|_| this.is_writing(cx)) else {
                 return;
             };
             let chosen = this.chosen_range().is_some_and(|range| range.contains(&ix));
@@ -806,7 +814,7 @@ impl ThreadPage {
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(ix) = this.doc.find(id) {
+                    if let Some(ix) = this.block_index(id) {
                         this.add_below(ix, window, cx);
                     }
                 }))
@@ -1010,9 +1018,9 @@ impl ThreadPage {
 
     pub(super) fn set_reading(&mut self, reading: bool, cx: &mut Context<Self>) {
         for item in self.items.values() {
-            match item.view() {
-                Some(View::Table(table)) => table.update(cx, |it, cx| it.set_reading(reading, cx)),
-                Some(View::Media(media)) => media.update(cx, |it, cx| it.set_reading(reading, cx)),
+            match &item.view {
+                View::Table(table) => table.update(cx, |it, cx| it.set_reading(reading, cx)),
+                View::Media(media) => media.update(cx, |it, cx| it.set_reading(reading, cx)),
                 _ => {}
             }
         }

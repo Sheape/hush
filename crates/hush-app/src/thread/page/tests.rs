@@ -149,12 +149,7 @@ async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppConte
         });
         window.render_frame(cx);
     });
-    let made = |cx: &mut gpui_kit::TestAppContext| {
-        cx.update(|cx| {
-            let items = page.read(cx).items.values();
-            items.filter(|item| item.view().is_some()).count()
-        })
-    };
+    let made = |cx: &mut gpui_kit::TestAppContext| cx.update(|cx| page.read(cx).items.len());
     let mut most = 0;
     for item_ix in (0..2000).step_by(20) {
         let _ = cx.update_window(window, |_, window, cx| {
@@ -171,7 +166,16 @@ async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppConte
         cx.run_until_parked();
         most = most.max(made(cx));
     }
+    cx.update_window(window, |_, window, cx| {
+        window.within("page-blocks").input(" still here", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let page = page.read(cx);
+        assert_eq!(page.here(), Some(3));
+        assert_eq!(page.doc.blocks()[3].source(), "a line still here");
+    });
     assert!(most > 20 && most <= KEPT + 80, "{most}");
-    let field = cx.update(|cx| page.read(cx).field());
-    assert!(field.is_some(), "the caret stays where it was");
 }

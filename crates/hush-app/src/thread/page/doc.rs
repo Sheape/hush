@@ -609,10 +609,9 @@ impl Doc {
             new.next += 1;
             block.id = new.next;
         }
-        let parts = |doc: &Self| -> Vec<(Kind, String)> {
-            let blocks = doc.blocks.iter();
-            blocks.map(|b| (b.kind, b.source.clone())).collect()
-        };
+        fn parts(doc: &Doc) -> Vec<(Kind, &str)> {
+            doc.blocks.iter().map(|b| (b.kind, b.source())).collect()
+        }
         let (before, after) = (parts(self), parts(&new));
         let ops = similar::capture_diff_slices(similar::Algorithm::Patience, &before, &after);
         for op in ops {

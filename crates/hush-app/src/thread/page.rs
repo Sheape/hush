@@ -162,6 +162,7 @@ pub(super) struct ThreadPage {
     adding: Vec<Waiting>,
     rows: Vec<Row>,
     list: ListState,
+    pinned: Option<BlockId>,
     past: Past,
 
     /// The block with the caret, or that had it last, and the field in it.
@@ -272,6 +273,7 @@ impl ThreadPage {
             adding: Vec::new(),
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
+            pinned: None,
             past: Past::default(),
             active: None,
             field: None,
@@ -357,7 +359,9 @@ impl ThreadPage {
         self.difference = None;
         self.save_soon(window, cx);
         self.take_notes(cx);
-        self.mark(cx);
+        if !self.notes.is_empty() || self.link.is_some() {
+            self.mark(cx);
+        }
         cx.notify();
     }
 
@@ -468,14 +472,18 @@ impl ThreadPage {
             self.turn_page(window, cx);
         }
         self.notes_open = false;
-        let mut blocks = (0..self.blocks()).filter(|ix| {
-            let place = self.doc.place(*ix);
-            place.start < range.end && place.end > range.start
-        });
-        let Some(first) = blocks.next() else {
-            return;
+        let (first, last) = {
+            let mut blocks = self
+                .doc
+                .positions()
+                .enumerate()
+                .take_while(|(_, place)| place.start < range.end)
+                .filter_map(|(ix, place)| (place.end > range.start).then_some(ix));
+            let Some(first) = blocks.next() else {
+                return;
+            };
+            (first, blocks.last().unwrap_or(first))
         };
-        let last = blocks.next_back().unwrap_or(first);
         let map = Map::new(&self.doc, first).filter(|_| first == last);
         match map.and_then(|map| map.words(&range)) {
             Some(words) => self.go(first, To::Words(words), window, cx),
@@ -516,17 +524,19 @@ impl ThreadPage {
 
     /// Colour the passages that agents were asked about.
     fn mark(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.blocks() {
-            let item = self.items.get(&self.id(ix)).and_then(Item::view);
-            if let Some(blocks::View::Words(words)) = item {
-                let words = words.clone();
-                self.mark_block(ix, &words, cx);
+        for item in self.items.values() {
+            if let blocks::View::Words(words) = &item.view {
+                self.mark_block(item.index, words, cx);
             }
         }
     }
 
     fn mark_block(&self, ix: usize, words: &Entity<RichText>, cx: &mut Context<Self>) {
-        let place = self.doc.place(ix);
+        let place = if self.notes.is_empty() {
+            0..0
+        } else {
+            self.doc.place(ix)
+        };
         let here = self.notes.iter().filter_map(|note| {
             let range = note.range.clone()?;
             (range.start < place.end && range.end > place.start).then_some((range, note.color(cx)))

@@ -372,7 +372,7 @@ impl ThreadPage {
         let For::Line { id, start, .. } = menu.what else {
             return self.pick_for_blocks(does, window, cx);
         };
-        let (Some(ix), Some(field)) = (self.doc.find(id), self.field()) else {
+        let (Some(ix), Some(field)) = (self.block_index(id), self.field()) else {
             return;
         };
         let rest = {

@@ -26,16 +26,9 @@ pub enum View {
 }
 
 pub struct Item {
-    /// Around all of the block, so that the list keeps it while the caret is in it.
-    pub focus: FocusHandle,
-    view: Option<View>,
+    pub index: usize,
+    pub view: View,
     _subscriptions: Vec<Subscription>,
-}
-
-impl Item {
-    pub fn view(&self) -> Option<&View> {
-        self.view.as_ref()
-    }
 }
 
 /// Where the caret goes in a block.
@@ -64,15 +57,9 @@ pub(super) const KEPT: usize = 120;
 impl ThreadPage {
     /// Fields, tables and pictures far from what is on screen give up their memory.
     pub(super) fn let_go(&mut self) {
-        let made = self.items.values().filter(|item| item.view.is_some());
-        if made.count() <= KEPT.max(self.drawn.len() * 2) {
-            return;
-        }
-        for (id, item) in &mut self.items {
-            if self.active != Some(*id) && !self.drawn.contains(id) {
-                item.view = None;
-                item._subscriptions.clear();
-            }
+        if self.items.len() > KEPT.max(self.drawn.len() * 2) {
+            self.items
+                .retain(|id, _| self.active == Some(*id) || self.drawn.contains(id));
         }
     }
 
@@ -90,19 +77,21 @@ impl ThreadPage {
 
     /// The block with the caret, or that had it last.
     pub(super) fn here(&self) -> Option<usize> {
-        self.doc.find(self.active?)
+        self.block_index(self.active?)
+    }
+
+    pub(super) fn block_index(&self, id: BlockId) -> Option<usize> {
+        self.items
+            .get(&id)
+            .map(|item| item.index)
+            .or_else(|| self.doc.find(id))
     }
 
     pub(super) fn view(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> View {
         let block = &self.doc.blocks()[ix];
         let (id, kind) = (block.id, block.kind);
-        let item = self.items.entry(id).or_insert_with(|| Item {
-            focus: cx.focus_handle(),
-            view: None,
-            _subscriptions: Vec::new(),
-        });
-        if let Some(view) = &item.view {
-            return view.clone();
+        if let Some(item) = self.items.get(&id) {
+            return item.view.clone();
         }
         let body = block.body().text;
         let reading = self.formatted;
@@ -133,10 +122,14 @@ impl ThreadPage {
                 (View::Words(words), vec![events, looks])
             }
         };
-        if let Some(item) = self.items.get_mut(&id) {
-            item.view = Some(view.clone());
-            item._subscriptions = subscriptions;
-        }
+        self.items.insert(
+            id,
+            Item {
+                index: ix,
+                view: view.clone(),
+                _subscriptions: subscriptions,
+            },
+        );
         if let View::Words(words) = &view {
             self.mark_block(ix, words, cx);
         }
@@ -153,7 +146,7 @@ impl ThreadPage {
     ) -> Subscription {
         part.update(cx, |part, cx| part.set_reading(reading, cx));
         cx.subscribe_in(part, window, move |this, part, event, window, cx| {
-            let Some(ix) = this.doc.find(id) else {
+            let Some(ix) = this.block_index(id) else {
                 return;
             };
             match event {
@@ -177,22 +170,26 @@ impl ThreadPage {
 
     /// Bring what is drawn in line with the page.
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let known: std::collections::HashSet<_> = self.doc.blocks().iter().map(|b| b.id).collect();
-        self.items.retain(|id, _| known.contains(id));
-        // What is waited for goes to the end if the block it was added to is gone.
         for waiting in &mut self.adding {
-            waiting.after = waiting.after.filter(|id| known.contains(id));
+            waiting.after = waiting.after.filter(|id| self.doc.find(*id).is_some());
         }
-        for block in self.doc.blocks() {
-            let item = self.items.entry(block.id).or_insert_with(|| Item {
-                focus: cx.focus_handle(),
-                view: None,
-                _subscriptions: Vec::new(),
-            });
+        for (index, block) in self.doc.blocks().iter().enumerate() {
+            if let Some(item) = self.items.get_mut(&block.id) {
+                item.index = index;
+            }
+        }
+        self.items.retain(|id, item| {
+            let Some(block) = self
+                .doc
+                .blocks()
+                .get(item.index)
+                .filter(|block| block.id == *id)
+            else {
+                return false;
+            };
             let body = || block.body().text;
             match &item.view {
-                None => {}
-                Some(View::Words(words)) if block.kind.has_words() => {
+                View::Words(words) if block.kind.has_words() => {
                     words.update(cx, |words, cx| {
                         if words.look() != look(block.kind) {
                             words.set_look(look(block.kind), cx);
@@ -200,16 +197,17 @@ impl ThreadPage {
                         words.set_markdown(&body(), window, cx);
                     });
                 }
-                Some(View::Table(table)) if block.kind == Kind::Table => {
+                View::Table(table) if block.kind == Kind::Table => {
                     update(table, &body(), window, cx)
                 }
-                Some(View::Media(media)) if block.kind == Kind::Media => {
+                View::Media(media) if block.kind == Kind::Media => {
                     update(media, &body(), window, cx)
                 }
-                Some(View::Divider) if block.kind == Kind::Divider => {}
-                Some(_) => item.view = None,
+                View::Divider if block.kind == Kind::Divider => {}
+                _ => return false,
             }
-        }
+            true
+        });
         if self.chosen_range().is_none() {
             self.chosen = None;
         }
@@ -241,19 +239,38 @@ impl ThreadPage {
         let ends = rows.iter().rev().zip(self.rows.iter().rev()).take(left);
         let ends = ends.take_while(|(a, b)| a == b).count();
         let new = &rows[same..rows.len() - ends];
-        let handles = new.iter().map(|row| match row {
-            Row::Block(id) => self.items.get(id).map(|item| item.focus.clone()),
-            _ => None,
-        });
-        let handles: Vec<_> = handles.collect();
-        if !handles.is_empty() || self.rows.len() != rows.len() {
+        if !new.is_empty() || self.rows.len() != rows.len() {
+            let handles = new.iter().map(|row| {
+                matches!(row, Row::Block(id) if self.pinned == Some(*id)).then(|| self.hand.clone())
+            });
             self.list
                 .splice_focusable(same..self.rows.len() - ends, handles);
         }
         self.rows = rows;
     }
 
+    pub(super) fn pin_caret(&mut self) {
+        if self.pinned == self.active {
+            return;
+        }
+        let top = self.list.logical_scroll_top();
+        if let Some(row) = self.pinned.and_then(|id| self.row_of(id)) {
+            self.list.splice(row..row + 1, 1);
+        }
+        self.pinned = self.active;
+        if let Some(row) = self.active.and_then(|id| self.row_of(id)) {
+            self.list
+                .splice_focusable(row..row + 1, [Some(self.hand.clone())]);
+        }
+        if self.list.logical_scroll_top() != top {
+            self.list.scroll_to(top);
+        }
+    }
+
     pub(super) fn row_of(&self, id: BlockId) -> Option<usize> {
+        if self.adding.is_empty() {
+            return self.block_index(id);
+        }
         self.rows.iter().position(|row| *row == Row::Block(id))
     }
 
@@ -318,7 +335,7 @@ impl ThreadPage {
 
     /// The words of the block with the caret, if it is not a part that edits itself.
     fn words(&self, ix: usize) -> Option<Entity<RichText>> {
-        match self.items.get(&self.id(ix))?.view.as_ref()? {
+        match &self.items.get(&self.id(ix))?.view {
             View::Words(words) => Some(words.clone()),
             _ => None,
         }
@@ -466,7 +483,7 @@ impl ThreadPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.doc.find(id) else {
+        let Some(ix) = self.block_index(id) else {
             return;
         };
         match event {
@@ -725,7 +742,7 @@ impl ThreadPage {
 
     pub(super) fn chosen_range(&self) -> Option<Range<usize>> {
         let Chosen { from, to } = self.chosen?;
-        let (from, to) = (self.doc.find(from)?, self.doc.find(to)?);
+        let (from, to) = (self.block_index(from)?, self.block_index(to)?);
         Some(from.min(to)..from.max(to) + 1)
     }
 
@@ -1034,7 +1051,7 @@ impl ThreadPage {
         let Some(at) = self.adding.iter().position(|w| w.adding.entity_id() == key) else {
             return;
         };
-        let after = self.adding[at].after.and_then(|id| self.doc.find(id));
+        let after = self.adding[at].after.and_then(|id| self.block_index(id));
         let after = after.unwrap_or(self.blocks() - 1);
         let source = lines.join("\n\n");
         let writes = self.focus.contains_focused(window, cx) && self.here() == Some(after);
