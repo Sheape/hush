@@ -74,7 +74,7 @@ pub fn note(
                         .xsmall()
                         .ghost()
                         .icon(IconName::ExternalLink)
-                        .label("Read the terms")
+                        .map(|button| super::caption(button, "Read the terms", cx))
                         .tooltip(format!("Opens {host}"))
                         .on_click(move |_, _, cx| open_link(note.url, cx)),
                 )

@@ -371,10 +371,13 @@ impl NewThreadView {
 
     fn project_button(
         &self,
+        window: &Window,
         place: Option<&Place>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let quiet = cx.theme().muted_foreground;
+        let room =
+            window.viewport_size().width.min(WIDTH) - margin(cx).to_pixels(window.rem_size()) * 2.;
         struct Machine {
             name: SharedString,
             projects: Vec<(ProjectId, SharedString)>,
@@ -406,21 +409,33 @@ impl NewThreadView {
         let animal = many.then(|| {
             let fleet = cx.fleet();
             let machine = fleet.machine_of(place?.daemon)?;
-            let name = div().text_color(quiet).child(machine.name.clone());
+            let name = div()
+                .min_w_0()
+                .text_color(quiet)
+                .child(machine.name.clone());
             let animal = Mascot::of_machine(&machine).size(px(20.));
-            Some(h_flex().flex_none().gap(px(6.)).child(animal).child(name))
+            Some(
+                h_flex()
+                    .flex_none()
+                    .when(is_touch(cx), |row| row.max_w_full())
+                    .gap(px(6.))
+                    .child(animal)
+                    .child(name),
+            )
         });
         h_flex()
             .w_full()
             .min_w_0()
             .gap_3()
+            .when(is_touch(cx), |row| row.flex_wrap().gap_y_1())
             .child(
                 Button::new("project")
                     .for_fingers(cx)
                     .outline()
                     .flex_none()
                     .icon(IconName::Folder)
-                    .label(shorten(&label, 32))
+                    .map(|button| caption(button, shorten(&label, 32), cx))
+                    .when(is_touch(cx), |button| button.max_w(room).px(px(8.)))
                     .dropdown_caret(true)
                     .accessibility_label(format!("Project: {label}"))
                     .dropdown_menu(move |menu, _, cx| {
@@ -490,7 +505,9 @@ impl NewThreadView {
                         .for_fingers(cx)
                         .small()
                         .outline()
-                        .label(format!("Trust {}", shorten(&place.name, 28)))
+                        .map(|button| {
+                            caption(button, format!("Trust {}", shorten(&place.name, 28)), cx)
+                        })
                         .loading(self.trusting.is_some())
                         .on_click(cx.listener(|this, _, _, cx| this.trust(cx))),
                 ),
@@ -503,30 +520,54 @@ impl NewThreadView {
         let lanes = setup.mode == Mode::Lanes;
         // Nothing is said about git before there is a project.
         let is_git = place.is_none_or(|place| place.is_git);
+        let label = if lanes {
+            "A new worktree for every lane"
+        } else {
+            "Work in a new worktree"
+        };
         let control = Switch::new("worktree")
             .small()
-            .label(if lanes {
-                "A new worktree for every lane"
-            } else {
-                "Work in a new worktree"
+            .map(|switch| match is_touch(cx) {
+                true => switch.accessibility_label(label),
+                false => switch.label(label),
             })
             .tooltip("A folder of its own on a new branch. Your checkout stays as it is.");
-        let change = cx.listener(|this, on: &bool, _, cx| {
+        let change = |this: &mut Self, on, cx: &mut Context<Self>| {
             this.edited = true;
-            this.crew.update(cx, |crew, _| crew.setup.worktree = *on);
+            this.crew.update(cx, |crew, _| crew.setup.worktree = on);
             cx.notify();
-        });
+        };
         let on = setup.in_worktree(is_git);
-        let control = switch(control, on, is_git && !lanes, change, cx);
+        let works = is_git && !lanes;
+        let changed = cx.listener(move |this, on: &bool, _, cx| change(this, *on, cx));
+        let control = switch(control, on, works, changed, cx);
         h_flex()
             .px_3()
             .py_2()
             .gap_x_3()
             .flex_wrap()
+            .when(is_touch(cx), |row| row.px(px(8.)).gap_x_1())
             .child(control)
+            .when(is_touch(cx), |row| {
+                row.child(
+                    div()
+                        .id("worktree-label")
+                        .flex_1()
+                        .min_w_0()
+                        .child(label)
+                        .test_support()
+                        .when(works, |label| {
+                            label.on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                change(this, !on, cx);
+                            }))
+                        }),
+                )
+            })
             .when(!is_git, |this| {
                 this.child(
                     h_flex()
+                        .when(is_touch(cx), |row| row.flex_wrap().max_w_full())
                         .id("no-git")
                         .test_support()
                         .gap_1()
@@ -538,7 +579,7 @@ impl NewThreadView {
                                 .for_fingers(cx)
                                 .xsmall()
                                 .ghost()
-                                .label("Look again")
+                                .map(|button| caption(button, "Look again", cx))
                                 .tooltip("After you ran git init in it")
                                 .loading(self.looking.is_some())
                                 .on_click(cx.listener(|this, _, _, cx| this.look_again(cx))),
@@ -578,6 +619,7 @@ impl NewThreadView {
 
     fn footer(
         &self,
+        compact: bool,
         missing: Option<String>,
         place: Option<&Place>,
         cx: &mut Context<Self>,
@@ -616,10 +658,14 @@ impl NewThreadView {
                     .py_3()
                     .gap_3()
                     .justify_end()
+                    .when(compact, |row| row.flex_col().gap(px(4.)).py(px(4.)))
                     .child(
                         div()
                             .id(if ready { "ready" } else { "missing" })
-                            .flex_1()
+                            .when(!compact, |words| words.flex_1())
+                            .when(compact, |words| {
+                                words.w_full().max_h(rems(2.6)).overflow_y_scroll()
+                            })
                             .min_w_0()
                             .text_color(color)
                             .child(words)
@@ -637,6 +683,19 @@ impl NewThreadView {
                     ),
             )
     }
+}
+
+fn caption(button: Button, label: impl Into<SharedString>, cx: &App) -> Button {
+    let label = label.into();
+    if !is_touch(cx) {
+        return button.label(label);
+    }
+    button
+        .max_w_full()
+        .h_auto()
+        .py_1()
+        .accessibility_label(label.clone())
+        .child(div().min_w_0().whitespace_normal().child(label))
 }
 
 /// Button labels do not truncate, and folder names can be long.
@@ -682,6 +741,8 @@ impl Render for NewThreadView {
             .as_ref()
             .map_or(Vec::new(), |p| harnesses(p.daemon, cx));
         let missing = self.missing(place.as_ref(), &known, cx);
+        let compact =
+            is_touch(cx) && window.viewport_size().width < rems(16.).to_pixels(window.rem_size());
         let unseen = terms::unseen(self.crew.read(cx).setup.harnesses(), cx);
         let untrusted = place.as_ref().filter(|p| !p.trusted && p.online);
         let this = cx.weak_entity();
@@ -719,7 +780,7 @@ impl Render for NewThreadView {
                                             let title = div().text_lg().font_semibold();
                                             this.child(title.child("New thread"))
                                         })
-                                        .child(self.project_button(place.as_ref(), cx))
+                                        .child(self.project_button(window, place.as_ref(), cx))
                                         .children(
                                             untrusted.map(|place| self.trust_question(place, cx)),
                                         )
@@ -735,8 +796,10 @@ impl Render for NewThreadView {
                 this.child(
                     v_flex()
                         .id("notes")
+                        .test_support()
                         .flex_none()
                         .max_h(window.viewport_size().height * 0.4)
+                        .when(compact, |notes| notes.max_h(relative(0.3)))
                         .items_center()
                         .border_t_1()
                         .border_color(cx.hush().hairline)
@@ -744,6 +807,6 @@ impl Render for NewThreadView {
                         .child(div().w_full().max_w(WIDTH).px(margin(cx)).children(notes)),
                 )
             })
-            .child(self.footer(missing, place.as_ref(), cx))
+            .child(self.footer(compact, missing, place.as_ref(), cx))
     }
 }

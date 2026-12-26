@@ -27,14 +27,14 @@ use crate::{
     prefs::Prefs,
     probe,
     shell::cached,
-    ui::{Empty, ForFingers as _, margin, menu_item},
+    ui::{Empty, ForFingers as _, is_touch, margin, menu_item},
 };
 use choice::{Choice, Tab};
 use days::Period;
 use gpui_kit::{
     assets::IconName,
     component::{
-        Selectable as _, Sizable as _,
+        ActiveTheme as _, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         menu::{DropdownMenu as _, PopupMenuItem},
@@ -68,6 +68,7 @@ actions!(
 );
 
 const CONTEXT: Option<&str> = Some("Usage");
+const TABS_ON_ONE_LINE: Rems = rems(15.5);
 
 pub(crate) fn init(cx: &mut App) {
     fn show(tab: Tab, cx: &mut App) {
@@ -191,13 +192,14 @@ impl UsageView {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let limits = self.choice.tab == Tab::Limits;
         let asking = match limits {
             true => self.limits.read(cx).is_asking(),
             false => self.spending.read(cx).is_asking(),
         };
-        let selected = Tab::ALL.iter().position(|tab| *tab == self.choice.tab);
+        let room = window.viewport_size().width.min(px(1200.))
+            - margin(cx).to_pixels(window.rem_size()) * 2.;
         h_flex()
             .w_full()
             .flex_none()
@@ -207,16 +209,8 @@ impl UsageView {
             .pt_5()
             .pb_3()
             .gap_2()
-            .child(
-                TabBar::new("usage-tabs")
-                    .segmented()
-                    .selected_index(selected.unwrap_or_default())
-                    .children(Tab::ALL.map(|tab| TabItem::new().label(tab.label()).for_fingers(cx)))
-                    .on_click(|at, _, cx| {
-                        let tab = Tab::ALL[*at];
-                        Choice::edit(cx, |choice| choice.tab = tab);
-                    }),
-            )
+            .when(is_touch(cx), |row| row.py(px(8.)).gap(px(8.)))
+            .child(self.tabs(window, cx))
             .child(
                 // One piece, so that a narrow page puts all of it on a line of its own.
                 h_flex()
@@ -225,9 +219,9 @@ impl UsageView {
                     .justify_end()
                     .ml_auto()
                     .gap_2()
-                    .child(self.machine_menu(cx))
-                    .child(self.harness_menu(cx))
-                    .when(!limits, |this| this.child(self.period_menu(cx)))
+                    .child(self.machine_menu(room, cx))
+                    .child(self.harness_menu(room, cx))
+                    .when(!limits, |this| this.child(self.period_menu(room, cx)))
                     .child(
                         Button::new("usage-refresh")
                             .ghost()
@@ -249,7 +243,40 @@ impl UsageView {
             )
     }
 
-    fn machine_menu(&self, cx: &App) -> impl IntoElement + use<> {
+    fn tabs(&self, window: &Window, cx: &App) -> AnyElement {
+        let chosen = self.choice.tab;
+        let choose = |tab: Tab, cx: &mut App| Choice::edit(cx, |choice| choice.tab = tab);
+        let tabs = Tab::ALL.map(|tab| TabItem::new().label(tab.label()).for_fingers(cx));
+        let needed = TABS_ON_ONE_LINE.to_pixels(window.rem_size());
+        if !is_touch(cx) || window.viewport_size().width >= needed {
+            let selected = Tab::ALL.iter().position(|tab| *tab == chosen);
+            return TabBar::new("usage-tabs")
+                .segmented()
+                .selected_index(selected.unwrap_or_default())
+                .children(tabs)
+                .on_click(move |at, _, cx| choose(Tab::ALL[*at], cx))
+                .into_any_element();
+        }
+        let tabs = Tab::ALL.into_iter().zip(tabs).map(|(tab, item)| {
+            div().id(tab.label()).child(
+                item.segmented()
+                    .selected(tab == chosen)
+                    .on_click(move |_, _, cx| choose(tab, cx)),
+            )
+        });
+        h_flex()
+            .id("usage-tabs")
+            .role(Role::TabList)
+            .max_w_full()
+            .flex_wrap()
+            .gap_1()
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().tokens.tab_bar_segmented)
+            .children(tabs)
+            .into_any_element()
+    }
+
+    fn machine_menu(&self, room: Pixels, cx: &App) -> impl IntoElement + use<> {
         let fleet = cx.fleet();
         let machines = fleet.machines();
         let machines = machines.iter().map(|m| (m.id, m.name.clone()));
@@ -259,22 +286,29 @@ impl UsageView {
             let known = machines.iter().find(|(machine, _)| *machine == id);
             known.map_or("Unknown machine".into(), |(_, name)| name.clone())
         });
-        menu("usage-machine", label, "All machines", cx, move |cx| {
-            let one = |(id, name): &(MachineId, String)| {
-                let id = *id;
-                item(
-                    name.clone(),
-                    chosen == Some(id),
-                    move |c| c.machine = Some(id),
-                    cx,
-                )
-            };
-            let all = item("All machines", chosen.is_none(), |c| c.machine = None, cx);
-            [all].into_iter().chain(machines.iter().map(one)).collect()
-        })
+        menu(
+            "usage-machine",
+            label,
+            "All machines",
+            room,
+            cx,
+            move |cx| {
+                let one = |(id, name): &(MachineId, String)| {
+                    let id = *id;
+                    item(
+                        name.clone(),
+                        chosen == Some(id),
+                        move |c| c.machine = Some(id),
+                        cx,
+                    )
+                };
+                let all = item("All machines", chosen.is_none(), |c| c.machine = None, cx);
+                [all].into_iter().chain(machines.iter().map(one)).collect()
+            },
+        )
     }
 
-    fn harness_menu(&self, cx: &App) -> impl IntoElement + use<> {
+    fn harness_menu(&self, room: Pixels, cx: &App) -> impl IntoElement + use<> {
         let mut harnesses: Vec<HarnessKind> = self.spending.read(cx).harnesses().collect();
         for machine in cx.fleet().machines() {
             let installed = machine.harnesses.iter().filter(|h| h.path.is_some());
@@ -285,24 +319,31 @@ impl UsageView {
         harnesses.dedup();
         let chosen = self.choice.harness;
         let label = chosen.map(|h| h.label().to_string());
-        menu("usage-provider", label, "All providers", cx, move |cx| {
-            let one = |h: &HarnessKind| {
-                let h = *h;
-                item(
-                    h.label(),
-                    chosen == Some(h),
-                    move |c| c.harness = Some(h),
-                    cx,
-                )
-            };
-            let all = item("All providers", chosen.is_none(), |c| c.harness = None, cx);
-            [all].into_iter().chain(harnesses.iter().map(one)).collect()
-        })
+        menu(
+            "usage-provider",
+            label,
+            "All providers",
+            room,
+            cx,
+            move |cx| {
+                let one = |h: &HarnessKind| {
+                    let h = *h;
+                    item(
+                        h.label(),
+                        chosen == Some(h),
+                        move |c| c.harness = Some(h),
+                        cx,
+                    )
+                };
+                let all = item("All providers", chosen.is_none(), |c| c.harness = None, cx);
+                [all].into_iter().chain(harnesses.iter().map(one)).collect()
+            },
+        )
     }
 
-    fn period_menu(&self, cx: &App) -> impl IntoElement + use<> {
+    fn period_menu(&self, room: Pixels, cx: &App) -> impl IntoElement + use<> {
         let chosen = self.choice.period;
-        menu("usage-period", None, chosen.label(), cx, move |cx| {
+        menu("usage-period", None, chosen.label(), room, cx, move |cx| {
             let one = |p: Period| item(p.label(), chosen == p, move |c| c.period = p, cx);
             Period::ALL.map(one).into()
         })
@@ -314,16 +355,26 @@ fn menu(
     id: &'static str,
     chosen: Option<String>,
     otherwise: &'static str,
+    room: Pixels,
     cx: &App,
     items: impl Fn(&App) -> Vec<PopupMenuItem> + 'static,
 ) -> AnyElement {
     let narrowed = chosen.is_some();
+    let label = SharedString::from(chosen.unwrap_or(otherwise.into()));
     Button::new(id)
         .for_fingers(cx)
         .small()
         .outline()
         .selected(narrowed)
-        .label(chosen.unwrap_or(otherwise.into()))
+        .map(|button| match is_touch(cx) {
+            true => button
+                .max_w(room)
+                .h_auto()
+                .py_1()
+                .accessibility_label(label.clone())
+                .child(div().min_w_0().whitespace_normal().child(label)),
+            false => button.label(label),
+        })
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, cx| items(cx).into_iter().fold(menu, |menu, i| menu.item(i)))
         .into_any_element()
@@ -405,7 +456,20 @@ impl Render for UsageView {
             .on_action(
                 cx.listener(|this, _: &AllDays, _, cx| this.days(cx, |tab, cx| tab.pick(None, cx))),
             )
-            .child(self.header(cx))
+            .child(self.header(window, cx).map(|header| {
+                if is_touch(cx) {
+                    div()
+                        .id("usage-header")
+                        .test_support()
+                        .flex_none()
+                        .max_h(relative(0.55))
+                        .overflow_y_scroll()
+                        .child(header)
+                        .into_any_element()
+                } else {
+                    header.into_any_element()
+                }
+            }))
             .child(div().flex_1().min_h_0().child(cached(tab, window)))
     }
 }

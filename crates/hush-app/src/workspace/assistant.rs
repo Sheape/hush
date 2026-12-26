@@ -4,7 +4,11 @@ pub(super) mod rail;
 pub(super) mod scratch;
 pub(super) mod start;
 
-use crate::{nav::Route, shell::chrome::Glass as _, ui::ForFingers as _};
+use crate::{
+    nav::Route,
+    shell::chrome::Glass as _,
+    ui::{ForFingers as _, is_touch},
+};
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -104,7 +108,15 @@ pub(super) fn beside(
             .small()
             .for_fingers(cx)
             .icon(IconName::PanelLeft)
-            .label(label)
+            .map(|button| match is_touch(cx) {
+                true => button
+                    .max_w_full()
+                    .h_auto()
+                    .py_1()
+                    .accessibility_label(label)
+                    .child(div().min_w_0().whitespace_normal().child(label)),
+                false => button.label(label),
+            })
             .on_click(move |event, window, cx| toggle(event, window, cx)),
     );
     let list = over.then(|| {
@@ -132,6 +144,15 @@ pub(super) fn beside(
         .relative()
         .size_full()
         .child(bar)
-        .child(div().flex_1().min_h_0().w_full().child(page))
+        .child(
+            div()
+                .id("workspace-page")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .when(is_touch(cx), |body| body.overflow_y_scroll())
+                .test_support()
+                .child(page.when(is_touch(cx), |page| page.h_auto().min_h_full())),
+        )
         .children(list)
 }

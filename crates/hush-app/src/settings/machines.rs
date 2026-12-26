@@ -5,7 +5,7 @@ use crate::{
     fleet::{self, Daemon, DaemonId, FleetExt as _, Status, Topic},
     fleet_view::disconnect,
     theme::ActiveHush as _,
-    ui::{Answers as _, ForFingers as _, Mascot, MascotKind, Mood},
+    ui::{Answers as _, ForFingers as _, Mascot, MascotKind, Mood, is_touch},
 };
 use gpui_kit::{
     assets::IconName,
@@ -21,6 +21,8 @@ use gpui_kit::{
 };
 use hush_core::ids::MachineId;
 use hush_protocol::Request;
+
+const ADD: &str = "Add a machine";
 
 pub struct Machines {
     _subscription: Subscription,
@@ -77,6 +79,7 @@ impl Machines {
             .test_support()
             .py_3()
             .gap_3()
+            .when(is_touch(cx), |row| row.flex_wrap().gap(px(8.)))
             .border_b_1()
             .border_color(cx.hush().hairline)
             .child(mascot.size(px(36.)))
@@ -84,9 +87,11 @@ impl Machines {
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .when(is_touch(cx), |info| info.min_w(relative(0.65)))
                     .child(
                         h_flex()
                             .gap_2()
+                            .when(is_touch(cx), |row| row.flex_col().items_start().gap_0())
                             .child(div().min_w_0().truncate().font_medium().child(name.clone()))
                             .children((name != place).then(|| {
                                 div()
@@ -140,7 +145,15 @@ impl Render for Machines {
         let add = Button::new("add-machine")
             .for_fingers(cx)
             .icon(IconName::Plus)
-            .label("Add a machine")
+            .map(|button| match is_touch(cx) {
+                true => button
+                    .max_w_full()
+                    .h_auto()
+                    .py_1()
+                    .accessibility_label(ADD)
+                    .child(div().min_w_0().whitespace_normal().child(ADD)),
+                false => button.label(ADD),
+            })
             .on_click(|_, window, cx| crate::fleet_view::add_machine(window, cx));
         v_flex()
             .child(heading("Machines with hush", Some(add.into_any_element())))

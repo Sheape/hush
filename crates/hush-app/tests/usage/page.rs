@@ -1,21 +1,25 @@
 //! The real shell on made-up data, used the way a person would.
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Point, TestAppContext, Window, WindowBounds,
-    WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Empty, IntoElement as _,
+    ParentElement as _, Point, Render, Role, ScrollDelta, Styled as _, TestAppContext, Window,
+    WindowBounds, WindowOptions, point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use hush_app::{
+    composer::drafts,
     demo,
     fleet::FleetExt as _,
     nav::{self, Route},
     prefs::{self, Prefs},
     probe,
-    shell::Shell,
+    shell::{Shell, page::Page},
+    theme::{self, TextSize},
+    ui::{FINGER, Touch},
 };
 use hush_core::{event::Event, harness::HarnessKind, limits::AccountLimits, time::Timestamp};
 use hush_net::client::View;
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 async fn open(prefs: Prefs, views: Vec<View>, cx: &mut TestAppContext) -> AnyWindowHandle {
     let opened = cx.update(|cx| {
@@ -377,4 +381,203 @@ async fn nothing_repaints_unless_it_changed(cx: &mut TestAppContext) {
     assert_eq!(renders(&views, cx), [0; 4]);
     press("l", window, cx);
     assert_eq!(containing("Session: 30% left", window, cx).len(), 1);
+}
+
+struct Phone(gpui_kit::AnyView);
+
+impl Render for Phone {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+        gpui_kit::div().size_full().text_sm().child(self.0.clone())
+    }
+}
+
+async fn phone(route: Route, cx: &mut TestAppContext) -> AnyWindowHandle {
+    let opened = cx.update(|cx| {
+        cx.set_global(Touch {
+            open_url: Rc::new(|_| {}),
+            text_scale: 2.,
+            notifications: Rc::new(|_| Empty.into_any_element()),
+        });
+        hush_app::init(Prefs::default(), cx);
+        theme::set_text_size(TextSize::Largest, cx);
+        demo::install(cx);
+        nav::go(route, cx);
+        let bounds = Bounds::new(Point::default(), size(px(320.), px(640.)));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| Phone(Page::new(route, window, cx).main))
+        })
+    });
+    let window = opened.await.expect("the window opens").0;
+    draw(window, cx);
+    window
+}
+
+fn fits(control: &gpui_kit::test::ElementSnapshot, window: &Window) {
+    let area = control.bounds();
+    let width = window.viewport_size().width;
+    assert!(
+        area.left() >= px(0.)
+            && area.right() <= width
+            && area.size.width >= FINGER - px(0.5)
+            && area.size.height >= FINGER - px(0.5),
+        "{:?}: {area:?} in {width:?}",
+        control.label()
+    );
+}
+
+#[gpui_kit::test]
+async fn large_text_keeps_the_usage_tabs_and_filters_on_a_phone(cx: &mut TestAppContext) {
+    let window = phone(Route::Usage, cx).await;
+    for width in [320., 340., 360., 411., 480.] {
+        cx.simulate_window_resize(window, size(px(width), px(640.)));
+        for (text, scale) in [
+            (TextSize::Normal, 1.),
+            (TextSize::Largest, 1.),
+            (TextSize::Largest, 1.3),
+            (TextSize::Largest, 2.),
+        ] {
+            cx.update(|cx| {
+                cx.global_mut::<Touch>().text_scale = scale;
+                theme::set_text_size(text, cx);
+            });
+            draw(window, cx);
+            for tab in ["Limits", "Cost", "Tokens"] {
+                act(window, cx, |window, cx| {
+                    let tabs = window.find_all_by_role(Role::Tab);
+                    let choice = tabs
+                        .iter()
+                        .find(|e| e.label().is_some_and(|l| l == tab))
+                        .unwrap();
+                    fits(choice, window);
+                    let at = choice.bounds().center();
+                    window.drag(at, at, cx);
+                });
+                draw(window, cx);
+                act(window, cx, |window, _| {
+                    let tabs = window.find_all_by_role(Role::Tab);
+                    assert!(
+                        tabs.iter()
+                            .any(|e| e.selected() == Some(true)
+                                && e.label().is_some_and(|l| l == tab)),
+                        "{tab} at {width}, {text:?} x {scale}"
+                    );
+                    for id in ["usage-machine", "usage-provider", "usage-refresh"]
+                        .into_iter()
+                        .chain((tab != "Limits").then_some("usage-period"))
+                    {
+                        let button = window.find(id);
+                        assert!(button.label().is_some());
+                        fits(&button, window);
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn large_text_leaves_room_for_usage_below_the_filters(cx: &mut TestAppContext) {
+    let window = phone(Route::Usage, cx).await;
+    act(window, cx, |window, cx| {
+        assert!(window.find(("account", 0_usize)).visible());
+        window.scroll(
+            "usage-header",
+            ScrollDelta::Pixels(point(px(0.), px(-1000.))),
+            cx,
+        );
+    });
+    draw(window, cx);
+    act(window, cx, |window, _| {
+        assert!(window.find("usage-refresh").visible())
+    });
+}
+
+#[gpui_kit::test]
+async fn large_text_keeps_machine_actions_on_a_phone(cx: &mut TestAppContext) {
+    let window = phone(Route::Settings, cx).await;
+    act(window, cx, |window, _| {
+        for id in ["add-machine", "rename-1", "disconnect-1"] {
+            fits(&window.find(id), window);
+        }
+    });
+}
+
+#[gpui_kit::test]
+async fn large_text_keeps_the_list_on_a_phone(cx: &mut TestAppContext) {
+    let window = phone(Route::Assistant, cx).await;
+    act(window, cx, |window, cx| {
+        window.scroll(
+            "workspace-page",
+            ScrollDelta::Pixels(point(px(0.), px(-10000.))),
+            cx,
+        );
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert!(window.find("start-send").visible());
+        fits(&window.find("show-list"), window);
+        window.click("show-list", cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, _| {
+        assert!(window.find("scratch-rail").visible())
+    });
+}
+
+#[gpui_kit::test]
+async fn large_text_keeps_project_terms_and_start_on_a_phone(cx: &mut TestAppContext) {
+    let window = phone(Route::NewThread, cx).await;
+    let kind = HarnessKind::ClaudeCode as usize;
+    act(window, cx, |window, cx| {
+        for e in [
+            window.find("project"),
+            window.find(("terms-link", kind)),
+            window.find(("terms-seen", kind)),
+            window.find("start"),
+        ] {
+            fits(&e, window);
+        }
+        assert!(window.find("project").visible());
+        assert!(window.find("start").visible());
+        let dy =
+            window.find("notes").bounds().top() - window.find(("terms-link", kind)).bounds().top();
+        window.scroll("notes", ScrollDelta::Pixels(point(px(0.), dy)), cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert!(window.find(("terms-link", kind)).visible());
+        assert!(window.find(("terms-seen", kind)).visible());
+        window.click(("terms-seen", kind), cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert!(window.try_find("notes").is_none());
+        let dy = window.find("project").bounds().center().y
+            - window.find("worktree-label").bounds().center().y;
+        window.scroll("project", ScrollDelta::Pixels(point(px(0.), dy)), cx);
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| {
+        assert!(window.find("worktree-label").visible());
+        window.click("worktree-label", cx);
+        drafts::give_back(
+            "new",
+            drafts::Draft {
+                text: "Run".into(),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    draw(window, cx);
+    act(window, cx, |window, cx| window.click("start", cx));
+    draw(window, cx);
+    assert!(demo::heard().iter().any(|ask| matches!(
+        ask,
+        hush_protocol::Request::CreateThread { worktree: true, .. }
+    )));
 }
