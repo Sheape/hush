@@ -468,11 +468,19 @@ impl ThreadPage {
         let Some(row) = self.active.and_then(|id| self.row_of(id)) else {
             return;
         };
-        let Some(block) = self.list.bounds_for_item(row) else {
+        let viewport = self.list.viewport_bounds();
+        let Some(block) = self
+            .list
+            .bounds_for_item(row)
+            .filter(|block| block.top() < viewport.bottom() && block.bottom() > viewport.top())
+        else {
             self.list.scroll_to_reveal_item(row);
-            // Where the caret is in it is known after the next frame.
-            self.follow = self.reveals < 3;
-            self.reveals += 1;
+            if self.reveals < 3 {
+                self.reveals += 1;
+                self.follow = true;
+            } else {
+                self.reveals = 0;
+            }
             return cx.notify();
         };
         self.reveals = 0;

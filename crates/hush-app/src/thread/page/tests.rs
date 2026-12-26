@@ -141,41 +141,60 @@ async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppConte
     });
     let page = page.expect("the window is open");
     cx.run_until_parked();
-    let text = "a line\n\n".repeat(2000);
-    let _ = cx.update_window(window, |_, window, cx| {
-        page.update(cx, |page, cx| {
-            page.show(text, window, cx);
-            page.go(3, super::block_editor::To::End, window, cx);
-        });
-        window.render_frame(cx);
-    });
-    let made = |cx: &mut gpui_kit::TestAppContext| cx.update(|cx| page.read(cx).items.len());
-    let mut most = 0;
-    for item_ix in (0..2000).step_by(20) {
-        let _ = cx.update_window(window, |_, window, cx| {
-            page.update(cx, |page, cx| {
-                let offset_in_item = px(0.);
-                page.list.scroll_to(ListOffset {
-                    item_ix,
-                    offset_in_item,
-                });
-                cx.notify();
-            });
-            window.render_frame(cx);
-        });
-        cx.run_until_parked();
-        most = most.max(made(cx));
-    }
     cx.update_window(window, |_, window, cx| {
-        window.within("page-blocks").input(" still here", cx);
-        window.render_frame(cx);
+        page.update(cx, |page, cx| {
+            page.show("a line\n\n".repeat(2000), window, cx)
+        });
     })
     .unwrap();
-    cx.run_until_parked();
-    cx.update(|cx| {
-        let page = page.read(cx);
-        assert_eq!(page.here(), Some(3));
-        assert_eq!(page.doc.blocks()[3].source(), "a line still here");
-    });
+    let mut most = 0;
+    for (row, away) in [(3, 1980), (1999, 0)] {
+        cx.update_window(window, |_, window, cx| {
+            page.update(cx, |page, cx| {
+                page.go(row, super::block_editor::To::End, window, cx)
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for item_ix in (0..=away).step_by(20) {
+            cx.update_window(window, |_, window, cx| {
+                page.update(cx, |page, cx| {
+                    page.list.scroll_to(ListOffset {
+                        item_ix,
+                        offset_in_item: px(0.),
+                    });
+                    cx.notify();
+                });
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            most = most.max(cx.update(|cx| page.read(cx).items.len()));
+        }
+        cx.update_window(window, |_, window, cx| {
+            window.within("page-blocks").input(" still here", cx);
+        })
+        .unwrap();
+        for _ in 0..5 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(16));
+            cx.update_window(window, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update(|cx| {
+            let page = page.read(cx);
+            assert_eq!(page.here(), Some(row));
+            assert_eq!(page.doc.blocks()[row].source(), "a line still here");
+            let block = page.list.bounds_for_item(row).expect("active block");
+            let visible = page.list.viewport_bounds();
+            assert!(
+                block.bottom() > visible.top() && block.top() < visible.bottom(),
+                "row {row} stayed offscreen at {:?}",
+                page.list.logical_scroll_top()
+            );
+        });
+    }
     assert!(most > 20 && most <= KEPT + 80, "{most}");
 }
