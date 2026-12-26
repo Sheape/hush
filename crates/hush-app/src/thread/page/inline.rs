@@ -187,18 +187,70 @@ impl Rich {
         if rich.marks.is_empty() && !rich.text.contains(SPECIAL) {
             return rich.text;
         }
+        rich.try_write(false).unwrap_or_else(|| rich.write_parts())
+    }
+
+    const MAX_RETRIES: usize = 16;
+
+    fn try_write(&mut self, isolated: bool) -> Option<String> {
         loop {
             for (escape, italic) in [(false, "*"), (false, "_"), (true, "*"), (true, "_")] {
-                let written = rich.write_with(escape, italic);
-                if read(&written) == rich {
-                    return written;
+                if isolated && !escape {
+                    continue;
+                }
+                if italic == "_" && !self.marks.iter().any(|(_, mark)| *mark == Mark::Italic) {
+                    continue;
+                }
+                if escape && !isolated && !self.text.contains(SPECIAL) {
+                    break;
+                }
+                let written = self.write_with(escape, italic);
+                if read(&written) == *self {
+                    return Some(written);
                 }
             }
-            // Markdown has no way to say this. The words matter more than their looks.
-            if rich.marks.pop().is_none() {
-                return rich.write_with(true, "*");
+            if !isolated && self.marks.len() > Self::MAX_RETRIES {
+                return None;
             }
+            self.marks.pop()?;
+            self.marks.truncate(Self::MAX_RETRIES);
         }
+    }
+
+    fn write_parts(mut self) -> String {
+        let mut out = String::with_capacity(self.text.len());
+        let mut part = Self::default();
+        let mut emit = |part: &mut Self, words: &str| {
+            part.text.push_str(words);
+            let written = part
+                .try_write(true)
+                .unwrap_or_else(|| part.write_with(true, "*"));
+            out.push_str(&written);
+            part.marks.clear();
+            part.text.clear();
+        };
+        let (mut start, mut end) = (0, 0);
+        for (range, mark) in std::mem::take(&mut self.marks) {
+            if end > 0
+                && end < range.start
+                && let Some(space) = self.text[end..range.start].find(char::is_whitespace)
+            {
+                emit(&mut part, &self.text[start..end + space]);
+                start = end + space;
+            }
+            end = end.max(range.end);
+            part.marks
+                .push((range.start - start..range.end - start, mark));
+        }
+        if start == 0 {
+            part.marks.truncate(Self::MAX_RETRIES);
+        }
+        emit(&mut part, &self.text[start..]);
+        if read(&out).text == self.text {
+            return out;
+        }
+        // Markdown has no way to say this. The words matter more than their looks.
+        self.write_with(true, "*")
     }
 
     fn write_with(&self, escape: bool, italic: &str) -> String {
@@ -648,6 +700,33 @@ mod tests {
             read("*a [*b*](x)").marks,
             [(3..4, Mark::Link("x".into())), (3..4, Mark::Italic)]
         );
+    }
+
+    #[test]
+    fn small_unrepresentable_combinations_still_drop_the_last_mark() {
+        let rich = read("*a*_a_[b](a) `a`a*a*__b__ ");
+        assert_eq!(rich.write(), "*aa*[b](a) `a`a*a*b ");
+    }
+
+    #[test]
+    fn an_unrepresentable_prefix_keeps_later_styles_and_literal_ticks() {
+        let suffix = "[**🦀 é** *👨‍👧*](url) ~~好~~ `x` ".repeat(4096);
+        let rich = read(&format!(r"\` *a*_a_[b](a) `a`a*a*__b__ {suffix}\`"));
+        let written = rich.write();
+        assert_eq!(written, format!(r"\` *aa*[b](a) `a`a*a*b {suffix}\`"));
+        assert_eq!(read(&written).text, rich.text);
+    }
+
+    #[test]
+    fn unbroken_interacting_marks_do_not_lose_words_or_the_next_style() {
+        let links = "[a](b)[x](y)".repeat(4096);
+        let words = format!("*a*_a_[b](a)`a`a*a*__b__{links}");
+        let run = read(&words);
+        assert_eq!(read(&run.write()).text, run.text);
+        let rich = read(&format!("{words}\u{2003}**done**"));
+        let written = rich.write();
+        assert!(written.ends_with("\u{2003}**done**"));
+        assert_eq!(read(&written).text, rich.text);
     }
 
     #[test]
