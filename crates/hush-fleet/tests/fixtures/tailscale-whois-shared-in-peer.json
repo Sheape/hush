@@ -1,0 +1,47 @@
+{
+ "Node": {
+  "ID": 1000,
+  "StableID": "n001CNTRL",
+  "Name": "",
+  "User": 1001,
+  "Key": "nodekey:0000000000000000000000000000000000000000000000000000000000000001",
+  "KeyExpiry": "2026-12-25T00:00:00Z",
+  "DiscoKey": "discokey:0000000000000000000000000000000000000000000000000000000000000001",
+  "Addresses": [
+   "100.64.0.1/32",
+   "fd7a:115c:a1e0::1/128"
+  ],
+  "AllowedIPs": [
+   "100.64.0.1/32",
+   "fd7a:115c:a1e0::1/128"
+  ],
+  "Endpoints": [
+   "192.0.2.2:41641",
+   "192.0.2.3:41641",
+   "192.0.2.4:41641",
+   "192.0.2.5:41641",
+   "192.0.2.6:41641",
+   "192.0.2.7:41641",
+   "192.0.2.8:41641",
+   "192.0.2.9:41641",
+   "192.0.2.10:41641"
+  ],
+  "HomeDERP": 20,
+  "Hostinfo": {
+   "Hostname": "host-1",
+   "ShareeNode": true
+  },
+  "Created": "2026-12-25T00:00:00Z",
+  "Cap": 152,
+  "Online": true,
+  "ComputedName": "host-1",
+  "ComputedNameWithHost": "host-1"
+ },
+ "UserProfile": {
+  "ID": 1001,
+  "LoginName": "user-1@example.com",
+  "DisplayName": "User 1",
+  "ProfilePicURL": "https://example.com/pic.png"
+ },
+ "CapMap": null
+}

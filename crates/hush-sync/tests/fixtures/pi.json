@@ -1,0 +1,11 @@
+{
+    "imports": ["cursor"],
+    "mcpServers": {
+        "files": {
+            "command": "npx",
+            "args": ["-y", "files-mcp"],
+            "directTools": true,
+            "lifecycle": "lazy"
+        }
+    }
+}

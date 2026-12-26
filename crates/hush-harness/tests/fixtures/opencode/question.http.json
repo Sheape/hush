@@ -1,0 +1,369 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 55943,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:55570"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e39656ffebpiswm0bID6Rxo",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167095728,
+      "updated": 1798167095728
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e39656ffebpiswm0bID6Rxo/prompt",
+   "body": {
+    "text": "Use the question tool to ask me whether I prefer tabs or spaces (two options). Then state my answer in one short sentence."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1c69ba001hI1QCgeiAUPQ9P",
+     "sessionID": "ses_d54e39656ffebpiswm0bID6Rxo",
+     "time": {
+      "created": 1798167096396
+     },
+     "type": "user",
+     "payload": {
+      "text": "Use the question tool to ask me whether I prefer tabs or spaces (two options). Then state my answer in one short sentence."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e39656ffebpiswm0bID6Rxo/form",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "frm_2ab1c74a30011VzaIUoxuNZYlf",
+      "sessionID": "ses_d54e39656ffebpiswm0bID6Rxo",
+      "title": "Questions",
+      "metadata": {
+       "kind": "question",
+       "tool": {
+        "messageID": "msg_2ab1c6c8e001Q3iL67jzPasGqK",
+        "id": "call_d7589967917d45d7a533c816"
+       }
+      },
+      "fields": [
+       {
+        "key": "q0",
+        "title": "Indentation preference",
+        "description": "Which do you prefer for indentation: tabs or spaces?",
+        "type": "string",
+        "options": [
+         {
+          "value": "Tabs",
+          "label": "Tabs",
+          "description": "Indent with tab characters."
+         },
+         {
+          "value": "Spaces",
+          "label": "Spaces",
+          "description": "Indent with space characters."
+         }
+        ],
+        "custom": true
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e39656ffebpiswm0bID6Rxo/form/frm_2ab1c74a30011VzaIUoxuNZYlf/reply",
+   "body": {
+    "answer": {
+     "q0": "Tabs"
+    }
+   }
+  },
+  "response": {
+   "status": 204,
+   "body": null
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e39656ffebpiswm0bID6Rxo",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e39656ffebpiswm0bID6Rxo",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 695,
+      "output": 107,
+      "reasoning": 59,
+      "cache": {
+       "read": 12288,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167095728,
+      "updated": 1798167100389,
+      "busy": 1798167096399,
+      "idle": 1798167100395
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e39656ffebpiswm0bID6Rxo/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1c69ba001hI1QCgeiAUPQ9P",
+      "time": {
+       "created": 1798167096429
+      },
+      "text": "Use the question tool to ask me whether I prefer tabs or spaces (two options). Then state my answer in one short sentence.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1c6c8e001Q3iL67jzPasGqK",
+      "time": {
+       "created": 1798167096464,
+       "firstToken": 1798167097891,
+       "streamed": 1798167098529,
+       "completed": 1798167098809
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The user wants me to use the question tool to ask whether they prefer tabs or spaces, with two options. Then state their answer in one short sentence. So I should call the question tool. The question tool is a normal tool call (not in execute). Let me call it.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167097894,
+         "completed": 1798167098504
+        }
+       },
+       {
+        "type": "tool",
+        "id": "call_d7589967917d45d7a533c816",
+        "name": "question",
+        "executed": false,
+        "state": {
+         "status": "completed",
+         "input": {
+          "questions": [
+           {
+            "question": "Which do you prefer for indentation: tabs or spaces?",
+            "header": "Indentation preference",
+            "options": [
+             {
+              "label": "Tabs",
+              "description": "Indent with tab characters."
+             },
+             {
+              "label": "Spaces",
+              "description": "Indent with space characters."
+             }
+            ]
+           }
+          ]
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "User has answered your questions: \"Which do you prefer for indentation: tabs or spaces?\"=\"Tabs\". You can now continue with the user's answers in mind."
+          }
+         ],
+         "metadata": {
+          "answers": [
+           [
+            "Tabs"
+           ]
+          ],
+          "truncated": false
+         }
+        },
+        "time": {
+         "created": 1798167098198,
+         "ran": 1798167098515,
+         "completed": 1798167098579
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 245,
+       "output": 102,
+       "reasoning": 58,
+       "cache": {
+        "read": 6144,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1c75e3001GvSlryOAct63lN",
+      "time": {
+       "created": 1798167098854,
+       "firstToken": 1798167100210,
+       "streamed": 1798167100230,
+       "completed": 1798167100389
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "You prefer tabs."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 450,
+       "output": 5,
+       "reasoning": 1,
+       "cache": {
+        "read": 6144,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1c7beb001vkwHDrt2JCRGCR",
+      "time": {
+       "created": 1798167100395
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYzY5YmEwMDFoSTFRQ2dlaUFVUFE5UCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYzdiZWIwMDF2a3dIRHJ0MkpDUkdDUiIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

@@ -1,0 +1,604 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 62344,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:56101"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e2a089ffeyRcZiAoBiMkalC",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167158767,
+      "updated": 1798167158767
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e2a089ffeyRcZiAoBiMkalC/prompt",
+   "body": {
+    "text": "Use the subagent tool with the explore agent (foreground, not background) to find the heading of README.md. Then report it in one short sentence. Do not read the file yourself."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1d5ffb001FrhkDRaALxwPPa",
+     "sessionID": "ses_d54e2a089ffeyRcZiAoBiMkalC",
+     "time": {
+      "created": 1798167159425
+     },
+     "type": "user",
+     "payload": {
+      "text": "Use the subagent tool with the explore agent (foreground, not background) to find the heading of README.md. Then report it in one short sentence. Do not read the file yourself."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session?parentID=ses_d54e2a089ffeyRcZiAoBiMkalC",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "ses_d54e28e82ffe6Xw6da2JIRGcIE",
+      "parentID": "ses_d54e2a089ffeyRcZiAoBiMkalC",
+      "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+      "agent": "explore",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "cost": 0,
+      "tokens": {
+       "input": 2249,
+       "output": 108,
+       "reasoning": 2,
+       "cache": {
+        "read": 2048,
+        "write": 0
+       }
+      },
+      "outcome": "succeeded",
+      "time": {
+       "created": 1798167163274,
+       "updated": 1798167166982,
+       "busy": 1798167163284,
+       "idle": 1798167166986
+      },
+      "title": "Find README heading",
+      "location": {
+       "directory": "/Users/dev/demo"
+      }
+     }
+    ],
+    "cursor": {
+     "previous": "eyJwYXJlbnRJRCI6InNlc19kNTRlMmEwODlmZmV5UmNaaUFvQmlNa2FsQyIsImFuY2hvciI6eyJpZCI6InNlc19kNTRlMjhlODJmZmU2WHc2ZGEySklSR2NJRSIsInRpbWUiOjE3OTgxNjcxNjY5ODIsImRpcmVjdGlvbiI6InByZXZpb3VzIn19",
+     "next": "eyJwYXJlbnRJRCI6InNlc19kNTRlMmEwODlmZmV5UmNaaUFvQmlNa2FsQyIsImFuY2hvciI6eyJpZCI6InNlc19kNTRlMjhlODJmZmU2WHc2ZGEySklSR2NJRSIsInRpbWUiOjE3OTgxNjcxNjY5ODIsImRpcmVjdGlvbiI6Im5leHQifX0"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e28e82ffe6Xw6da2JIRGcIE",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e28e82ffe6Xw6da2JIRGcIE",
+     "parentID": "ses_d54e2a089ffeyRcZiAoBiMkalC",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "agent": "explore",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 2249,
+      "output": 108,
+      "reasoning": 2,
+      "cache": {
+       "read": 2048,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167163274,
+      "updated": 1798167166982,
+      "busy": 1798167163284,
+      "idle": 1798167166986
+     },
+     "title": "Find README heading",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e28e82ffe6Xw6da2JIRGcIE/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1d718e001P7BQcBqgidnkP0",
+      "time": {
+       "created": 1798167163288
+      },
+      "text": "You are a subagent spawned by another session.\nFind the heading (first heading line, e.g. the top-level Markdown title) of README.md in the current working directory. Report only that heading text.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1d719a001P9kSR3pD3g9cKD",
+      "time": {
+       "created": 1798167163291,
+       "firstToken": 1798167164796,
+       "streamed": 1798167165086,
+       "completed": 1798167165175
+      },
+      "type": "assistant",
+      "agent": "explore",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "tool",
+        "id": "call_13c1fdda447f4a15b21c85af",
+        "name": "read",
+        "executed": false,
+        "state": {
+         "status": "completed",
+         "input": {
+          "limit": 10,
+          "path": "/Users/dev/demo/README.md"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Read file /Users/dev/demo/README.md, lines 1-1\n1: # demo"
+          }
+         ],
+         "metadata": {
+          "truncated": false
+         }
+        },
+        "time": {
+         "created": 1798167164797,
+         "ran": 1798167165084,
+         "completed": 1798167165100
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 2056,
+       "output": 106,
+       "reasoning": 1,
+       "cache": {
+        "read": 0,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1d7900001cYjHz3M63GLj2x",
+      "time": {
+       "created": 1798167165186,
+       "firstToken": 1798167166837,
+       "streamed": 1798167166887,
+       "completed": 1798167166982
+      },
+      "type": "assistant",
+      "agent": "explore",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "demo"
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 193,
+       "output": 2,
+       "reasoning": 1,
+       "cache": {
+        "read": 2048,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1d800a001DreUPEnA4ocq6Z",
+      "time": {
+       "created": 1798167166986
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxZDcxOGUwMDFQN0JRY0JxZ2lkbmtQMCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxZDgwMGEwMDFEcmVVUEVuQTRvY3E2WiIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e2a089ffeyRcZiAoBiMkalC",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e2a089ffeyRcZiAoBiMkalC",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 752,
+      "output": 148,
+      "reasoning": 237,
+      "cache": {
+       "read": 19200,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167158767,
+      "updated": 1798167169297,
+      "busy": 1798167166998,
+      "idle": 1798167169303
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e2a089ffeyRcZiAoBiMkalC/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1d5ffb001FrhkDRaALxwPPa",
+      "time": {
+       "created": 1798167159464
+      },
+      "text": "Use the subagent tool with the explore agent (foreground, not background) to find the heading of README.md. Then report it in one short sentence. Do not read the file yourself.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1d62b9001yHtZPnLvHV9V1U",
+      "time": {
+       "created": 1798167159485,
+       "firstToken": 1798167162367,
+       "streamed": 1798167163257,
+       "completed": 1798167163332
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The user wants me to use the subagent tool with the explore agent, foreground, not background. But the subagent tool says it runs in background always. Hmm. The instruction says \"Subagents always run in the background: the call returns immediately... Do not sleep, poll, or proactively check.\" But the user explicitly says foreground, not background. There's a conflict. Maybe I should just use the subagent tool and wait for the result. The tool returns immediately with a sessionID, and results come as background-result messages. Can I make it effectively foreground? The tool has no foreground option. I should just call subagent with explore agent and wait for the notification.\n\nLet me call it.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167162372,
+         "completed": 1798167163253
+        }
+       },
+       {
+        "type": "tool",
+        "id": "call_a132bbcc81514d9aa2600f0a",
+        "name": "subagent",
+        "executed": false,
+        "state": {
+         "status": "completed",
+         "input": {
+          "agent": "explore",
+          "description": "Find README heading",
+          "prompt": "Find the heading (first heading line, e.g. the top-level Markdown title) of README.md in the current working directory. Report only that heading text."
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "The subagent is working in the background (sessionID: ses_d54e28e82ffe6Xw6da2JIRGcIE). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+          }
+         ],
+         "metadata": {
+          "sessionID": "ses_d54e28e82ffe6Xw6da2JIRGcIE",
+          "status": "running",
+          "truncated": false
+         }
+        },
+        "time": {
+         "created": 1798167162958,
+         "ran": 1798167163256,
+         "completed": 1798167163282
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 71,
+       "output": 108,
+       "reasoning": 143,
+       "cache": {
+        "read": 6272,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1d71ce001UWqRBapQTRn0aX",
+      "time": {
+       "created": 1798167163344,
+       "firstToken": 1798167165745,
+       "streamed": 1798167166235,
+       "completed": 1798167166301
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "I need to wait for the result. The tool says end response and I'll be notified. But the user wants foreground. I'll just end my response briefly, then when notification comes report. Actually I should not poll. Let me just say I launched it. But then the task isn't complete. The harness will send a background-result message and I can respond then. Let me output a brief note.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167165746,
+         "completed": 1798167166228
+        }
+       },
+       {
+        "type": "text",
+        "text": "I've launched the explore subagent to find the heading of README.md; I'll report it as soon as it returns."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 452,
+       "output": 28,
+       "reasoning": 82,
+       "cache": {
+        "read": 6272,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1d7d9a001j5kWVV1Knh72uK",
+      "time": {
+       "created": 1798167166366
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     },
+     {
+      "id": "msg_2ab1d7190001xJboO3nCN6tNcC",
+      "metadata": {
+       "source": "subagent",
+       "childID": "ses_d54e28e82ffe6Xw6da2JIRGcIE",
+       "agent": "Explore",
+       "state": "completed"
+      },
+      "time": {
+       "created": 1798167167018
+      },
+      "text": "<background-result kind=\"subagent\" sessionID=\"ses_d54e28e82ffe6Xw6da2JIRGcIE\" state=\"completed\" description=\"Find README heading\">\ndemo\n</background-result>",
+      "description": "Find README heading",
+      "type": "synthetic"
+     },
+     {
+      "id": "msg_2ab1d802d0010bFQkG4d5Wm1cF",
+      "time": {
+       "created": 1798167167025,
+       "firstToken": 1798167169150,
+       "streamed": 1798167169269,
+       "completed": 1798167169297
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The heading is \"demo\". Report in one short sentence.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167169151,
+         "completed": 1798167169267
+        }
+       },
+       {
+        "type": "text",
+        "text": "The heading of README.md is \"demo\"."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 229,
+       "output": 12,
+       "reasoning": 12,
+       "cache": {
+        "read": 6656,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1d8917001H4vyGju3eWrN7s",
+      "time": {
+       "created": 1798167169303
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxZDVmZmIwMDFGcmhrRFJhQUx4d1BQYSIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxZDg5MTcwMDFINHZ5R2p1M2VXck43cyIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

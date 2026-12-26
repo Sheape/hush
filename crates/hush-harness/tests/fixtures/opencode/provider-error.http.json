@@ -1,0 +1,213 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 3611,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:4096"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "acme",
+     "id": "m1"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54dd7b43ffeMF1rYkaK80VV9j",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "m1",
+      "providerID": "acme",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167495876,
+      "updated": 1798167495876
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54dd7b43ffeMF1rYkaK80VV9j/prompt",
+   "body": {
+    "text": "hi"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab2284d2001CECEPhl0pz4Gtv",
+     "sessionID": "ses_d54dd7b43ffeMF1rYkaK80VV9j",
+     "time": {
+      "created": 1798167496132
+     },
+     "type": "user",
+     "payload": {
+      "text": "hi"
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54dd7b43ffeMF1rYkaK80VV9j",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54dd7b43ffeMF1rYkaK80VV9j",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "m1",
+      "providerID": "acme",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "outcome": "failed",
+     "time": {
+      "created": 1798167495876,
+      "updated": 1798167496374,
+      "busy": 1798167496140,
+      "idle": 1798167496378
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54dd7b43ffeMF1rYkaK80VV9j/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab2284d2001CECEPhl0pz4Gtv",
+      "time": {
+       "created": 1798167496171
+      },
+      "text": "hi",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab2285f1001nkHltXQnksLr9m",
+      "time": {
+       "created": 1798167496179,
+       "completed": 1798167496374
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "m1",
+       "providerID": "acme",
+       "variant": "default"
+      },
+      "content": [],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "error",
+      "error": {
+       "type": "provider.auth",
+       "message": "Incorrect API key provided.",
+       "status": 401,
+       "response": {
+        "body": "{\"error\": {\"message\": \"Incorrect API key provided.\", \"type\": \"invalid_request_error\", \"code\": \"invalid_api_key\"}}"
+       }
+      }
+     },
+     {
+      "id": "msg_2ab2286ba001pkNP5E993iRMyz",
+      "time": {
+       "created": 1798167496378
+      },
+      "type": "idle",
+      "outcome": "failed",
+      "error": {
+       "type": "provider.auth",
+       "message": "Incorrect API key provided.",
+       "status": 401,
+       "response": {
+        "body": "{\"error\": {\"message\": \"Incorrect API key provided.\", \"type\": \"invalid_request_error\", \"code\": \"invalid_api_key\"}}"
+       }
+      }
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIyMjg0ZDIwMDFDRUNFUGhsMHB6NEd0diIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIyMjg2YmEwMDFwa05QNUU5OTNpUk15eiIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

@@ -1,0 +1,13 @@
+{"dir":"in","msg":{"id":"h1","type":"set_model","provider":"openai-codex","modelId":"no-such-model"}}
+{"dir":"out","msg":{"id":"h1","type":"response","command":"set_model","success":false,"error":"Model not found: openai-codex/no-such-model"}}
+{"dir":"in","msg":{"id":"h2","type":"set_thinking_level","level":"ultra"}}
+{"dir":"out","msg":{"type":"thinking_level_changed","level":"off"}}
+{"dir":"out","msg":{"id":"h2","type":"response","command":"set_thinking_level","success":true}}
+{"dir":"in","msg":{"id":"h3","type":"get_state"}}
+{"dir":"out","msg":{"id":"h3","type":"response","command":"get_state","success":true,"data":{"model":{"id":"gpt-6-luna","name":"GPT-6 Luna","api":"openai-codex-responses","provider":"openai-codex","baseUrl":"https://chatgpt.com/backend-api","reasoning":true,"input":["text","image"],"cost":{"input":0.1,"output":0.5,"cacheRead":0.01,"cacheWrite":0.125,"tiers":[{"inputTokensAbove":272000,"input":0.2,"output":0.75,"cacheRead":0.02,"cacheWrite":0.25}]},"contextWindow":272000,"maxTokens":128000,"thinkingLevelMap":{"off":"none","minimal":"low","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"},"compat":{"supportsOpenAIGrammarTools":true,"supportsAdditionalTools":true,"supportsToolSearch":true,"supportsMidConvoSystemMessages":true,"supportsMidConvoEffort":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"thinkingLevel":"off","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/Users/dev/.pi/agent/sessions/--Users-dev-demo--/2026-12-25T02-49-19-169Z_053c965b-abc8-787a-8cfa-4bccfa8284e4.jsonl","sessionId":"053c965b-abc8-787a-8cfa-4bccfa8284e4","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"dir":"in","msg":{"id":"h4","type":"nope"}}
+{"dir":"out","msg":{"id":"h4","type":"response","command":"nope","success":false,"error":"Unknown command: nope"}}
+{"dir":"in","msg":null,"raw":"{bad json"}
+{"dir":"out","msg":{"type":"response","command":"parse","success":false,"error":"Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}}
+{"dir":"in","msg":{"id":"h5","type":"get_entries","since":"zzz"}}
+{"dir":"out","msg":{"id":"h5","type":"response","command":"get_entries","success":false,"error":"Entry not found: zzz"}}

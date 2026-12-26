@@ -1,0 +1,4 @@
+<resources>
+  <!-- What the crab stands on, up to the edge of any shape a launcher cuts. -->
+  <color name="icon">#D3B6F5</color>
+</resources>

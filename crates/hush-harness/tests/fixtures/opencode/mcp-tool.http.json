@@ -1,0 +1,326 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 53097,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:55219"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/mcp?location%5Bdirectory%5D=%2FUsers%2Fdev%2Fdemo",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "data": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e3f3b8ffe57I2yXEoU5uFf8",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167071831,
+      "updated": 1798167071831
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e3f3b8ffe57I2yXEoU5uFf8/prompt",
+   "body": {
+    "text": "Use the demo MCP lookup_code tool with colour blue and tell me the code in one short sentence."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1c0c600015Dq13ByGcaY52m",
+     "sessionID": "ses_d54e3f3b8ffe57I2yXEoU5uFf8",
+     "time": {
+      "created": 1798167072759
+     },
+     "type": "user",
+     "payload": {
+      "text": "Use the demo MCP lookup_code tool with colour blue and tell me the code in one short sentence."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/mcp?location%5Bdirectory%5D=%2FUsers%2Fdev%2Fdemo",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "data": [
+     {
+      "name": "demo",
+      "status": {
+       "status": "connected"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e3f3b8ffe57I2yXEoU5uFf8",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e3f3b8ffe57I2yXEoU5uFf8",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 4084,
+      "output": 50,
+      "reasoning": 135,
+      "cache": {
+       "read": 8960,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167071831,
+      "updated": 1798167079032,
+      "busy": 1798167072769,
+      "idle": 1798167079040
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e3f3b8ffe57I2yXEoU5uFf8/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1c0c600015Dq13ByGcaY52m",
+      "time": {
+       "created": 1798167073166
+      },
+      "text": "Use the demo MCP lookup_code tool with colour blue and tell me the code in one short sentence.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1c1198001oSpCHvz2WN9jnG",
+      "time": {
+       "created": 1798167073178,
+       "firstToken": 1798167075964,
+       "streamed": 1798167077108,
+       "completed": 1798167077186
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The user wants me to use the demo MCP lookup_code tool with colour blue. But wait — I have a tool named `demo_lookup_code` directly available in my function list. However, the instructions say tools in the Code Mode catalog must be called via execute, while other tools can be called directly. `demo_lookup_code` is listed as a function in my tools, not in search results. Hmm, the harness note says \"Tools with signatures below are ready to call on `tools`\" refers to the execute catalog. Since demo_lookup_code is directly in my tool list, I can call it directly. Let me call it.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167075966,
+         "completed": 1798167077097
+        }
+       },
+       {
+        "type": "tool",
+        "id": "call_3eefb06f6cc74b509e243deb",
+        "name": "demo_lookup_code",
+        "executed": false,
+        "state": {
+         "status": "completed",
+         "input": {
+          "colour": "blue"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "code for blue is 4217"
+          }
+         ],
+         "metadata": {
+          "truncated": false
+         }
+        },
+        "time": {
+         "created": 1798167077016,
+         "ran": 1798167077106,
+         "completed": 1798167077117
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 3866,
+       "output": 40,
+       "reasoning": 134,
+       "cache": {
+        "read": 2560,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1c214c001Id3zDhSfrUEfOL",
+      "time": {
+       "created": 1798167077199,
+       "firstToken": 1798167078845,
+       "streamed": 1798167078853,
+       "completed": 1798167079032
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "The code for blue is 4217."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 218,
+       "output": 10,
+       "reasoning": 1,
+       "cache": {
+        "read": 6400,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1c2880001W4MNmeqEO4V4mu",
+      "time": {
+       "created": 1798167079040
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYzBjNjAwMDE1RHExM0J5R2NhWTUybSIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYzI4ODAwMDFXNE1ObWVxRU80VjRtdSIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

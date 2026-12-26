@@ -1,0 +1,691 @@
+//! Projects and their threads, and the way to every page.
+
+mod manage;
+mod offers;
+pub mod outline;
+mod row;
+mod search;
+
+pub use manage::{archive_thread, delete_thread, rename_thread};
+
+use crate::{
+    bind,
+    fleet::{self, DaemonId, FleetExt as _, Topic},
+    nav::{self, Route, Spot},
+    new_thread::add_project,
+    palette::{self, Command},
+    prefs, probe,
+    theme::ActiveHush as _,
+    toast,
+    ui::{ForFingers as _, hairline, is_touch},
+};
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle,
+        button::{Button, ButtonVariants as _},
+        h_flex,
+        input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement as _,
+        v_flex, v_virtual_list,
+    },
+    prelude::*,
+    *,
+};
+use hush_core::{
+    ids::{ItemId, ProjectId, ThreadId},
+    time::Timestamp,
+};
+use outline::{Group, Known, Outline, Reach};
+use row::Row;
+use search::Search;
+use serde::{Deserialize, Serialize};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+actions!(
+    sidebar,
+    [
+        SearchThreads,
+        FocusSidebar,
+        NextThread,
+        PreviousThread,
+        NextWaiting,
+        RenameThread,
+        ArchiveThread,
+        DeleteThread,
+        AddProject,
+        Up,
+        Down,
+        First,
+        Last,
+        Collapse,
+        Expand,
+        Open,
+        Leave
+    ]
+);
+
+/// Changes of agents come in bursts. One look at all of them is enough.
+const PACE: Duration = Duration::from_millis(100);
+/// How long rows stay put after the pointer last moved over them. A pointer that was
+/// left there must not stop the list for good.
+const HOLD: Duration = Duration::from_secs(8);
+
+pub(crate) fn init(cx: &mut App) {
+    bind("secondary-p", SearchThreads, None, cx);
+    bind("secondary-0", FocusSidebar, None, cx);
+    bind("ctrl-tab", NextThread, None, cx);
+    bind("ctrl-shift-tab", PreviousThread, None, cx);
+    bind("secondary-shift-j", NextWaiting, None, cx);
+    let list = Some("ThreadList");
+    bind("up", Up, list, cx);
+    bind("down", Down, list, cx);
+    bind("home", First, list, cx);
+    bind("end", Last, list, cx);
+    bind("left", Collapse, list, cx);
+    bind("right", Expand, list, cx);
+    bind("enter", Open, list, cx);
+    bind("escape", Leave, list, cx);
+    bind("f2", RenameThread, list, cx);
+    bind("e", ArchiveThread, list, cx);
+    bind("backspace", DeleteThread, list, cx);
+    bind("delete", DeleteThread, list, cx);
+    let field = Some("ThreadSearch > Input");
+    bind("down", Down, field, cx);
+    bind("escape", Leave, field, cx);
+    palette::register(cx, offers::offers);
+    palette::register(cx, |cx| {
+        let mut commands = vec![
+            Command::action("Search threads", IconName::Search, SearchThreads).keywords([
+                "find",
+                "messages",
+                "transcripts",
+            ]),
+            Command::action("Next thread that needs you", IconName::Bell, NextWaiting)
+                .keywords(["waiting", "approval", "question"]),
+            Command::action("Next thread", IconName::ArrowDown, NextThread),
+            Command::action("Previous thread", IconName::ArrowUp, PreviousThread),
+            Command::action("Go to the sidebar", IconName::PanelLeft, FocusSidebar)
+                .keywords(["focus", "keyboard"]),
+            Command::action("Add project", IconName::FolderPlus, AddProject)
+                .keywords(["folder", "repository"]),
+        ];
+        if let Route::Thread(id) = nav::current(cx)
+            && let Some(thread) = cx.fleet().thread(id)
+        {
+            let (archive, icon) = match thread.archived {
+                true => ("Restore thread", IconName::ArchiveRestore),
+                false => ("Archive thread", IconName::Archive),
+            };
+            commands.extend([
+                Command::action(archive, icon, ArchiveThread),
+                Command::action("Delete thread", IconName::Trash, DeleteThread)
+                    .keywords(["remove"]),
+            ]);
+        }
+        commands
+    });
+}
+
+/// Stored under the preference `sidebar`.
+#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Folded {
+    projects: Vec<ProjectId>,
+    /// The archive is shut unless opened.
+    archive_open: bool,
+}
+
+/// Something in the list, whatever row it is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Project(ProjectId),
+    Thread(ThreadId),
+    Archive,
+    Hit(ItemId),
+}
+
+pub struct Sidebar {
+    outline: Outline,
+    rows: Vec<Row>,
+    heights: Rc<Vec<Size<Pixels>>>,
+    folded: Folded,
+    /// Daemons that went away or never came, until they are back.
+    lost: Vec<DaemonId>,
+    scroll: VirtualListScrollHandle,
+
+    field: Entity<InputState>,
+    /// What is searched for, in lower case. Empty shows everything.
+    words: Vec<String>,
+    search: Search,
+
+    list: FocusHandle,
+    /// Where the keyboard is in the list.
+    cursor: Option<Key>,
+    /// When the pointer last moved over the list, while it is there.
+    pointer: Option<Instant>,
+
+    /// Looks at the agents again soon.
+    refresh: Option<Task<()>>,
+    /// Puts the rows in order once the pointer is gone or rests.
+    release: Option<Task<()>>,
+    _minute: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Sidebar {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Search threads"));
+        let now = [
+            Topic::Projects,
+            Topic::Threads,
+            Topic::Machines,
+            Topic::Status,
+        ];
+        let _subscriptions = vec![
+            fleet::on_change(now, cx, |this, _, cx| this.look(cx)),
+            fleet::on_change([Topic::Agents, Topic::Requests], cx, |this, _, cx| {
+                this.look_soon(cx)
+            }),
+            cx.observe(&nav::navigator(cx), |this, _, cx| {
+                if let Route::Thread(id) = nav::current(cx) {
+                    this.reveal(Key::Thread(id));
+                }
+                cx.notify();
+            }),
+            cx.subscribe(&field, |this, field, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    let text = field.read(cx).value();
+                    this.search_for(text.trim(), cx);
+                }
+                InputEvent::PressEnter { .. } => this.open_first(cx),
+                InputEvent::Focus | InputEvent::Blur => cx.notify(),
+            }),
+        ];
+        let mut this = Self {
+            outline: Outline::default(),
+            rows: Vec::new(),
+            heights: Rc::default(),
+            folded: prefs::get("sidebar", cx),
+            lost: Vec::new(),
+            scroll: VirtualListScrollHandle::new(),
+            field,
+            words: Vec::new(),
+            search: Search::default(),
+            list: cx.focus_handle(),
+            cursor: None,
+            pointer: None,
+            refresh: None,
+            release: None,
+            _minute: cx.spawn(async move |this, cx| {
+                loop {
+                    // With the clock, as all labels that say how long ago something was.
+                    let wait = 60_000 - Timestamp::now().0.rem_euclid(60_000);
+                    let wait = Duration::from_millis(wait as u64);
+                    cx.background_executor().timer(wait).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }),
+            _subscriptions,
+        };
+        this.look(cx);
+        this
+    }
+
+    // What is in the list.
+
+    pub fn outline(&self) -> &Outline {
+        &self.outline
+    }
+
+    /// How many threads need the user.
+    pub fn waiting(&self) -> usize {
+        self.outline.projects.iter().map(Group::waiting).sum()
+    }
+
+    /// Bring the outline up to date. Repaints only if it looks different.
+    fn look(&mut self, cx: &mut Context<Self>) {
+        self.refresh = None;
+        let held = self.held_for(cx);
+        let outline = {
+            let daemons: Vec<Known> = cx
+                .daemons()
+                .read(cx)
+                .list()
+                .iter()
+                .map(Known::from)
+                .collect();
+            Outline::of(&cx.fleet(), &daemons, held.map(|_| &self.outline))
+        };
+        if outline != self.outline {
+            self.outline = outline;
+            self.find_lost();
+            self.lay_out(cx);
+        }
+        // In the end the order must be right, even if nothing changes any more.
+        self.release = held.map(|left| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(left).await;
+                let _ = this.update(cx, |this, cx| this.look(cx));
+            })
+        });
+    }
+
+    /// Each new attempt to connect would make the note about it come and go, so one
+    /// that is lost stays so until it answers.
+    fn find_lost(&mut self) {
+        let places = &self.outline.places;
+        let lost = places.iter().filter(|place| match place.reach {
+            Reach::Online => false,
+            Reach::Connecting => self.lost.contains(&place.daemon),
+            // Who only looks at other machines need not run a daemon here.
+            _ => place.daemon != DaemonId::LOCAL || place.os.is_some() || places.len() == 1,
+        });
+        self.lost = lost.map(|place| place.daemon).collect();
+    }
+
+    fn look_soon(&mut self, cx: &mut Context<Self>) {
+        if self.refresh.is_none() {
+            self.refresh = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PACE).await;
+                let _ = this.update(cx, |this, cx| this.look(cx));
+            }));
+        }
+    }
+
+    /// How much longer the rows stay where they are, because the pointer is on them.
+    fn held_for(&self, cx: &App) -> Option<Duration> {
+        let resting = cx.background_executor().now().duration_since(self.pointer?);
+        HOLD.checked_sub(resting).filter(|left| !left.is_zero())
+    }
+
+    fn pointer_moved(&mut self, cx: &mut Context<Self>) {
+        self.pointer = Some(cx.background_executor().now());
+    }
+
+    fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        if self.pointer.take().is_some() && self.release.is_some() {
+            self.look(cx);
+        }
+    }
+
+    /// Work out the rows from the outline, what is folded and what is searched for.
+    fn lay_out(&mut self, cx: &mut Context<Self>) {
+        let touch = is_touch(cx);
+        self.rows = row::rows(
+            &self.outline,
+            &self.folded,
+            &self.words,
+            &self.search,
+            touch,
+        );
+        let heights = self.rows.iter();
+        let heights = heights.map(|row| size(px(0.), row.height(touch)));
+        self.heights = Rc::new(heights.collect());
+        cx.notify();
+    }
+
+    fn fold(&mut self, project: ProjectId, shut: Option<bool>, cx: &mut Context<Self>) {
+        let projects = &mut self.folded.projects;
+        let was_shut = projects.contains(&project);
+        if shut.unwrap_or(!was_shut) == was_shut {
+            return;
+        }
+        match was_shut {
+            true => projects.retain(|p| *p != project),
+            false => projects.push(project),
+        }
+        self.folded_changed(cx);
+    }
+
+    fn open_archive(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.folded.archive_open = open;
+        self.folded_changed(cx);
+    }
+
+    fn folded_changed(&mut self, cx: &mut Context<Self>) {
+        prefs::set("sidebar", &self.folded, cx);
+        self.lay_out(cx);
+    }
+
+    // Finding.
+
+    fn search_for(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.words = text
+            .to_lowercase()
+            .split_whitespace()
+            .map(Into::into)
+            .collect();
+        search::start(self, text, cx);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.cursor = None;
+        self.lay_out(cx);
+    }
+
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+    }
+
+    /// Search for `text`, as if it was typed into the field.
+    pub fn look_up(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| {
+            field.set_value(text.to_string(), window, cx)
+        });
+        self.search_for(text, cx);
+        self.focus_search(window, cx);
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        self.search_for("", cx);
+    }
+
+    fn open_first(&mut self, cx: &mut Context<Self>) {
+        let first = self.rows.iter().map(|row| row.key(self));
+        let mut found = first.filter(|key| matches!(key, Some(Key::Thread(_) | Key::Hit(_))));
+        if let Some(Some(key)) = found.next() {
+            self.open(key, cx);
+        }
+    }
+
+    // Moving about.
+
+    pub fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.list.focus(window, cx);
+        let current = match nav::current(cx) {
+            Route::Thread(id) => Some(Key::Thread(id)),
+            _ => None,
+        };
+        let known = |key: &Key| self.row_of(*key).is_some();
+        self.cursor = (self.cursor.filter(known))
+            .or(current.filter(known))
+            .or_else(|| self.rows.iter().find_map(|row| row.key(self)));
+        if let Some(key) = self.cursor {
+            self.reveal(key);
+        }
+        cx.notify();
+    }
+
+    fn row_of(&self, key: Key) -> Option<usize> {
+        self.rows.iter().position(|row| row.key(self) == Some(key))
+    }
+
+    /// Scroll as little as needed for a row to be in view.
+    fn reveal(&self, key: Key) {
+        if let Some(at) = self.row_of(key) {
+            self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        }
+    }
+
+    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.list.is_focused(window) {
+            self.cursor = None; // from the search field, down leads to the first row
+            self.list.focus(window, cx);
+        }
+        let stops: Vec<Key> = self.rows.iter().filter_map(|row| row.key(self)).collect();
+        let at = self
+            .cursor
+            .and_then(|key| stops.iter().position(|k| *k == key));
+        let next = match at {
+            Some(0) if by < 0 && !self.words.is_empty() => {
+                self.focus_search(window, cx);
+                return;
+            }
+            Some(at) => at
+                .saturating_add_signed(by)
+                .min(stops.len().saturating_sub(1)),
+            None => 0,
+        };
+        self.cursor = stops.get(next).copied();
+        if let Some(key) = self.cursor {
+            self.reveal(key);
+        }
+        cx.notify();
+    }
+
+    fn open(&mut self, key: Key, cx: &mut Context<Self>) {
+        match key {
+            Key::Project(project) => self.fold(project, None, cx),
+            Key::Archive => self.open_archive(!self.folded.archive_open, cx),
+            Key::Thread(thread) => nav::go(Route::Thread(thread), cx),
+            Key::Hit(item) => {
+                if let Some(thread) = self.search.thread_of(item) {
+                    nav::go_to(thread, Spot::Item(item), cx);
+                }
+            }
+        }
+    }
+
+    fn unfold(&mut self, open: bool, cx: &mut Context<Self>) {
+        match self.cursor {
+            Some(Key::Project(project)) => self.fold(project, Some(!open), cx),
+            Some(Key::Archive) => self.open_archive(open, cx),
+            // Left of a thread is its project, or the archive.
+            Some(Key::Thread(thread)) if !open => {
+                let has = |group: &&Group| group.threads.iter().any(|t| t.id == thread);
+                self.cursor = Some(match self.outline.projects.iter().find(has) {
+                    Some(group) => Key::Project(group.id),
+                    None => Key::Archive,
+                });
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// The thread an action is about, its title and whether it is archived: the one
+    /// under the keyboard's cursor, or else the one on screen.
+    pub fn subject(&self, window: &Window, cx: &App) -> Option<(ThreadId, SharedString, bool)> {
+        let id = match (self.cursor, nav::current(cx)) {
+            (Some(Key::Thread(thread)), _) if self.list.is_focused(window) => thread,
+            (_, Route::Thread(thread)) => thread,
+            _ => return None,
+        };
+        let line = self.outline.thread(id)?;
+        Some((id, line.title.clone(), line.archived))
+    }
+
+    /// Go to the thread `by` places further down the list, folded projects included.
+    pub fn go_along(&mut self, by: isize, cx: &mut Context<Self>) {
+        let threads: Vec<ThreadId> = self
+            .outline
+            .projects
+            .iter()
+            .flat_map(|g| &g.threads)
+            .map(|t| t.id)
+            .collect();
+        let at = threads
+            .iter()
+            .position(|id| nav::current(cx) == Route::Thread(*id));
+        let next = match at {
+            Some(at) => (at as isize + by).rem_euclid(threads.len() as isize) as usize,
+            None => 0,
+        };
+        if let Some(thread) = threads.get(next) {
+            nav::go(Route::Thread(*thread), cx);
+        }
+    }
+
+    /// Go to the next thread that waits for the user, the first after the one on screen.
+    pub fn go_to_waiting(&mut self, cx: &mut Context<Self>) {
+        let threads = || self.outline.projects.iter().flat_map(|g| &g.threads);
+        let here = threads().position(|t| nav::current(cx) == Route::Thread(t.id));
+        let after = threads().skip(here.map_or(0, |at| at + 1));
+        match after.chain(threads()).find(|t| t.needs_you()) {
+            Some(thread) => nav::go(Route::Thread(thread.id), cx),
+            None => toast::done("Nothing needs you right now", cx),
+        }
+    }
+
+    fn page(label: &'static str, icon: IconName, route: Route, cx: &App) -> Stateful<Div> {
+        let selected = nav::current(cx) == route;
+        let theme = cx.theme();
+        row::frame(label, selected, cx)
+            .h(px(28.))
+            .items_center()
+            .role(Role::Button)
+            .aria_label(label)
+            .child(Icon::new(icon).size(px(15.)).text_color(match selected {
+                true => theme.primary,
+                false => theme.muted_foreground,
+            }))
+            .child(label)
+            .on_click(move |_, _, cx| nav::go(route, cx))
+    }
+
+    fn find(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focused = self.field.read(cx).focus_handle(cx).is_focused(window);
+        let theme = cx.theme();
+        h_flex()
+            .key_context("ThreadSearch")
+            .flex_none()
+            .px_2()
+            .pb_2()
+            .gap_1()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(if focused { theme.ring } else { theme.border })
+                    .bg(theme.background)
+                    .child(
+                        Input::new(&self.field)
+                            .small()
+                            .for_fingers(cx)
+                            .appearance(false)
+                            .cleanable(true)
+                            .prefix(
+                                Icon::new(IconName::Search)
+                                    .size(px(13.))
+                                    .text_color(cx.hush().faint),
+                            ),
+                    ),
+            )
+            .child(
+                Button::new("add-project")
+                    .ghost()
+                    .small()
+                    .for_fingers(cx)
+                    .icon(IconName::FolderPlus)
+                    .accessibility_label("Add project")
+                    .tooltip("Add a project")
+                    .on_click(|_, window, cx| add_project(window, cx)),
+            )
+    }
+
+    fn list(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.rows.is_empty() {
+            return div()
+                .flex_1()
+                .px_4()
+                .py_2()
+                .text_xs()
+                .text_color(cx.hush().faint)
+                .child("Projects you add show up here.")
+                .into_any_element();
+        }
+        div()
+            .id("threads")
+            .key_context("ThreadList")
+            .track_focus(&self.list)
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !over {
+                    this.pointer_left(cx)
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.pointer_moved(cx)))
+            .child(
+                v_virtual_list(
+                    cx.entity(),
+                    "thread-rows",
+                    self.heights.clone(),
+                    |this, range, window, cx| {
+                        range
+                            .filter_map(|at| Some(this.row(*this.rows.get(at)?, window, cx)))
+                            .collect::<Vec<_>>()
+                    },
+                )
+                .track_scroll(&self.scroll)
+                .size_full(),
+            )
+            .vertical_scrollbar(&self.scroll)
+            .into_any_element()
+    }
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        probe::rendered("sidebar", cx);
+        v_flex()
+            .id("sidebar")
+            .test_support()
+            .size_full()
+            .bg(cx.theme().sidebar)
+            .on_action(cx.listener(|this, _: &Up, window, cx| this.step(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &Down, window, cx| this.step(1, window, cx)))
+            .on_action(cx.listener(|this, _: &First, window, cx| this.step(isize::MIN, window, cx)))
+            .on_action(cx.listener(|this, _: &Last, window, cx| this.step(isize::MAX, window, cx)))
+            .on_action(cx.listener(|this, _: &Collapse, _, cx| this.unfold(false, cx)))
+            .on_action(cx.listener(|this, _: &Expand, _, cx| this.unfold(true, cx)))
+            .on_action(cx.listener(|this, _: &Open, _, cx| {
+                if let Some(key) = this.cursor {
+                    this.open(key, cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &Leave, window, cx| match this.words.is_empty() {
+                    true => window.dispatch_action(Box::new(crate::shell::FocusPage), cx),
+                    false => this.clear_search(window, cx),
+                }),
+            )
+            // A small screen has its own way to them.
+            .when(!is_touch(cx), |this| {
+                this.child(
+                    v_flex()
+                        .flex_none()
+                        .p_2()
+                        .gap(px(1.))
+                        .child(Self::page(
+                            "New thread",
+                            IconName::SquarePen,
+                            Route::NewThread,
+                            cx,
+                        ))
+                        .child(Self::page("Fleet", IconName::Cpu, Route::Fleet, cx))
+                        .child(Self::page("Usage", IconName::Gauge, Route::Usage, cx))
+                        .child(Self::page(
+                            "Config",
+                            IconName::FolderSync,
+                            Route::Config,
+                            cx,
+                        )),
+                )
+            })
+            .child(self.find(window, cx))
+            .child(self.list(cx))
+            .children(self.trouble(cx))
+            .when(!is_touch(cx), |this| {
+                this.child(hairline(cx))
+                    .child(div().flex_none().p_2().child(Self::page(
+                        "Settings",
+                        IconName::Settings,
+                        Route::Settings,
+                        cx,
+                    )))
+            })
+    }
+}

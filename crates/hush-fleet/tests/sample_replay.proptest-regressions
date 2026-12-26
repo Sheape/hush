@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 88fa3ce85dc479c82cf1392a7ae190a022af46f136dc226b9dbe9c074b5f6a5d # shrinks to seconds = [[Fork(Index(0), Agent), Exit(Index(4611686018427387904)), Fork(Index(0), Plain), Fork(Index(4611686018427387904), Plain), Exit(Index(0)), Fork(Index(0), Plain), Fork(Index(0), Plain)], [Fork(Index(11529215046068469760), Plain)], [Fork(Index(0), Plain), Fork(Index(0), Plain), Fork(Index(0), Plain), Fork(Index(0), Plain), Fork(Index(0), Plain), Fork(Index(0), Plain)], [Exit(Index(11068046444225730970))], [Flash(Index(9932862193535912409), 0, 1), Exit(Index(7905747460161236407))], [Exit(Index(9932862193535912409)), Exit(Index(7686143364045646507)), Fork(Index(0), Plain), Fork(Index(0), Plain), Fork(Index(1077292380281), Plain), Exit(Index(12085219138087896537))]]
+cc b5831d8ccdc0ac56eb2f8a3f67da8e1cd11fcda64633d199c8f1a59604b6c0cb # shrinks to seconds = [[Fork(Index(0), Plain), Fork(Index(0), Plain)], [Fork(Index(0), Agent), Fork(Index(0), Plain), Fork(Index(13176245766935394012), Plain), Fork(Index(0), Plain), Exit(Index(15372286728091293014))], [Fork(Index(14347467612885206813), Plain), Fork(Index(0), Plain), Burn(Index(15092790605762360414), 0, 1, None)], [Fork(Index(0), Plain)], [Exit(Index(13835058055282163712)), Fork(Index(0), Plain), Exit(Index(11738837137815169211))]]

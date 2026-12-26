@@ -1,0 +1,22 @@
+{
+ "items": [
+  {
+   "id": "chatgpt",
+   "name": "ChatGPT",
+   "source": "Codex CLI",
+   "manage": "https://chatgpt.com/settings/usage",
+   "service": "ChatGPT plan",
+   "state": "ok",
+   "plan": "pro",
+   "windows": [
+    {
+     "id": "primary",
+     "used_percent": 42.0,
+     "minutes": 10080,
+     "resets_at": 1798700000.0
+    }
+   ],
+   "checked": 1798166998.84
+  }
+ ]
+}

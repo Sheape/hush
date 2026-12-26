@@ -1,0 +1,108 @@
+//! What the main pane can hold.
+
+#[cfg(not(target_os = "android"))]
+use crate::config::ConfigView;
+use crate::{
+    composer::Composer,
+    fleet_view::FleetView,
+    nav::{self, Route, Spot},
+    new_thread::NewThreadView,
+    settings::SettingsView,
+    thread::{Focused, SidePanel, ThreadView},
+    usage::UsageView,
+};
+use gpui_kit::*;
+
+/// Threads kept as they were left: scroll position, selection and draft.
+const THREADS_KEPT: usize = 8;
+
+#[derive(Clone)]
+pub struct Page {
+    pub route: Route,
+    pub main: AnyView,
+    pub side: Option<AnyView>,
+    /// Of a thread.
+    pub focused: Option<Entity<Focused>>,
+}
+
+impl Page {
+    pub fn new(route: Route, window: &mut Window, cx: &mut App) -> Self {
+        let main = match route {
+            Route::Thread(thread) => {
+                let focused = cx.new(|_| Focused::default());
+                let composer = cx.new(|cx| Composer::new(thread, focused.clone(), window, cx));
+                let side = cx.new(|cx| SidePanel::new(thread, focused.clone(), window, cx));
+                let main =
+                    cx.new(|cx| ThreadView::new(thread, focused.clone(), composer, window, cx));
+                return Self {
+                    route,
+                    main: main.into(),
+                    side: Some(side.into()),
+                    focused: Some(focused),
+                };
+            }
+            // The window always shows the list beside this.
+            Route::NewThread | Route::Threads => {
+                cx.new(|cx| NewThreadView::new(None, window, cx)).into()
+            }
+            Route::NewThreadIn(project) => cx
+                .new(|cx| NewThreadView::new(Some(project), window, cx))
+                .into(),
+            Route::Fleet => cx.new(|cx| FleetView::new(window, cx)).into(),
+            Route::Usage => cx.new(|cx| UsageView::new(window, cx)).into(),
+            #[cfg(target_os = "android")]
+            Route::Config => unreachable!("a phone has no Config page"),
+            #[cfg(not(target_os = "android"))]
+            Route::Config => cx.new(|cx| ConfigView::new(window, cx)).into(),
+            Route::Settings => cx.new(|cx| SettingsView::new(window, cx)).into(),
+        };
+        Self {
+            route,
+            main,
+            side: None,
+            focused: None,
+        }
+    }
+
+    /// Look at the agent one came for, such as from the palette.
+    pub fn show_spot(&self, cx: &mut App) {
+        let (Route::Thread(thread), Some(focused)) = (self.route, &self.focused) else {
+            return;
+        };
+        let agent = |spot| match spot {
+            Spot::Agent(agent) => Some(agent),
+            Spot::Item(_) => None,
+        };
+        if let Some(agent) = nav::take_spot(thread, agent, cx) {
+            focused.update(cx, |focused, cx| focused.select(Some(agent), cx));
+        }
+    }
+
+    fn is_thread(&self) -> bool {
+        self.focused.is_some()
+    }
+}
+
+/// Pages to come back to as they were, the most recent last.
+#[derive(Default)]
+pub struct Kept(Vec<Page>);
+
+impl Kept {
+    pub fn take(&mut self, route: Route) -> Option<Page> {
+        let at = self.0.iter().position(|page| page.route == route)?;
+        Some(self.0.remove(at))
+    }
+
+    pub fn put(&mut self, page: Page) {
+        // The fleet page asks daemons for samples for as long as it exists.
+        if page.route != Route::Fleet {
+            self.0.push(page);
+        }
+        let threads = self.0.iter().filter(|page| page.is_thread()).count();
+        if threads > THREADS_KEPT
+            && let Some(oldest) = self.0.iter().position(Page::is_thread)
+        {
+            self.0.remove(oldest);
+        }
+    }
+}

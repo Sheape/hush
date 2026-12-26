@@ -1,0 +1,10 @@
+{"dir":"out","msg":{"type":"extension_ui_request","id":"9b91f794-f5f4-78f8-86f5-52266c5f8c3a","method":"notify","message":"Example extension 1: started\n  detail line","notifyType":"warning"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"16fe7630-3360-70de-81c0-296b35f7be21","method":"setStatus","statusKey":"ext-a","statusText":"\u001b[38;5;5mexample status\u001b[39m"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"e68b29de-55a8-7106-8a88-41a31c55aa0c","method":"setStatus","statusKey":"ext-b","statusText":"example status"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"20d16774-de0c-7596-8030-eb57b77d0158","method":"setStatus","statusKey":"ext-c","statusText":"example status"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"7eb18a69-f618-7d85-8587-cc1a4d671177","method":"notify","message":"Example extension 2: started\n  detail line","notifyType":"info"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"7d888519-6cac-789a-87e0-b52d80523c30","method":"setStatus","statusKey":"ext-c","statusText":"example status"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"8c10ffa5-ae77-750f-8924-20d4a3f16f7f","method":"setStatus","statusKey":"ext-b"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"54392e54-f316-734d-8bee-7a006ac3452f","method":"setWidget","widgetKey":"ext-d"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"cbc7611b-fcad-7456-8bbb-6df197eac74a","method":"setStatus","statusKey":"ext-e"}}
+{"dir":"out","msg":{"type":"extension_ui_request","id":"04e5f684-1a55-7c96-8488-d4a7c8ebadd8","method":"setStatus","statusKey":"ext-c"}}

@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "In a single response, issue two parallel run_command tool calls: date +%Y and date +%m . Then report both in one line."}}

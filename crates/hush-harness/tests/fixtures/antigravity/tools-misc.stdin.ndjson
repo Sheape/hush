@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "Do these with your native tools, in order: 1) use edit_file to change walnut to pecan in README.md; 2) search the directory for the text pecan with your grep or search tool; 3) run the shell command: ls /nope-does-not-exist ; 4) run the shell command: git checkout README.md . Then reply done."}}

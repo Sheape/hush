@@ -1,0 +1,3 @@
+{"type":"control_request","request_id":"req_b445bf16","request":{"subtype":"initialize"}}
+{"type":"control_request","request_id":"req_29a95fde","request":{"subtype":"get_usage","skip_behaviors":true}}
+{"type":"user","uuid":"bd1d5624-bb22-45a8-9bfc-2a1f1c9e9cf9","message":{"role":"user","content":"/usage"},"parent_tool_use_id":null}

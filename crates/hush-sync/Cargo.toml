@@ -1,0 +1,32 @@
+[package]
+name = "hush-sync"
+description = "One manifest for harness versions, skills, MCP servers and instructions, applied to every machine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hush-core.workspace = true
+hush-fleet.workspace = true
+hush-protocol.workspace = true
+base64.workspace = true
+jsonc-parser.workspace = true
+rustix.workspace = true
+serde.workspace = true
+# The order of keys in the user's files stays, and is the same however hush is built.
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2.workspace = true
+tar.workspace = true
+thiserror.workspace = true
+toml_edit.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }

@@ -1,0 +1,2 @@
+warning: ignoring unsupported stream input message event "future_thing"
+error: stream input message event "control_request" is not supported yet

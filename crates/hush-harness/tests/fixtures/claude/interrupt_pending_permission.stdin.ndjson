@@ -1,0 +1,3 @@
+{"type":"control_request","request_id":"req_140acb68","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"f7611c87-d2fb-4313-87c6-eea331c2d818","message":{"role":"user","content":"Run this exact shell command with Bash and nothing else: touch pend.txt"},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"req_cf35c460","request":{"subtype":"interrupt"}}

@@ -1,0 +1,364 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 45768,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:54637"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo",
+    "permissions": [
+     {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+     },
+     {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+     }
+    ]
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4abc6ffe2YJdfQJiVIoraD",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167024773,
+      "updated": 1798167024773
+     },
+     "title": "demo",
+     "permissions": [
+      {
+       "action": "shell",
+       "resource": "*",
+       "effect": "ask"
+      },
+      {
+       "action": "edit",
+       "resource": "*",
+       "effect": "ask"
+      }
+     ],
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD/prompt",
+   "body": {
+    "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1b5490001p7eMbK94UZOASy",
+     "sessionID": "ses_d54e4abc6ffe2YJdfQJiVIoraD",
+     "time": {
+      "created": 1798167025478
+     },
+     "type": "user",
+     "payload": {
+      "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD/permission",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "per_2ab1b5fd9001XBqzNO0RNfHnLi",
+      "sessionID": "ses_d54e4abc6ffe2YJdfQJiVIoraD",
+      "action": "shell",
+      "resources": [
+       "echo hush-demo"
+      ],
+      "save": [
+       "echo *"
+      ],
+      "source": {
+       "type": "tool",
+       "messageID": "msg_2ab1b5788001BuqeAmlhplfDR2",
+       "id": "call_fb900d44099349ac9438f47d"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD/permission/per_2ab1b5fd9001XBqzNO0RNfHnLi/reply",
+   "body": {
+    "decision": "reject",
+    "message": "The user declined this request. Do not retry."
+   }
+  },
+  "response": {
+   "status": 204,
+   "body": null
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD/permission",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4abc6ffe2YJdfQJiVIoraD",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 7729,
+      "output": 55,
+      "reasoning": 2,
+      "cache": {
+       "read": 5120,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167024773,
+      "updated": 1798167029652,
+      "busy": 1798167025480,
+      "idle": 1798167029680
+     },
+     "title": "demo",
+     "permissions": [
+      {
+       "action": "shell",
+       "resource": "*",
+       "effect": "ask"
+      },
+      {
+       "action": "edit",
+       "resource": "*",
+       "effect": "ask"
+      }
+     ],
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4abc6ffe2YJdfQJiVIoraD/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1b5490001p7eMbK94UZOASy",
+      "time": {
+       "created": 1798167025493
+      },
+      "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1b5788001BuqeAmlhplfDR2",
+      "time": {
+       "created": 1798167025556,
+       "firstToken": 1798167027540,
+       "streamed": 1798167027670,
+       "completed": 1798167027734
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "tool",
+        "id": "call_fb900d44099349ac9438f47d",
+        "name": "shell",
+        "executed": false,
+        "state": {
+         "status": "error",
+         "input": {
+          "command": "echo hush-demo"
+         },
+         "error": {
+          "type": "permission.rejected",
+          "message": "The user declined this request. Do not retry."
+         }
+        },
+        "time": {
+         "created": 1798167027542,
+         "ran": 1798167027668,
+         "completed": 1798167027682
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 3824,
+       "output": 41,
+       "reasoning": 1,
+       "cache": {
+        "read": 2560,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1b601c001aRvWqdo6E54AYI",
+      "time": {
+       "created": 1798167027742,
+       "firstToken": 1798167029493,
+       "streamed": 1798167029559,
+       "completed": 1798167029652
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "I couldn't run the command because the shell request was declined."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 3905,
+       "output": 14,
+       "reasoning": 1,
+       "cache": {
+        "read": 2560,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1b67b0001aUtVTqxwkqgm7a",
+      "time": {
+       "created": 1798167029680
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYjU0OTAwMDFwN2VNYks5NFVaT0FTeSIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYjY3YjAwMDFhVXRWVHF4d2txZ203YSIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

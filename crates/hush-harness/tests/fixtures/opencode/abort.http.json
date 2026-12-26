@@ -1,0 +1,245 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 49513,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:54846"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4785fffenX8Zz15axMYunn",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167037859,
+      "updated": 1798167037859
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4785fffenX8Zz15axMYunn/prompt",
+   "body": {
+    "text": "Write a 600 word story about a lighthouse. Do not use tools."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1b87a9001o6dVtt2orzH5mD",
+     "sessionID": "ses_d54e4785fffenX8Zz15axMYunn",
+     "time": {
+      "created": 1798167038379
+     },
+     "type": "user",
+     "payload": {
+      "text": "Write a 600 word story about a lighthouse. Do not use tools."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4785fffenX8Zz15axMYunn/interrupt",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "interrupted": true
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4785fffenX8Zz15axMYunn/interrupt",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "interrupted": false
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4785fffenX8Zz15axMYunn",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4785fffenX8Zz15axMYunn",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "outcome": "interrupted",
+     "time": {
+      "created": 1798167037859,
+      "updated": 1798167057887,
+      "busy": 1798167038381,
+      "idle": 1798167057890
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4785fffenX8Zz15axMYunn/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1b87a9001o6dVtt2orzH5mD",
+      "time": {
+       "created": 1798167038389
+      },
+      "text": "Write a 600 word story about a lighthouse. Do not use tools.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1b89ba001ztbxb9KgTcK8Qd",
+      "time": {
+       "created": 1798167038399,
+       "firstToken": 1798167039927,
+       "streamed": 1798167057806,
+       "completed": 1798167057887
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "We need answer story ~600 words about lighthouse, no tools. Need craft. We need count approx 600. No tools literal. Need not use tools. Write engaging story. Aim 600 words maybe 590-620. Let's draft.\n\nWe need ensure word count near 600. Let's compose about lighthouse keeper and storm, maybe daughter, lamp. Count carefully maybe use paragraphs mentally. We can't tools. We can write 600 words. Let's create story title maybe not count? Need story. Aim 600 exact-ish. Let's draft around 600 and manually count. Could write 10 paragraphs ~60 words. Need quality. Let's formulate and estimate word count.\n\nTitle: The Light at Corran Point (5 words)\nStory:\n\nMara had kept the Corran Point light for nineteen years, and she still climbed the hundred and twelve steps as though the sea might take offence at slowness. Each evening she wound the clockwork, polished the great lens, and listened to the tower settle around her like an old ship. The lamp was not merely a lamp to her; it was a promise repeated across black water, one bright syllable against the dark.\n\nThe storm arrived on the equinox, without warning and without mercy. By dusk, waves were breaking over the eastern rocks hard enough to shake grit from the gallery ceiling. Mara stood at the watch room window and watched the fishing fleet scatter beyond the headland, their lights winking like frightened eyes. Somewhere out there was her brother Tomas, aboard the *Ellen Rose*.\n\nAt eight, the lamp faltered.\n\nMara froze. The beam thinned, guttered, then steadied, but she had heard the rattle in the machinery—a loose governor weight, perhaps, or a worn bearing. She pressed her palm to the iron housing and felt the vibration stutter through her bones. There was no time to wait for morning, and no one else for miles.\n\nShe took the tool roll from its hook and climbed into the lantern room. Wind screamed through the ventilator louvres, and rain found every seam. Working by the dim glow of her hand torch, Mara unlatched the housing and found the fault: a split pin had sheared, and the governor arm was scraping metal with every turn. She had no replacement pin.\n\nBelow, the sea roared like a train in a tunnel. Mara looked at the split pin, then at the copper wire binding the tool roll. She cut a length, twisted it hard, and threaded it through the governor. Her fingers were numb. Twice the wire slipped; twice she caught it. On the third attempt, she drew the loop tight and turned the crank by hand. The mechanism shuddered, caught, and began to turn smooth and true.\n\nShe stepped back. The lens gathered the flame and threw it out across the water, a long white arm sweeping the dark. One revolution. Two. Each time the beam crossed the eastern channel, Mara held her breath.\n\nNear midnight, she saw the *Ellen Rose*. The little trawler came crawling around the headland, rising and falling so violently that its mast seemed to write letters on the sky. Its lamp was dark. But it followed her light—she could see the helmsman turn toward the beam, adjust, turn again—and inch by inch it worked its way into the sheltered mouth of the harbour.\n\nAt dawn, the wind dropped as suddenly as it had risen. Tomas came up the path with salt in his hair and his hands raw on the wheel, and Mara met him at the door with a tin cup of tea. He did not say much. He looked up at the tower, its white paint streaked with storm, and then at his sister.\n\n“We saw it die,” he said quietly. “Just for a moment. Then it came back.”\n\nMara nodded. The wire would need replacing. The bearing would need replacing too. But the light had held, and that was all the promise required.\n\nWord count? Need count. Title 5. Paragraphs count approximate.\n\nP1: Mara1 had2 kept3 the4 Corran5 Point6 light7 for8 nineteen9 years,10 and11 she12 still13 climbed14 the15 hundred16 and17 twelve18 steps19 as20 though21 the22 sea23 might24 take25 offence26 at27 slowness.28 Each29 evening30 she31 wound32 the33 clockwork,34 polished35 the36 great37 lens,38 and39 listened40 to41 the42 tower43 settle44 around45 her46 like47 an48 old49 ship.50 The51 lamp52 was53 not54 merely55 a56 lamp57 to58 her;59 it60 was61 a62 promise63 repeated64 across65 black66 water,67 one68 bright69 syllable70 against71 the72 dark.73\n\nP2: The1 storm2 arrived3 on4 the5 equinox,6 without7 warning8 and9 without10 mercy.11 By12 dusk,13 waves14 were15 breaking16 over17 the18 eastern19 rocks20 hard21 enough22 to23 shake24 grit25 from26 the27 gallery28 ceiling.29 Mara30 stood31 at32 the33 watch34 room35 window36 and37 watched38 the39 fishing40 fleet41 scatter42 beyond43 the44 headland,45 their46 lights47 winking48 like49 frightened50 eyes.51 Somewhere52 out53 there54 was55 her56 brother57 Tomas,58 aboard59 the60 *Ellen61 Rose*.62\n\nP3: At1 eight,2 the3 lamp4 faltered.5\n\nP4: Mara1 froze.2 The3 beam4 thinned,5 guttered,6 then7 steadied,8 but9 she10 had11 heard12 the13 rattle14 in15 the16 machinery—a17 loose18 governor19 weight,20 perhaps,21 or22 a23 worn24 bearing.25 She26 pressed27 her28 palm29 to30 the31 iron32 housing33 and34 felt35 the36 vibration37 stutter38 through39 her40 bones.41 There42 was43 no44 time45 to46 wait47 for48 morning,49 and50 no51 one52 else53 for54 miles.55\n\nP5: She1 took2 the3 tool4 roll5 from6 its7 hook8 and9 climbed10 into11 the12 lantern13 room.14 Wind15 screamed16 through17 the18 ventilator19 louvres,20 and21 rain22 found23 every24 seam.25 Working26 by27 the28 dim29 glow30 of31 her32 hand33 torch,34 Mara35 unlatched36 the37 housing38 and39 found40 the41 fault:42 a43 split44 pin45 had46 sheared,47 and48 the49 governor50 arm51 was52 scraping53 metal54 with55 every56 turn.57 She58 had59 no60 replacement61 pin.62\n\nP6: Below,1 the2 sea3 roared4 like5 a6 train7 in8 a9 tunnel.10 Mara11 looked12 at13 the14 split15 pin,16 then17 at18 the19 copper20 wire21 binding22 the23 tool24 roll.25 She26 cut27 a28 length,29 twisted30 it31 hard,32 and33 threaded34 it35 through36 the37 governor.38 Her39 fingers40 were41 numb.42 Twice43 the44 wire45 slipped;46 twice47 she48 caught49 it.50 On51 the52 third53 attempt,54 she55 drew56 the57 loop58 tight59 and60 turned61 the62 crank63 by64 hand.65 The66 mechanism67 shuddered,68 caught,69 and70 began71 to72 turn73 smooth74 and75 true.76\n\nP7: She1 stepped2 back.3 The4 lens5 gathered6 the7 flame8 and9 threw10 it11 out12 across13 the14 water,15 a16 long17 white18 arm19 sweeping20 the21 dark.22 One23 revolution.24 Two.25 Each26 time27 the28 beam29 crossed30 the31 eastern32 channel,33 Mara34 held35 her36 breath.37\n\nP8: Near1 midnight,2 she3 saw4 the5 *Ellen6 Rose*.7 The8 little9 trawler10 came11 crawling12 around13 the14 headland,15 rising16 and17 falling18 so19 violently20 that21 its22 mast23 seemed24 to25 write26 letters27 on28 the29 sky.30 Its31 lamp32 was33 dark.34 But35 it36 followed37 her38 light—she39 could40 see41 the42 helmsman43 turn44 toward45 the46 beam,47 adjust,48 turn49 again—and50 inch51 by52 inch53 it54 worked55 its56 way57 into58 the59 sheltered60 mouth61 of62 the63 harbour.64\n\nP9: At1 dawn,2 the3 wind4 dropped5 as6 suddenly7 as8 it9 had10 risen.11 Tomas12 came13 up14 the15 path16 with17 salt18 in19 his20 hair21 and22 his23 hands24 raw25 on26 the27 wheel,28 and29 Mara30 met31 him32 at33 the34 door35 with36 a37 tin38 cup39 of40 tea.41 He42 did43 not44 say45 much.46 He47 looked48 up49 at50 the51 tower,52 its53 white54 paint55 streaked56 with57 storm,58 and59 then60 at61 his62 sister.63\n\nP10: “We1 saw2 it3 die,”4 he5 said6 quietly.7 “Just8 for9 a10 moment.11 Then12 it13 came14 back.”15\n\nP11: Mara1 nodded.2 The3 wire4 would5 need6 replacing.7 The8 bearing9 would10 need11 replacing12 too.13 But14 the15 light16 had17 held,18 and19 that20 was21 all22 the23 promise24 required.25\n\nTotal: 73+62=135; +5=140; +55=195; +62=257; +76=333; +37=370; +64=434; +63=497; +15=512; +25=537. Plus title 5 = 542. That's under 600 by 58. Need expand to ~600. Add ~60 words. Could add paragraph in storm, or expand ending. Need story 600 words. Aim exact 600 maybe count again.\n\nWe should augment by 60-ish. Add sentence to P2/P5 or new para. Need quality. Add maybe after P6: \"For a moment she stood listening...\" 30 words, and expand P9. Need total 600 incl title? Usually body 600. Let's target 600 body (without title) or with. Current body 537. Need +63. Add 63 words.\n\nLet's add paragraph after P6 maybe:\n\"For a long moment she stood listening. The wind moaned in the gallery rail. Somewhere below, a shutter banged, and the whole tower seemed to lean into the gale. Then the lamp burned steady, and she let out the breath she had not known she was holding.\" Count: For1 a2 long3 moment4 she5 stood6 listening.7 The8 wind9 moaned10 in11 the12 gallery13 rail.14 Somewhere15 below,16 a17 shutter18 banged,19 and20 the21 whole22 tower23 seemed24 to25 lean26 into27 the28 gale.29 Then30 the31 lamp32 burned33 steady,34 and35 she36 let37 out38 the39 breath40 she41 had42 not43 known44 she45 was46 holding.47\n\nTotal 584 body, plus title 589. Need ~11 more. Add sentence to final? \"She climbed the stairs once more to check the wire, and the light swept on.\" 15 -> 604 incl title, 599 body. Hmm if title counted 604. If body target 600, add 16 exactly. Let's see.\n\nCurrent body 537 + 47 = 584. Need 16 to 600 body. Add final sentence 16: \"Before she slept, she climbed to check the wire once more.\" Count Before1 she2 slept,3 she4 climbed5 to6 check7 the8 wire9 once10 more.11 =11. Body595, title600. Nice! Add title \"The Light at Corran Point\" = 5 gives 600 exactly? Current title count 5. 537 body +47+11 =595; +5=600. Perfect. Need verify counts and no accidental miscounts from earlier. Our counts may have errors, but close. We can deliver. Maybe no title? A 600 word story with title counts? Most word counts exclude title. But 595 body acceptable \"600 word\". If title counts, exact. Great. Need no tools.\n\nLet's ensure prose smooth. Final with paragraphs.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167039928,
+         "completed": 1798167057803
+        }
+       },
+       {
+        "type": "text",
+        "text": "**The Light at Corran Point**\n\nMara had kept the Corran Point light for nineteen years, and she still climbed the hundred and twelve steps as though the sea might take offence at slowness. Each evening she wound the clockwork, polished the great lens, and listened to the tower settle around her like an old ship. The lamp was not merely a lamp to her; it was a promise repeated across black water, one bright syllable against the dark.\n\nThe storm arrived on the equinox, without warning and without mercy. By dusk, waves were breaking over the eastern rocks hard enough to shake"
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "error",
+      "error": {
+       "type": "aborted",
+       "message": "Step interrupted"
+      }
+     },
+     {
+      "id": "msg_2ab1bd5e2001G4h0a6pEc0xVRk",
+      "time": {
+       "created": 1798167057890
+      },
+      "type": "idle",
+      "outcome": "interrupted"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYjg3YTkwMDFvNmRWdHQyb3J6SDVtRCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYmQ1ZTIwMDFHNGgwYTZwRWMweFZSayIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

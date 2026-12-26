@@ -1,0 +1,593 @@
+H 1 linux 1 100 4096 x86_64 50329 00000000-0000-4000-8000-000000000001 nuc-hybrid
+C 0 1 P 0,5 0,5 0 0 4500000
+C 1 1 P 1-2 1-2 0 0 4500000
+C 2 1 P 1-2 1-2 0 0 4500000
+C 3 1 P 3-4 3-4 0 0 4500000
+C 4 1 P 3-4 3-4 0 0 4500000
+C 5 1 P 0,5 0,5 0 0 4500000
+C 6 1 P 6-7 6-7 0 0 4500000
+C 7 1 P 6-7 6-7 0 0 4500000
+C 8 1 E 8 8-11 0 0 3600000
+C 9 1 E 9 8-11 0 0 3600000
+C 10 1 E 10 8-11 0 0 3600000
+C 11 1 E 11 8-11 0 0 3600000
+C 12 1 E 12 12-15 0 0 3600000
+C 13 1 E 13 12-15 0 0 3600000
+C 14 1 E 14 12-15 0 0 3600000
+C 15 1 E 15 12-15 0 0 3600000
+C 16 1 L 16 16-17 0 0 2500000
+C 17 1 L 17 16-17 0 0 2500000
+S 0 4872049
+c 0 35024 3 9836 4794576 996 2504 4293 0
+c 1 113760 205 31952 4657585 1346 6666 4417 0
+c 2 34959 494 10870 4817204 306 837 705 0
+c 3 111938 227 30966 4665202 1808 5881 2697 0
+c 4 24831 468 7308 4832664 761 700 523 0
+c 5 86275 711 23454 4712033 1494 4941 2130 0
+c 6 97985 62 26461 4695601 1298 5019 2694 0
+c 7 20555 633 5888 4838610 312 731 484 0
+c 8 5775 299 1629 4854081 528 1164 958 0
+c 9 4514 1339 1369 4857072 420 913 729 0
+c 10 3406 764 986 4860271 300 832 1318 0
+c 11 3069 256 872 4862618 151 489 412 0
+c 12 2597 6 786 4865661 504 400 344 0
+c 13 2353 4 742 4866701 128 344 332 0
+c 14 2295 13 783 4866738 122 365 226 0
+c 15 1875 698 658 4867476 85 229 136 0
+c 16 387 697 652 4867475 295 563 552 0
+c 17 113 0 667 4868811 285 511 524 0
+m total=15836560 avail=12543936 free=4945468 buffers=1023944 cached=7287688 sreclaimable=372904 shmem=744308 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.53 0.46 0.33
+N 1 0 7 0 - systemd
+N 100 2 7 0 - proc-0
+N 101 2 7 0 - migration/17
+N 102 2 7 0 - ksoftirqd/17
+N 104 2 7 0 - kworker/17%3A0H-kblockd
+N 105 2 8 0 - proc-1
+N 106 2 8 0 - proc-2
+N 107 2 8 0 - migration/2
+N 108 2 8 0 - ksoftirqd/2
+N 11 2 7 0 - kworker/0%3A0H-kblockd
+N 110 2 8 0 - kworker/2%3A0H-kblockd
+N 111 2 8 0 - proc-3
+N 112 2 8 0 - proc-4
+N 113 2 8 0 - migration/4
+N 114 2 8 0 - ksoftirqd/4
+N 116 2 8 0 - kworker/4%3A0H-i915_cleanup
+N 117 2 8 0 - proc-5
+N 118 2 8 0 - proc-6
+N 119 2 8 0 - migration/5
+N 120 2 8 0 - ksoftirqd/5
+N 122 2 8 0 - kworker/5%3A0H-kblockd
+N 1222 1 1052 0 - proc-7
+N 123 2 8 0 - proc-8
+N 124 2 8 0 - proc-9
+N 1245 1222 1055 1000 - proc-10
+N 125 2 8 0 - migration/7
+N 126 2 8 0 - ksoftirqd/7
+N 128 2 8 0 - kworker/7%3A0H-i915_cleanup
+N 1287 970 1065 0 - docker-proxy
+N 1294 970 1066 0 - docker-proxy
+N 13 2 7 0 - kworker/u72%3A0-kec
+N 132 2 9 0 - proc-11
+N 1324 1245 1076 1000 - proc-12
+N 133 2 9 0 - kworker/R-inet_frag_wq
+N 134 2 9 0 - rcu_tasks_kthread
+N 135 2 9 0 - rcu_tasks_rude_kthread
+N 136 2 9 0 - proc-13
+N 137 2 10 0 - proc-14
+N 138 2 10 0 - proc-15
+N 14 2 7 0 - kworker/R-mm_percpu_wq
+N 141 2 10 0 - kworker/R-writeback
+N 142 2 10 0 - proc-16
+N 1422 661 1267 1000 - proc-17
+N 143 2 10 0 - proc-18
+N 1434 661 1280 1000 - proc-19
+N 1435 1434 1282 1000 - dbus-broker
+N 144 2 10 0 - proc-20
+N 145 2 10 0 - kworker/R-bio_complete
+N 147 2 10 0 - kworker/R-kblockd
+N 148 2 10 0 - kworker/R-blkcg_punt_bio
+N 149 2 10 0 - kworker/R-kintegrityd
+N 15 2 7 0 - kworker/u72%3A1-ipv6_addrconf
+N 151 2 19 0 - proc-21
+N 154 2 62 0 - kworker/R-tpm_dev_wq
+N 155 2 62 0 - kworker/R-ata_sff
+N 156 2 62 0 - kworker/R-edac-poller
+N 157 2 62 0 - kworker/R-devfreq_wq
+N 1577 1245 1362 1000 - postgres
+N 158 2 63 0 - proc-22
+N 1580 1577 1365 1000 - postgres
+N 1581 1577 1365 1000 - postgres
+N 1582 1577 1365 1000 - postgres
+N 1583 1577 1365 1000 - postgres
+N 1584 1577 1365 1000 - postgres
+N 1585 1577 1365 1000 - postgres
+N 159 2 65 0 - proc-23
+N 1592 1577 1370 1000 - postgres
+N 1593 1577 1370 1000 - postgres
+N 1594 1577 1370 1000 - postgres
+N 16 2 7 0 - ksoftirqd/0
+N 160 2 66 0 - kworker/R-kthrotld
+N 161 2 66 0 - proc-24
+N 162 2 66 0 - proc-25
+N 163 2 67 0 - kworker/R-acpi_thermal_pm
+N 165 2 70 0 - proc-26
+N 1674 652 1453 0 - sshd-session
+N 1675 652 1454 0 - sshd-session
+N 168 2 71 0 - proc-27
+N 169 2 71 0 - kworker/R-scsi_tmf_0
+N 17 2 7 0 - rcu_preempt
+N 170 2 71 0 - proc-28
+N 171 2 71 0 - kworker/R-scsi_tmf_1
+N 1741 1674 1476 1000 - sshd-session
+N 1744 1675 1477 1000 - sshd-session
+N 176 2 72 0 - kworker/R-hfi-updates
+N 178 2 73 0 - kworker/R-mld
+N 179 2 73 0 - kworker/R-ipv6_addrconf
+N 18 2 7 0 - proc-29
+N 180 2 73 0 - kworker/R-kstrp
+N 189 2 75 0 - kworker/R-zswap-shrink
+N 19 2 7 0 - rcu_exp_par_gp_kthread_worker/1
+N 193 2 76 0 - kworker/u76%3A0-hci0
+N 196 2 76 0 - kworker/u79%3A0
+N 2 0 7 0 - kthreadd
+N 20 2 7 0 - rcu_exp_gp_kthread_worker
+N 2006 1245 1599 1000 - proc%2030
+N 203 2 105 0 - kworker/3%3A1H-kblockd
+N 21 2 7 0 - migration/0
+N 22 2 7 0 - proc-31
+N 23 2 7 0 - proc-32
+N 24 2 7 0 - proc-33
+N 25 2 7 0 - proc-34
+N 25922 2 3590165 0 - kworker/u74%3A3-iou_exit
+N 26 2 7 0 - proc-35
+N 27 2 7 0 - migration/1
+N 270 2 128 0 - kworker/R-nvme-wq
+N 271 2 128 0 - kworker/R-nvme-reset-wq
+N 272 2 128 0 - kworker/R-nvme-delete-wq
+N 273 2 128 0 - kworker/R-nvme-auth-wq
+N 28 2 7 0 - ksoftirqd/1
+N 280 2 133 0 - kworker/0%3A1H-kblockd
+N 282 2 134 0 - kworker/8%3A1H-kblockd
+N 286 2 138 0 - kworker/12%3A1H-kblockd
+N 287 2 138 0 - kworker/1%3A1H-kblockd
+N 289 2 165 0 - kworker/R-ttm
+N 290 2 168 0 - proc-36
+N 291 2 168 0 - proc-37
+N 292 2 168 0 - proc-38
+N 293 2 168 0 - proc-39
+N 295 2 183 0 - kworker/4%3A1H-kblockd
+N 298 2 197 0 - kworker/7%3A1H-kblockd
+N 3 2 7 0 - proc-40
+N 30 2 7 0 - kworker/1%3A0H-kblockd
+N 30162 2 3873028 0 - kworker/4%3A1-mm_percpu_wq
+N 306 2 228 0 - kworker/11%3A1H-kblockd
+N 307 2 228 0 - proc-41
+N 308 2 228 0 - kworker/R-ext4-rsv-conversion
+N 31 2 7 0 - proc-42
+N 311 2 230 0 - kworker/15%3A1H-kblockd
+N 31479 2 3891665 0 - kworker/u75%3A0-writeback
+N 32 2 7 0 - proc-43
+N 321 2 234 0 - kworker/5%3A1H-kblockd
+N 32926 2 3896140 0 - kworker/14%3A1-cgroup_release
+N 33 2 7 0 - migration/3
+N 34 2 7 0 - ksoftirqd/3
+N 34773 2 4027602 0 - kworker/7%3A1-mm_percpu_wq
+N 351 2 252 0 - kworker/13%3A1H-kblockd
+N 352 2 252 0 - kworker/10%3A1H-kblockd
+N 35389 2 4070046 0 - kworker/17%3A1-mld
+N 354 2 252 0 - kworker/9%3A1H-kblockd
+N 355 2 259 0 - proc-44
+N 36 2 7 0 - kworker/3%3A0H-kblockd
+N 36197 2 4153279 0 - kworker/u78%3A1-rb_allocator
+N 365 2 262 0 - kworker/14%3A1H-kblockd
+N 367 1 262 0 - systemd-journal
+N 36709 2 4178082 0 - kworker/15%3A0-events
+N 36757 2 4187242 0 - kworker/16%3A0-events
+N 369 2 262 0 - kworker/6%3A1H-kblockd
+N 37 2 7 0 - proc-45
+N 38 2 7 0 - proc-46
+N 38351 2 4257466 0 - kworker/15%3A1-memcg
+N 38911 2 4305770 0 - kworker/u75%3A3-flush-259%3A0
+N 39 2 7 0 - migration/6
+N 394 1 264 0 - proc-47
+N 4 2 7 0 - kworker/R-rcu_gp
+N 40 2 7 0 - ksoftirqd/6
+N 400 2 266 0 - proc-44
+N 40110 2 4354979 0 - kworker/u73%3A5-events_power_efficient
+N 404 1 270 1000 - proc-48
+N 408 1 272 0 - systemd-udevd
+N 40928 2 4406328 0 - kworker/6%3A1-events
+N 411 2 276 0 - proc-44
+N 41409 2 4442603 0 - kworker/u74%3A2-iou_exit
+N 41450 2 4453617 0 - kworker/11%3A1-cgroup_release
+N 42 2 7 0 - kworker/6%3A0H-kblockd
+N 42168 2 4511902 0 - kworker/16%3A1-mm_percpu_wq
+N 4239 1422 505553 1000 - proc-17
+N 4252 4239 505584 1000 - proc-17
+N 42571 2 4523063 0 - kworker/13%3A1-mm_percpu_wq
+N 42975 2 4554090 0 - kworker/u75%3A1-flush-259%3A0
+N 43 2 7 0 - proc-49
+N 43190 2 4561207 0 - kworker/17%3A2-events
+N 4324 4252 505632 1000 - proc-50
+N 43899 2 4600623 0 - kworker/10%3A0-mm_percpu_wq
+N 43922 2 4606011 0 - kworker/9%3A1-events
+N 44 2 7 0 - proc-51
+N 44313 2 4632734 0 - kworker/2%3A1-events
+N 44447 2 4645870 0 - kworker/1%3A0-events
+N 44664 2 4658254 0 - kworker/4%3A0-events
+N 44688 2 4665207 0 - kworker/u77%3A1-rb_allocator
+N 44797 2 4672406 0 - kworker/2%3A2-memcg
+N 44821 2 4687592 0 - kworker/0%3A0-events
+N 44827 2 4691105 0 - kworker/5%3A2-memcg
+N 45 2 7 0 - migration/8
+N 45074 2 4716947 0 - kworker/u73%3A1-events_unbound
+N 45206 2 4717380 0 - kworker/8%3A0-events
+N 45217 2 4720051 0 - kworker/3%3A1-events
+N 45238 1577 4721161 1000 - postgres
+N 45452 2 4742223 0 - kworker/5%3A1-cgroup_free
+N 45521 2 4750947 0 - kworker/11%3A0-events
+N 46 2 7 0 - ksoftirqd/8
+N 46562 1577 4762929 1000 - postgres
+N 46584 2 4766225 0 - kworker/12%3A2-cgroup_free
+N 466 2 277 0 - kworker/2%3A1H-kblockd
+N 467 2 277 0 - kworker/17%3A1H-kblockd
+N 46783 2 4776507 0 - kworker/0%3A2-memcg
+N 468 2 277 0 - kworker/16%3A1H-kblockd
+N 46804 2 4778830 0 - kworker/7%3A2-mm_percpu_wq
+N 46841 2 4788229 0 - kworker/1%3A1-events
+N 47042 2 4791526 0 - kworker/u78%3A0-rb_allocator
+N 47155 2 4791989 0 - kworker/u73%3A3-writeback
+N 47156 2 4792225 0 - kworker/13%3A0-memcg
+N 47159 2 4793422 0 - kworker/6%3A2-cgroup_release
+N 47172 2 4796782 0 - kworker/3%3A2-events
+N 47210 1577 4803757 1000 - postgres
+N 47262 2 4806168 0 - kworker/12%3A1-memcg
+N 47302 2 4810676 0 - kworker/8%3A1-events
+N 47433 1577 4817719 1000 - postgres
+N 47623 2 4820738 0 - kworker/1%3A2-events
+N 47629 2 4821511 0 - kworker/14%3A2-events
+N 47763 2 4826017 0 - kworker/17%3A0
+N 48 2 7 0 - kworker/8%3A0H-kblockd
+N 48075 2 4830468 0 - kworker/9%3A0-cgroup_release
+N 48077 2 4830519 0 - kworker/u74%3A0-ext4-rsv-conversion
+N 48372 2 4835369 0 - kworker/u77%3A2-rb_allocator
+N 48444 2 4837004 0 - kworker/10%3A1-mm_percpu_wq
+N 485 2 282 0 - kworker/R-ivpu_job_destroy
+N 486 2 282 0 - proc-52
+N 48891 2 4841838 0 - kworker/0%3A1-rcu_gp
+N 48892 2 4842123 0 - kworker/7%3A0-mm_percpu_wq
+N 48899 2 4844189 0 - kworker/12%3A0-memcg
+N 48906 2 4846292 0 - kworker/8%3A2
+N 49 2 7 0 - proc-53
+N 49039 2 4847482 0 - kworker/u73%3A0
+N 49240 2 4848545 0 - kworker/0%3A3-rcu_gp
+N 49265 2 4848861 0 - kworker/1%3A3-events
+N 49271 1577 4849182 1000 - postgres
+N 49272 1577 4849182 1000 - postgres
+N 49273 1577 4849182 1000 - postgres
+N 49483 2 4852248 0 - kworker/u73%3A2
+N 49487 2 4852948 0 - kworker/3%3A0
+N 49711 2 4854082 0 - kworker/5%3A0-cgroup_free
+N 5 2 7 0 - kworker/R-sync_wq
+N 50 2 7 0 - proc-54
+N 50002 2 4855631 0 - kworker/11%3A2-events
+N 50017 2 4857453 0 - kworker/6%3A0-memcg
+N 50029 1577 4858920 1000 - postgres
+N 50030 394 4859038 0 - systemd-userwor
+N 50031 394 4859038 0 - systemd-userwor
+N 50032 394 4859038 0 - systemd-userwor
+N 50034 2 4859655 0 - kworker/16%3A2
+N 50135 2 4864013 0 - kworker/u74%3A1
+N 50295 2 4867416 0 - kworker/10%3A2-cgroup_offline
+N 50322 652 4872027 0 - sshd-session
+N 50324 2 4872028 0 - kworker/9%3A2
+N 50326 50322 4872044 1000 - sshd-session
+N 50327 50326 4872046 1000 - bash
+N 50328 50327 4872046 1000 - bash
+N 50329 50327 4872046 1000 - awk
+N 50330 50328 4872046 1000 - sleep
+N 50338 50329 4872050 1000 - sh
+N 505 2 289 0 - proc-55
+N 51 2 7 0 - migration/9
+N 516 2 295 0 - kworker/R-cfg80211
+N 517 2 295 0 - proc-56
+N 52 2 7 0 - ksoftirqd/9
+N 523 2 296 0 - kworker/u76%3A2-hci0
+N 525 2 296 0 - proc%2057
+N 526 2 296 0 - proc%2058
+N 527 2 296 0 - proc%2059
+N 528 2 296 0 - proc%2060
+N 529 2 296 0 - proc%2061
+N 530 2 296 0 - proc%2062
+N 531 2 296 0 - proc%2063
+N 532 2 296 0 - proc%2064
+N 533 2 296 0 - proc%2065
+N 534 2 296 0 - proc%2066
+N 535 2 296 0 - proc%2067
+N 536 2 296 0 - proc%2068
+N 537 2 296 0 - proc%2069
+N 538 2 296 0 - proc%2070
+N 539 2 296 0 - proc%2071
+N 54 2 7 0 - kworker/9%3A0H-kblockd
+N 540 2 296 0 - proc%2072
+N 543 2 298 0 - kworker/R-led_workqueue
+N 55 2 7 0 - proc-73
+N 556 2 349 0 - kworker/R-USBC000%3A00-con1
+N 56 2 7 0 - rcu_exp_par_gp_kthread_worker/2
+N 57 2 7 0 - proc-74
+N 577 2 379 0 - kworker/R-USBC000%3A00-con2
+N 58 2 7 0 - proc-75
+N 580 1 382 100 - proc-19
+N 581 580 384 100 - dbus-broker
+N 582 1 384 0 - proc-76
+N 583 1 384 0 - proc-77
+N 584 1 384 0 - proc-78
+N 587 1 386 0 - systemd-logind
+N 59 2 7 0 - migration/10
+N 6 2 7 0 - kworker/R-kvfree_rcu_reclaim
+N 60 2 7 0 - ksoftirqd/10
+N 600 1 388 100 - proc-79
+N 62 2 7 0 - kworker/10%3A0H-kblockd
+N 63 2 7 0 - proc-80
+N 64 2 7 0 - proc-81
+N 642 1 451 0 - tailscaled
+N 643 1 451 0 - proc-82
+N 65 2 7 0 - migration/11
+N 652 1 453 0 - sshd
+N 66 2 7 0 - ksoftirqd/11
+N 661 1 454 1000 - systemd
+N 663 1 454 0 - containerd
+N 665 1 455 0 - proc-83
+N 669 661 456 1000 - %28sd-pam%29
+N 68 2 7 0 - kworker/11%3A0H-kblockd
+N 681 665 460 0 - proc-84
+N 69 2 7 0 - proc-85
+N 7 2 7 0 - kworker/R-slub_flushwq
+N 70 2 7 0 - proc-86
+N 701 1 463 1000 - systemd
+N 71 2 7 0 - migration/12
+N 711 701 464 1000 - %28sd-pam%29
+N 72 2 7 0 - ksoftirqd/12
+N 74 2 7 0 - kworker/12%3A0H-kblockd
+N 75 2 7 0 - proc-87
+N 756 681 473 1000 - proc-88
+N 76 2 7 0 - proc-89
+N 77 2 7 0 - migration/13
+N 78 2 7 0 - ksoftirqd/13
+N 797 701 483 1000 - proc-19
+N 798 797 485 1000 - dbus-broker
+N 799 701 486 1000 - proc-90
+N 8 2 7 0 - kworker/R-netns
+N 80 2 7 0 - kworker/13%3A0H-kblockd
+N 81 2 7 0 - proc-91
+N 82 2 7 0 - proc-92
+N 83 2 7 0 - migration/14
+N 84 2 7 0 - ksoftirqd/14
+N 86 2 7 0 - kworker/14%3A0H-kblockd
+N 860 701 540 1000 - proc-93
+N 861 701 540 1000 - proc-94
+N 863 701 548 1000 - proc-95
+N 864 701 548 1000 - proc-96
+N 87 2 7 0 - proc-97
+N 875 799 553 1000 - proc-98
+N 88 2 7 0 - proc-99
+N 884 2 564 0 - proc-100
+N 89 2 7 0 - migration/15
+N 9 2 7 0 - kworker/R-quota_events_unbound
+N 90 2 7 0 - ksoftirqd/15
+N 919 1 582 0 - proc-101
+N 92 2 7 0 - kworker/15%3A0H-kblockd
+N 93 2 7 0 - proc-102
+N 94 2 7 0 - proc-103
+N 95 2 7 0 - migration/16
+N 96 2 7 0 - ksoftirqd/16
+N 970 1 997 0 - dockerd
+N 98 2 7 0 - kworker/16%3A0H-kblockd
+N 99 2 7 0 - proc-104
+E 0
+S 1 4872153
+c 0 35048 3 9845 4794644 996 2504 4294 0
+c 1 113764 205 31952 4657681 1346 6666 4417 0
+c 2 34959 494 10870 4817307 306 837 705 0
+c 3 111973 227 30980 4665254 1808 5881 2697 0
+c 4 24831 468 7308 4832768 761 700 523 0
+c 5 86275 711 23454 4712135 1494 4942 2130 0
+c 6 97990 62 26462 4695697 1298 5019 2694 0
+c 7 20555 633 5888 4838713 312 731 484 0
+c 8 5776 299 1629 4854184 528 1164 958 0
+c 9 4514 1339 1369 4857175 420 913 729 0
+c 10 3406 764 986 4860374 300 832 1319 0
+c 11 3069 256 872 4862721 151 489 412 0
+c 12 2597 6 786 4865764 504 400 344 0
+c 13 2354 4 742 4866804 128 344 332 0
+c 14 2297 13 783 4866840 122 365 226 0
+c 15 1875 698 658 4867579 85 229 136 0
+c 16 387 697 652 4867578 295 563 552 0
+c 17 114 0 667 4868914 285 511 525 0
+m total=15836560 avail=12543008 free=4944532 buffers=1023944 cached=7287684 sreclaimable=372904 shmem=744304 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.53 0.46 0.33
+N 35389 2 4070046 0 - kworker/17%3A1-mm_percpu_wq
+N 43922 2 4606011 0 - kworker/9%3A1-mm_percpu_wq
+N 44797 2 4672406 0 - kworker/2%3A2-events
+N 44827 2 4691105 0 - kworker/5%3A2-display_unordered
+N 45074 2 4716947 0 - kworker/u73%3A1-pm
+N 46783 2 4776507 0 - kworker/0%3A2-events
+N 47156 2 4792225 0 - kworker/13%3A0-mm_percpu_wq
+N 47302 2 4810676 0 - kworker/8%3A1-mm_percpu_wq
+N 48077 2 4830519 0 - kworker/u74%3A0-events_unbound
+N 50002 2 4855631 0 - kworker/11%3A2-mm_percpu_wq
+N 50017 2 4857453 0 - kworker/6%3A0-events
+N 50295 2 4867416 0 - kworker/10%3A2-mm_percpu_wq
+N 50341 50329 4872153 1000 - sh
+p 49272 87 0 313004 6:87
+p 50329 2 0 5284 5:2
+p 1324 14 0 449860 3:15
+X 50338
+E 1
+S 2 4872255
+c 0 35048 3 9845 4794745 996 2504 4294 0
+c 1 113764 205 31952 4657782 1346 6666 4417 0
+c 2 34959 494 10870 4817409 306 837 705 0
+c 3 111980 227 30981 4665343 1808 5881 2697 0
+c 4 24831 468 7308 4832870 761 700 523 0
+c 5 86298 711 23464 4712202 1494 4942 2130 0
+c 6 98026 62 26477 4695745 1298 5020 2694 0
+c 7 20555 633 5888 4838816 312 731 484 0
+c 8 5776 344 1641 4854229 528 1165 958 0
+c 9 4515 1396 1369 4857220 420 914 729 0
+c 10 3407 764 986 4860476 300 832 1319 0
+c 11 3069 256 872 4862823 151 489 412 0
+c 12 2597 6 786 4865866 504 400 344 0
+c 13 2354 4 742 4866906 128 344 332 0
+c 14 2297 13 783 4866941 122 365 226 0
+c 15 1875 698 658 4867682 85 229 136 0
+c 16 387 697 652 4867680 295 563 552 0
+c 17 114 0 667 4869016 285 511 525 0
+m total=15836560 avail=12542504 free=4944028 buffers=1023944 cached=7287684 sreclaimable=372904 shmem=744304 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.53 0.46 0.33
+N 38351 2 4257466 0 - kworker/15%3A1-mm_percpu_wq
+N 44827 2 4691105 0 - kworker/5%3A2-events
+N 45074 2 4716947 0 - kworker/u73%3A1-flush-259%3A0
+N 46841 2 4788229 0 - kworker/1%3A1-mm_percpu_wq
+N 47155 2 4791989 0 - kworker/u73%3A3-flush-259%3A0
+N 47302 2 4810676 0 - kworker/8%3A1-events
+N 47629 2 4821511 0 - kworker/14%3A2-mm_percpu_wq
+N 48899 2 4844189 0 - kworker/12%3A0-mm_percpu_wq
+N 50002 2 4855631 0 - kworker/11%3A2-events
+N 50295 2 4867416 0 - kworker/10%3A2-events
+N 50344 50328 4872196 1000 - timeout
+N 50345 50344 4872196 1000 hush-demo-1.scope sh
+N 50346 50345 4872198 1000 hush-demo-1.scope sh
+N 50347 50329 4872255 1000 - sh
+p 49272 88 0 313184 6:88
+p 50329 2 2 5284 14:2
+p 50345 57 0 3400 8:57
+p 50346 58 0 3172 9:58
+p 1324 13 0 449860 3:12,?:1
+p 4239 1 0 640708 ?:1
+p 642 2 0 120788 ?:2
+X 50341
+X 50330
+E 2
+S 3 4872357
+c 0 35048 3 9845 4794847 996 2504 4295 0
+c 1 113764 205 31952 4657884 1346 6666 4417 0
+c 2 34959 494 10870 4817512 306 837 705 0
+c 3 111985 227 30982 4665436 1808 5881 2698 0
+c 4 24831 468 7308 4832972 761 700 523 0
+c 5 86300 711 23465 4712300 1494 4942 2131 0
+c 6 98087 62 26498 4695760 1298 5020 2694 0
+c 7 20555 633 5888 4838918 312 731 484 0
+c 8 5776 425 1662 4854229 528 1165 958 0
+c 9 4515 1498 1369 4857220 420 914 729 0
+c 10 3407 764 986 4860578 300 833 1319 0
+c 11 3069 256 872 4862925 151 489 412 0
+c 12 2598 6 786 4865967 504 400 344 0
+c 13 2354 4 742 4867008 128 344 332 0
+c 14 2298 13 784 4867042 122 365 226 0
+c 15 1875 698 659 4867783 85 229 136 0
+c 16 387 697 652 4867783 295 563 552 0
+c 17 114 0 667 4869118 285 511 525 0
+m total=15836560 avail=12541368 free=4942892 buffers=1023944 cached=7287688 sreclaimable=372904 shmem=744308 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.53 0.46 0.33
+N 44827 2 4691105 0 - kworker/5%3A2-mm_percpu_wq
+N 45074 2 4716947 0 - kworker/u73%3A1-events_power_efficient
+N 45217 2 4720051 0 - kworker/3%3A1-mm_percpu_wq
+N 46783 2 4776507 0 - kworker/0%3A2-mm_percpu_wq
+N 46841 2 4788229 0 - kworker/1%3A1-events
+N 47155 2 4791989 0 - kworker/u73%3A3-events_unbound
+N 47156 2 4792225 0 - kworker/13%3A0-events
+N 48899 2 4844189 0 - kworker/12%3A0-events
+N 50002 2 4855631 0 - kworker/11%3A2-mm_percpu_wq
+N 50351 50329 4872358 1000 - sh
+p 1577 0 1 35096 -
+p 49272 89 0 313328 6:89
+p 50329 1 0 5284 15:1
+p 50345 103 0 3400 8:103
+p 50346 102 0 3172 9:102
+p 1324 13 0 449860 5:13
+X 50347
+E 3
+S 4 4872460
+c 0 35048 3 9845 4794948 996 2504 4295 0
+c 1 113765 205 31952 4657985 1346 6666 4418 0
+c 2 34959 494 10870 4817614 306 837 705 0
+c 3 111985 227 30982 4665537 1808 5881 2698 0
+c 4 24831 468 7308 4833075 761 700 523 0
+c 5 86307 711 23465 4712392 1494 4942 2131 0
+c 6 98140 62 26519 4695786 1298 5020 2695 0
+c 7 20555 633 5888 4839020 312 731 484 0
+c 8 5776 506 1683 4854229 528 1165 958 0
+c 9 4515 1600 1369 4857220 420 914 729 0
+c 10 3407 764 986 4860680 300 833 1319 0
+c 11 3069 256 872 4863027 151 489 412 0
+c 12 2598 6 786 4866067 504 400 344 0
+c 13 2354 4 743 4867109 128 344 332 0
+c 14 2307 13 787 4867130 122 365 226 0
+c 15 1876 698 659 4867884 85 229 136 0
+c 16 387 697 652 4867885 295 563 552 0
+c 17 114 0 667 4869220 285 511 525 0
+m total=15836560 avail=12540588 free=4942112 buffers=1023944 cached=7287688 sreclaimable=372904 shmem=744308 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.53 0.46 0.33
+N 44797 2 4672406 0 - kworker/2%3A2-mm_percpu_wq
+N 46841 2 4788229 0 - kworker/1%3A1-mm_percpu_wq
+N 47156 2 4792225 0 - kworker/13%3A0-mm_percpu_wq
+N 48899 2 4844189 0 - kworker/12%3A0-mm_percpu_wq
+N 50017 2 4857453 0 - kworker/6%3A0-mm_percpu_wq
+N 50295 2 4867416 0 - kworker/10%3A2-mm_percpu_wq
+N 50354 50329 4872460 1000 - sh
+p 47433 1 0 326504 15:1
+p 49272 89 0 313472 14:89
+p 50329 2 0 5284 12:2
+p 50345 102 0 3400 8:102
+p 50346 102 0 3172 9:102
+p 1287 1 0 19128 15:1
+p 1324 14 0 449860 1:14
+p 863 1 0 12568 15:2
+X 50351
+E 4
+S 5 4872562
+c 0 35062 3 9851 4795030 996 2504 4295 0
+c 1 113782 205 31958 4658062 1346 6667 4418 0
+c 2 34959 494 10870 4817716 306 837 705 0
+c 3 111991 227 30983 4665628 1808 5882 2698 0
+c 4 24831 468 7308 4833177 761 700 523 0
+c 5 86338 711 23477 4712449 1494 4942 2131 0
+c 6 98140 62 26519 4695888 1298 5020 2695 0
+c 7 20555 633 5888 4839122 312 731 484 0
+c 8 5776 536 1690 4854294 528 1165 958 0
+c 9 4515 1637 1369 4857286 420 914 729 0
+c 10 3407 764 986 4860782 300 833 1319 0
+c 11 3069 256 873 4863128 152 489 412 0
+c 12 2600 6 787 4866168 504 400 344 0
+c 13 2354 4 743 4867211 128 344 332 0
+c 14 2308 13 787 4867231 122 365 226 0
+c 15 1876 698 660 4867985 85 229 136 0
+c 16 387 697 652 4867987 295 563 552 0
+c 17 114 0 667 4869323 285 511 525 0
+m total=15836560 avail=12540964 free=4942488 buffers=1023948 cached=7287688 sreclaimable=372904 shmem=744304 swap_total=0 swap_free=0 psi_mem_some10=0.00 psi_cpu_some10=0.00
+l 0.73 0.50 0.34
+N 38351 2 4257466 0 - kworker/15%3A1-events
+N 43922 2 4606011 0 - kworker/9%3A1-cgroup_free
+N 44797 2 4672406 0 - kworker/2%3A2-events
+N 44827 2 4691105 0 - kworker/5%3A2-events
+N 45217 2 4720051 0 - kworker/3%3A1-memcg
+N 46783 2 4776507 0 - kworker/0%3A2-rcu_gp
+N 47302 2 4810676 0 - kworker/8%3A1-memcg
+N 48892 2 4842123 0 - kworker/7%3A0-rcu_gp
+N 50017 2 4857453 0 - kworker/6%3A0-memcg
+N 50358 50329 4872562 1000 - sh
+p 1 0 297 14044 -
+p 49272 88 0 313472 5:88
+p 50327 0 298 3312 -
+p 50329 1 1 5284 1:1
+p 1324 13 0 449860 3:13
+p 863 1 0 12568 ?:1
+X 50346
+X 50328
+X 50354
+X 50344
+X 50345
+E 5

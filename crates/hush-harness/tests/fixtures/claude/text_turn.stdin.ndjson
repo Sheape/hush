@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_8bf0780e","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"89fdd5ca-561c-4390-a229-6cc22a273fa7","message":{"role":"user","content":"Reply with exactly: hello from haiku"},"parent_tool_use_id":null}

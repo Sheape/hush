@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "Call the get_weather tool of the hushdemo MCP server for the city Oslo, then report its answer in one short line."}}

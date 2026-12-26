@@ -1,0 +1,3 @@
+{"type": "session", "schema": 1, "id": "20261225-104835-6053a0", "path": "/Users/dev/.freehand/sessions/20261225-104835-6053a0", "version": "0.1.5", "resumed": false}
+{"type": "model_call", "turn": 1}
+{"type": "tool_start", "name": "bash", "args": {"command": "sleep 47 && echo finished", "timeout_s": 60}}

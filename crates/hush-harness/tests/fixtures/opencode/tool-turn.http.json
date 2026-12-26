@@ -1,0 +1,287 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 33308,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:54083"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e51ae1ffeixvRo8z3MKwZhf",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798166996263,
+      "updated": 1798166996263
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e51ae1ffeixvRo8z3MKwZhf/prompt",
+   "body": {
+    "text": "Use the read tool on README.md, then tell me its heading in one short sentence."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1ae59a001DRG74YWSN73sL0",
+     "sessionID": "ses_d54e51ae1ffeixvRo8z3MKwZhf",
+     "time": {
+      "created": 1798166997189
+     },
+     "type": "user",
+     "payload": {
+      "text": "Use the read tool on README.md, then tell me its heading in one short sentence."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e51ae1ffeixvRo8z3MKwZhf",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e51ae1ffeixvRo8z3MKwZhf",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 4356,
+      "output": 49,
+      "reasoning": 21,
+      "cache": {
+       "read": 8448,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798166996263,
+      "updated": 1798167001997,
+      "busy": 1798166997193,
+      "idle": 1798167002004
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e51ae1ffeixvRo8z3MKwZhf/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1ae59a001DRG74YWSN73sL0",
+      "time": {
+       "created": 1798166997339
+      },
+      "text": "Use the read tool on README.md, then tell me its heading in one short sentence.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1ae97a001cqEZNsLfMbsISh",
+      "time": {
+       "created": 1798166997419,
+       "firstToken": 1798166999255,
+       "streamed": 1798166999402,
+       "completed": 1798166999480
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "tool",
+        "id": "call_97523a4771104c478acefbb4",
+        "name": "read",
+        "executed": false,
+        "state": {
+         "status": "completed",
+         "input": {
+          "path": "README.md"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Read file README.md, lines 1-1\n1: # demo"
+          }
+         ],
+         "metadata": {
+          "truncated": false
+         }
+        },
+        "time": {
+         "created": 1798166999257,
+         "ran": 1798166999399,
+         "completed": 1798166999448
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 4065,
+       "output": 38,
+       "reasoning": 1,
+       "cache": {
+        "read": 2304,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1af1bf0018Qqss5fmgqkPqh",
+      "time": {
+       "created": 1798166999488,
+       "firstToken": 1798167001743,
+       "streamed": 1798167001961,
+       "completed": 1798167001997
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The file is one line, \"# demo\". So heading is \"demo\". One short sentence.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167001744,
+         "completed": 1798167001958
+        }
+       },
+       {
+        "type": "text",
+        "text": "The heading in README.md is \"demo\"."
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 291,
+       "output": 11,
+       "reasoning": 20,
+       "cache": {
+        "read": 6144,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1afb94001vruXJ8KdDRUbj8",
+      "time": {
+       "created": 1798167002004
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYWU1OWEwMDFEUkc3NFlXU043M3NMMCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYWZiOTQwMDF2cnVYSjhLZERSVWJqOCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

@@ -1,0 +1,225 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 31447,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:53890"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": null
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e540b0ffeWHGPNuSewBulNC",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798166986582,
+      "updated": 1798166986582
+     },
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e540b0ffeWHGPNuSewBulNC/prompt",
+   "body": {
+    "text": "Reply with exactly: hello from opencode"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1abf61001aC5hR25yURsb5f",
+     "sessionID": "ses_d54e540b0ffeWHGPNuSewBulNC",
+     "time": {
+      "created": 1798166987271
+     },
+     "type": "user",
+     "payload": {
+      "text": "Reply with exactly: hello from opencode"
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e540b0ffeWHGPNuSewBulNC",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e540b0ffeWHGPNuSewBulNC",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 3969,
+      "output": 12,
+      "reasoning": 94,
+      "cache": {
+       "read": 2816,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798166986582,
+      "updated": 1798166990621,
+      "busy": 1798166987275,
+      "idle": 1798166989901
+     },
+     "title": "Exact hello reply",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e540b0ffeWHGPNuSewBulNC/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1abf61001aC5hR25yURsb5f",
+      "time": {
+       "created": 1798166987289
+      },
+      "text": "Reply with exactly: hello from opencode",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1ac232001xgnVy0TGNleeR2",
+      "time": {
+       "created": 1798166987327,
+       "firstToken": 1798166989733,
+       "streamed": 1798166989858,
+       "completed": 1798166989893
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The user asks to reply with exactly \"hello from opencode\". Just do that.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798166989736,
+         "completed": 1798166989852
+        }
+       },
+       {
+        "type": "text",
+        "text": "hello from opencode"
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 3751,
+       "output": 6,
+       "reasoning": 17,
+       "cache": {
+        "read": 2560,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1acc4d001qJHL8LluxdZ1WL",
+      "time": {
+       "created": 1798166989901
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYWJmNjEwMDFhQzVoUjI1eVVSc2I1ZiIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYWNjNGQwMDFxSkhMOExsdXhkWjFXTCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

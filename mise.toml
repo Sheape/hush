@@ -1,0 +1,6 @@
+# Optional: with mise, cargo reuses what other checkouts and agents on this machine have
+# already compiled (https://mr-boxington.jdx.dev). Keep the version in step with
+# rust-toolchain.toml.
+[tools]
+rust = { version = "1.100.0", mr_boxington = true }
+mr-boxington = "2.5.1"

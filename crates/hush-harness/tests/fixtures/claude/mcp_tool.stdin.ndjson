@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_e6dfa631","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"44a4c80c-3ee5-47e8-90fd-92fd3075af54","message":{"role":"user","content":"Call the add_numbers tool from the hush MCP server with a=19 and b=23, then reply with only the sum."},"parent_tool_use_id":null}

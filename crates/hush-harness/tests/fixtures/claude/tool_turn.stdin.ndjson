@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_fea37e90","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"f2274744-e6c6-41a1-b128-036ed7962409","message":{"role":"user","content":"Use the Read tool on notes.txt, then tell me the second line only."},"parent_tool_use_id":null}

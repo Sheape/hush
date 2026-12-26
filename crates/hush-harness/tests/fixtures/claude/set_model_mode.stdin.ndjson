@@ -1,0 +1,10 @@
+{"type":"control_request","request_id":"req_74db83f4","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"604d540d-bce6-4fc4-b4ba-0ab9b2eed8cb","message":{"role":"user","content":"Reply: one"},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"req_22e2ea38","request":{"subtype":"set_model","model":"sonnet"}}
+{"type":"control_request","request_id":"req_0aa6c3c2","request":{"subtype":"set_permission_mode","mode":"plan"}}
+{"type":"control_request","request_id":"req_1d290f8f","request":{"subtype":"apply_flag_settings","settings":{"effortLevel":"medium"}}}
+{"type":"control_request","request_id":"req_15016622","request":{"subtype":"set_model","model":"no-such-model"}}
+{"type":"control_request","request_id":"req_49908c00","request":{"subtype":"set_permission_mode","mode":"bogus"}}
+{"type":"control_request","request_id":"req_b2c04ee6","request":{"subtype":"set_permission_mode","mode":"bypassPermissions"}}
+{"type":"control_request","request_id":"req_6851a800","request":{"subtype":"set_model","model":"haiku"}}
+{"type":"user","uuid":"e09c074f-26ba-4189-8927-cca9f0ac8af8","message":{"role":"user","content":"Reply: two"},"parent_tool_use_id":null}

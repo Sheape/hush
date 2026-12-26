@@ -1,0 +1,3 @@
+{"type":"control_request","request_id":"req_62605c15","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"9714c207-ff12-4112-b07e-3f89d0733898","message":{"role":"user","content":"Run this exact shell command with Bash and nothing else: touch denied.txt . If it is refused, stop and say: refused"},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"e736d46b-b8ad-4634-a0f5-a6b4375230eb","response":{"behavior":"deny","message":"User declined tool execution."}}}

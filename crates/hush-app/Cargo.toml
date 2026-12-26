@@ -1,0 +1,115 @@
+[package]
+name = "hush-app"
+description = "The hush desktop app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Drive a real window from stdin, with screenshots. Debug builds only.
+driver = ["gpui-kit/driver"]
+# Offscreen screenshots and view tests.
+shots = ["gpui-kit/test-support"]
+
+[dependencies]
+base64.workspace = true
+futures-util.workspace = true
+gpui-kit = { version = "=1.1.0", features = ["syntect"] }
+hush-avatar.workspace = true
+hush-core.workspace = true
+hush-net = { workspace = true }
+hush-protocol.workspace = true
+jiff = "1.1"
+qrcode.workspace = true
+rustix = { workspace = true, features = ["system"] }
+serde.workspace = true
+serde_json.workspace = true
+similar = "2.7"
+tokio = { workspace = true, features = ["net", "process", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber = "0.3"
+uuid.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+hush-sync.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The Dock's badge, which GPUI does not offer.
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+security-framework = "3"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+async-trait.workspace = true
+hush-store.workspace = true
+proptest.workspace = true
+rustix = { workspace = true, features = ["time"] }
+tempfile.workspace = true
+
+[[example]]
+name = "shots"
+required-features = ["shots"]
+
+[[example]]
+name = "frames"
+required-features = ["shots"]
+
+[[example]]
+name = "shell"
+required-features = ["shots"]
+
+[[test]]
+name = "ui"
+required-features = ["shots"]
+
+[[test]]
+name = "daemon"
+required-features = ["shots"]
+
+[[test]]
+name = "usage"
+required-features = ["shots"]
+
+[[example]]
+name = "compose"
+required-features = ["shots"]
+
+[[test]]
+name = "compose"
+required-features = ["shots"]
+
+[[test]]
+name = "config"
+required-features = ["shots"]
+
+[[test]]
+name = "sidebar"
+required-features = ["shots"]
+
+[[example]]
+name = "fleet"
+required-features = ["shots"]
+
+[[test]]
+name = "fleet"
+required-features = ["shots"]
+
+[[example]]
+name = "thread"
+required-features = ["shots"]
+
+[[test]]
+name = "thread"
+required-features = ["shots"]
+
+[[example]]
+name = "config"
+required-features = ["shots"]

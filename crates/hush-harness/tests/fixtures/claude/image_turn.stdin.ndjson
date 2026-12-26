@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_3460a1b4","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"0ad2b261-b3fb-4861-8651-5c3a5a8f0e39","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NsQ0AAAzCMP5/un0CNkuZ41wybXsHAAAAAAAAAAAAxR4yw/wuPL6QkAAAAABJRU5ErkJggg=="}},{"type":"text","text":"What single colour is this image? One word."}]},"parent_tool_use_id":null}

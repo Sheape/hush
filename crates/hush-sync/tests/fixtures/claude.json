@@ -1,0 +1,28 @@
+{
+  "numStartups": 12,
+  "oauthAccount": {
+    "emailAddress": "dev@example.com"
+  },
+  "projects": {
+    "/home/dev/work": {
+      "mcpServers": {
+        "project-only": {
+          "command": "true"
+        }
+      }
+    }
+  },
+  "mcpServers": {
+    "files": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "files-mcp"
+      ],
+      "env": {},
+      "timeout": 9000
+    }
+  },
+  "hasCompletedOnboarding": true
+}

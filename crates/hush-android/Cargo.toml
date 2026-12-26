@@ -1,0 +1,55 @@
+[package]
+name = "hush-android"
+description = "hush on an Android phone: read, write to, stop and answer agents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Offscreen screenshots and view tests, on a computer.
+shots = ["hush-app/shots", "gpui-kit/test-support"]
+
+[dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "syntect"] }
+hush-app = { path = "../hush-app" }
+hush-core.workspace = true
+hush-net.workspace = true
+hush-protocol.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+android_logger = "0.15"
+futures-util = { workspace = true, features = ["std"] }
+futures-channel = "0.3"
+# Move it together with gpui and gpui-kit: it needs the same gpui, exactly.
+gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false, features = ["clipboard"] }
+jni = "0.22"
+log = "0.4"
+tracing = { workspace = true, features = ["log"] }
+
+[dev-dependencies]
+hush-daemon.workspace = true
+hush-harness.workspace = true
+async-trait.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[[example]]
+name = "phone"
+required-features = ["shots"]
+
+[[test]]
+name = "phone"
+required-features = ["shots"]
+
+[[test]]
+name = "link"
+required-features = ["shots"]

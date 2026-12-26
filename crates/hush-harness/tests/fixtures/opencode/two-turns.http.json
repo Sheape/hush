@@ -1,0 +1,360 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 35030,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:54326"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4f035ffey02orgV5e4TJ3X",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167007286,
+      "updated": 1798167007286
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4f035ffey02orgV5e4TJ3X/prompt",
+   "body": {
+    "text": "Remember the number 41. Reply only: ok"
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1b1042001xUgSQA7U6rvMkV",
+     "sessionID": "ses_d54e4f035ffey02orgV5e4TJ3X",
+     "time": {
+      "created": 1798167008282
+     },
+     "type": "user",
+     "payload": {
+      "text": "Remember the number 41. Reply only: ok"
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4f035ffey02orgV5e4TJ3X",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4f035ffey02orgV5e4TJ3X",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 3800,
+      "output": 2,
+      "reasoning": 15,
+      "cache": {
+       "read": 2560,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167007286,
+      "updated": 1798167011389,
+      "busy": 1798167008285,
+      "idle": 1798167011394
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e4f035ffey02orgV5e4TJ3X/prompt",
+   "body": {
+    "text": "Add one to the number I gave you. Reply with only the result."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1b2316001Pm2drIL4YKUjhG",
+     "sessionID": "ses_d54e4f035ffey02orgV5e4TJ3X",
+     "time": {
+      "created": 1798167012119
+     },
+     "type": "user",
+     "payload": {
+      "text": "Add one to the number I gave you. Reply with only the result."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4f035ffey02orgV5e4TJ3X",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e4f035ffey02orgV5e4TJ3X",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 4051,
+      "output": 4,
+      "reasoning": 33,
+      "cache": {
+       "read": 8704,
+       "write": 0
+      }
+     },
+     "outcome": "succeeded",
+     "time": {
+      "created": 1798167007286,
+      "updated": 1798167013683,
+      "busy": 1798167012120,
+      "idle": 1798167013688
+     },
+     "title": "demo",
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e4f035ffey02orgV5e4TJ3X/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1b1042001xUgSQA7U6rvMkV",
+      "time": {
+       "created": 1798167008320
+      },
+      "text": "Remember the number 41. Reply only: ok",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1b14d3001n9DgHk1w8x2r8w",
+      "time": {
+       "created": 1798167008471,
+       "firstToken": 1798167011252,
+       "streamed": 1798167011366,
+       "completed": 1798167011389
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The user wants me to remember 41 and reply only \"ok\".",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167011254,
+         "completed": 1798167011363
+        }
+       },
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 3800,
+       "output": 2,
+       "reasoning": 15,
+       "cache": {
+        "read": 2560,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1b2042001CRprKsr5YAdass",
+      "time": {
+       "created": 1798167011394
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     },
+     {
+      "id": "msg_2ab1b2316001Pm2drIL4YKUjhG",
+      "time": {
+       "created": 1798167012124
+      },
+      "text": "Add one to the number I gave you. Reply with only the result.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1b2324001ChEk5Snjy20Uwq",
+      "time": {
+       "created": 1798167012133,
+       "firstToken": 1798167013583,
+       "streamed": 1798167013653,
+       "completed": 1798167013683
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "reasoning",
+        "text": "The number was 41, add one = 42. Reply only 42.",
+        "native": {
+         "reasoningField": "reasoning_content"
+        },
+        "time": {
+         "created": 1798167013584,
+         "completed": 1798167013649
+        }
+       },
+       {
+        "type": "text",
+        "text": "42"
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+       "input": 251,
+       "output": 2,
+       "reasoning": 18,
+       "cache": {
+        "read": 6144,
+        "write": 0
+       }
+      }
+     },
+     {
+      "id": "msg_2ab1b2938001EoKOtVSI5AuYU6",
+      "time": {
+       "created": 1798167013688
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYjEwNDIwMDF4VWdTUUE3VTZydk1rViIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYjI5MzgwMDFFb0tPdFZTSTVBdVlVNiIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

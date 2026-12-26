@@ -1,0 +1,5 @@
+* text=auto eol=lf
+**/tests/fixtures/** -text -whitespace
+**/tests/expected/** -text -whitespace
+*.ttf binary
+*.png binary

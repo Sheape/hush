@@ -1,0 +1,34 @@
+# What hush puts on every machine. Only what is written here is ever changed.
+version = 1
+
+# Facts about your machines, for `targets` below. All of this is optional.
+#[machines.MACHINE]
+#tags = ["work"]
+
+# "latest" or an exact version. Without one, hush only shows what is installed.
+[harness.claude]
+version = "latest"
+
+[harness.codex]
+version = "latest"
+installer = "npm"           # used where it is missing
+
+# An MCP server, for all harnesses and machines unless told otherwise.
+[mcp.docs]
+url = "https://mcp.example.com/docs"
+#headers = { Authorization = { bearer = "DOCS_TOKEN" } }   # a variable, never the key itself
+#harnesses = ["claude", "codex"]
+#targets = ["os:macos", "!MACHINE"]
+
+# Any other command line tool. `check` prints its version.
+[tool.ripgrep]
+check = "rg --version"
+install = { macos = "brew install ripgrep", linux = "sudo apt-get install -y ripgrep" }
+
+# Folders in skills/ beside this file.
+#[skills]
+#include = ["*"]
+
+# Text for every harness's instructions file. Yours keep what they say.
+#[instructions]
+#file = "AGENTS.md"

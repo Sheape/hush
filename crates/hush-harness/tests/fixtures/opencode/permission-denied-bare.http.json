@@ -1,0 +1,328 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/info",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "version": "2.6.7",
+    "pid": 48994,
+    "hostname": "dev-host",
+    "urls": [
+     "http://127.0.0.1:54782"
+    ],
+    "paths": {
+     "tmp": "/private/tmp/dev/opencode"
+    },
+    "capabilities": {
+     "persistentPty": true
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session",
+   "body": {
+    "model": {
+     "providerID": "opencode",
+     "id": "deepseek-v4.1-flash-free"
+    },
+    "location": {
+     "directory": "/Users/dev/demo"
+    },
+    "title": "demo",
+    "permissions": [
+     {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+     },
+     {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+     }
+    ]
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e48a92ffeIXUvw8bRZ4zvNI",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "time": {
+      "created": 1798167033202,
+      "updated": 1798167033202
+     },
+     "title": "demo",
+     "permissions": [
+      {
+       "action": "shell",
+       "resource": "*",
+       "effect": "ask"
+      },
+      {
+       "action": "edit",
+       "resource": "*",
+       "effect": "ask"
+      }
+     ],
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI/prompt",
+   "body": {
+    "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so."
+   }
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "msg_2ab1b7577001kiczjMTrihnkXt",
+     "sessionID": "ses_d54e48a92ffeIXUvw8bRZ4zvNI",
+     "time": {
+      "created": 1798167033675
+     },
+     "type": "user",
+     "payload": {
+      "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so."
+     },
+     "delivery": "steer"
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI/permission",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "per_2ab1b7c7a001KTCvv27LBu9ypw",
+      "sessionID": "ses_d54e48a92ffeIXUvw8bRZ4zvNI",
+      "action": "shell",
+      "resources": [
+       "echo hush-demo"
+      ],
+      "save": [
+       "echo *"
+      ],
+      "source": {
+       "type": "tool",
+       "messageID": "msg_2ab1b775d0018BL2ypnqwTt3NO",
+       "id": "call_a07af615e9184743a5d559bf"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "POST",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI/permission/per_2ab1b7c7a001KTCvv27LBu9ypw/reply",
+   "body": {
+    "decision": "reject"
+   }
+  },
+  "response": {
+   "status": 204,
+   "body": null
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI/permission",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": []
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "ses_d54e48a92ffeIXUvw8bRZ4zvNI",
+     "projectID": "86fac1faf6144a52f356bc02b20cec2b4c5ce0c6",
+     "model": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+     },
+     "cost": 0,
+     "tokens": {
+      "input": 3649,
+      "output": 42,
+      "reasoning": 0,
+      "cache": {
+       "read": 2688,
+       "write": 0
+      }
+     },
+     "outcome": "interrupted",
+     "time": {
+      "created": 1798167033202,
+      "updated": 1798167035064,
+      "busy": 1798167033678,
+      "idle": 1798167035073
+     },
+     "title": "demo",
+     "permissions": [
+      {
+       "action": "shell",
+       "resource": "*",
+       "effect": "ask"
+      },
+      {
+       "action": "edit",
+       "resource": "*",
+       "effect": "ask"
+      }
+     ],
+     "location": {
+      "directory": "/Users/dev/demo"
+     }
+    }
+   }
+  }
+ },
+ {
+  "request": {
+   "method": "GET",
+   "path": "/api/session/ses_d54e48a92ffeIXUvw8bRZ4zvNI/message?order=asc",
+   "body": null
+  },
+  "response": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "msg_2ab1b7577001kiczjMTrihnkXt",
+      "time": {
+       "created": 1798167033688
+      },
+      "text": "Run the shell command `echo hush-demo` using the shell tool once, then report the output in one short sentence. If you cannot, just say so.",
+      "type": "user"
+     },
+     {
+      "id": "msg_2ab1b775d0018BL2ypnqwTt3NO",
+      "time": {
+       "created": 1798167033695,
+       "firstToken": 1798167034925,
+       "streamed": 1798167034999,
+       "completed": 1798167035064
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+       "id": "deepseek-v4.1-flash-free",
+       "providerID": "opencode",
+       "variant": "default"
+      },
+      "content": [
+       {
+        "type": "tool",
+        "id": "call_a07af615e9184743a5d559bf",
+        "name": "shell",
+        "executed": false,
+        "state": {
+         "status": "error",
+         "input": {
+          "command": "echo hush-demo"
+         },
+         "error": {
+          "type": "aborted",
+          "message": "The user declined this tool call"
+         }
+        },
+        "time": {
+         "created": 1798167034926,
+         "ran": 1798167034998,
+         "completed": 1798167035009
+        }
+       }
+      ],
+      "snapshot": {
+       "start": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "end": "5dadd1311caf60dbb1c640bf8060a87309319eee",
+       "files": []
+      },
+      "finish": "error",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+       "input": 3649,
+       "output": 42,
+       "reasoning": 0,
+       "cache": {
+        "read": 2688,
+        "write": 0
+       }
+      },
+      "error": {
+       "type": "aborted",
+       "message": "Step interrupted"
+      }
+     },
+     {
+      "id": "msg_2ab1b7cc1001WIyA5z3ZJt4S2P",
+      "time": {
+       "created": 1798167035073
+      },
+      "type": "idle",
+      "outcome": "interrupted"
+     }
+    ],
+    "cursor": {
+     "previous": "eyJpZCI6Im1zZ18yYWIxYjc1NzcwMDFraWN6ak1UcmlobmtYdCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoicHJldmlvdXMifQ",
+     "next": "eyJpZCI6Im1zZ18yYWIxYjdjYzEwMDFXSXlBNXozWkp0NFMyUCIsIm9yZGVyIjoiYXNjIiwiZGlyZWN0aW9uIjoibmV4dCJ9"
+    }
+   }
+  }
+ }
+]

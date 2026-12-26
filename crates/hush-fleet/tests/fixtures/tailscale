@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for the Tailscale CLI: runs the script beside the link it was called by.
+. "$(dirname "$0")/script"

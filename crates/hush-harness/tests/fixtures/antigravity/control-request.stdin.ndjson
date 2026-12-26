@@ -1,0 +1,2 @@
+{"event":"future_thing","x":1}
+{"event":"control_request","request":{"subtype":"interrupt"}}

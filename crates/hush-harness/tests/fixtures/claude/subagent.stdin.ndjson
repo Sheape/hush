@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_e56300cf","request":{"subtype":"initialize","agentProgressSummaries":false,"perTaskStopAffordance":true}}
+{"type":"user","uuid":"6f668e30-e555-4004-9163-4e051f7099dd","message":{"role":"user","content":"Use the Agent tool once with subagent_type \"line-counter\", run_in_background false, to count the lines in notes.txt. Then reply with only the count."},"parent_tool_use_id":null}

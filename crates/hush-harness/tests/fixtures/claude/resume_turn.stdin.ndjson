@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_25a9179a","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"3d4d9a16-3085-40f1-8555-c409143b3db1","message":{"role":"user","content":"Which word? One word."},"parent_tool_use_id":null}

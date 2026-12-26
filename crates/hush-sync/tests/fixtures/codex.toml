@@ -1,0 +1,28 @@
+# My Codex settings. Keep the model line first!
+model = "gpt-6-codex"
+model_reasoning_effort = "high"   # xhigh is too slow
+notify = ["/usr/local/bin/ding", "--quiet"]
+
+[tui]
+theme   =   "dark"
+
+# --- servers I set up by hand ---
+
+[mcp_servers.files]
+command = "npx"   # needs node 22
+args = [
+    "-y",
+    "files-mcp",  # not the scoped one
+]
+startup_timeout_sec = 20.5
+
+[mcp_servers.files.env]
+ROOT = "/srv/files"
+
+[projects."/home/dev/work"]
+trust_level = "trusted"
+
+[mcp_servers."with space"]
+url = "https://example.com/mcp"
+
+# the end

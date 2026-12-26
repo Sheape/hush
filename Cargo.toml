@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/hush-app", "crates/hush", "crates/hush-android", "crates/hush-avatar", "crates/hush-core", "crates/hush-daemon", "crates/hush-fleet", "crates/hush-harness", "crates/hush-net", "crates/hush-protocol", "crates/hush-store", "crates/hush-sync"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+hush-avatar = { path = "crates/hush-avatar" }
+hush-core = { path = "crates/hush-core" }
+hush-daemon = { path = "crates/hush-daemon" }
+hush-fleet = { path = "crates/hush-fleet" }
+hush-harness = { path = "crates/hush-harness" }
+hush-net = { path = "crates/hush-net" }
+hush-protocol = { path = "crates/hush-protocol" }
+hush-store = { path = "crates/hush-store" }
+hush-sync = { path = "crates/hush-sync" }
+
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.23"
+clap = { version = "4.6", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
+if-addrs = "0.16"
+libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+proptest = "1"
+qrcode = { version = "0.15", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+thiserror = "2"
+tokio = "1.55"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+toml_edit = { version = "0.25", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev.build-override]
+opt-level = 0
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Events and requests are moved, not stored in bulk, so boxing them buys nothing.
+large_enum_variant = "allow"

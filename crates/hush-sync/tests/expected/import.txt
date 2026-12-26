@@ -1,0 +1,71 @@
+# What hush puts on every machine. See docs/config-sync.md.
+version = 1
+
+# "lab" is os:macos.
+[machines.lab]
+tags = []
+
+[harness.claude]
+# 2.1.300, from an unknown installer
+
+[harness.codex]
+# 1.0.0, from an unknown installer
+
+[harness.agy]
+# 1.0.0, from an unknown installer
+
+[harness.freehand]
+# 1.0.0, from an unknown installer
+
+[harness.opencode]
+# 2.6.7, from an unknown installer
+
+[harness.pi]
+# 1.0.0, from an unknown installer
+
+[harness.dsh]
+# 1.0.0, from an unknown installer
+
+[skills]
+include = ["*"]
+
+[mcp.api]
+url = "https://api.example.com"
+headers = { Authorization = { bearer = "API" }, Cookie = { secret = "COOKIE" }, X-Key = { secret = "API_KEY" } }
+harnesses = ["codex"]
+
+[mcp.db]
+command = "/opt/db"
+env = { DB_PASSWORD = { secret = "DB_PASSWORD" }, HOST = { secret = "DB_HOST" }, MODE = "ro" }
+harnesses = ["pi"]
+targets = ["lab"]
+
+[mcp.docs]
+url = "https://example.com/mcp"
+harnesses = ["agy"]
+
+[mcp.files]
+command = "npx"
+args = ["-y", "files-mcp"]
+harnesses = ["claude", "freehand", "opencode", "pi"]
+
+[mcp.fwd]
+command = "fwd"
+env = { FWD_TOKEN = { secret = "FWD_TOKEN" } }
+harnesses = ["codex"]
+
+[mcp.hub]
+url = "https://hub.example.com"
+headers = { Authorization = { bearer = "HUB_TOKEN" } }
+harnesses = ["pi"]
+
+Server `api` in Codex has a secret in ~/.codex/config.toml. The manifest names it `COOKIE`; set that variable on each machine.
+Server `files` in Codex differs from the one in Claude Code; it was left out.
+Server `off` in Codex was left out: it is switched off.
+Server `with space` in Codex was left out: it holds a secret in its address or arguments, or settings the manifest has no word for.
+Server `files` in Antigravity was left out: it is switched off.
+Server `args` in pi was left out: it holds a secret in its address or arguments, or settings the manifest has no word for.
+Server `db` in pi has a secret in ~/.pi/agent/mcp.json. The manifest names it `DB_PASSWORD`; set that variable on each machine.
+Server `hub` in pi has a secret in ~/.pi/agent/mcp.json. The manifest names it `HUB_TOKEN`; set that variable on each machine.
+Server `where` in pi was left out: it holds a secret in its address or arguments, or settings the manifest has no word for.
+Instructions were not imported. To share some, write them to a file and name it under [instructions]; each harness's own file keeps its text.

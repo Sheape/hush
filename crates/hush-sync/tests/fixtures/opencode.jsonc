@@ -1,0 +1,19 @@
+{
+	"$schema": "https://opencode.ai/config.json",
+	// Ask before anything that leaves the machine.
+	"permissions": [
+		{ "action": "shell", "resource": "git push*", "effect": "ask" },
+	],
+	"mcp": {
+		"timeout": 10000,
+		"servers": {
+			/* started by hand, see notes */
+			"files": {
+				"type": "local",
+				"command": ["npx", "-y", "files-mcp"], // no scope
+				"codemode": false,
+			},
+		},
+	},
+	"providers": {}, // keys live elsewhere
+}

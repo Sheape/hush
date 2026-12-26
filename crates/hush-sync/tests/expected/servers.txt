@@ -1,0 +1,234 @@
+==== Claude Code
+{
+  "numStartups": 12,
+  "oauthAccount": {
+    "emailAddress": "dev@example.com"
+  },
+  "projects": {
+    "/home/dev/work": {
+      "mcpServers": {
+        "project-only": {
+          "command": "true"
+        }
+      }
+    }
+  },
+  "mcpServers": {
+    "files": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "files-mcp"
+      ],
+      "env": {},
+      "timeout": 9000
+    },
+    "tracker": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "tracker-mcp"
+      ],
+      "env": {
+        "MODE": "fast",
+        "TRACKER_TOKEN": "${TRACKER_TOKEN}"
+      },
+      "type": "stdio"
+    },
+    "web": {
+      "url": "https://example.org/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WEB_TOKEN}",
+        "X-Team": "blue"
+      },
+      "type": "http"
+    }
+  },
+  "hasCompletedOnboarding": true
+}
+==== Codex
+# My Codex settings. Keep the model line first!
+model = "gpt-6-codex"
+model_reasoning_effort = "high"   # xhigh is too slow
+notify = ["/usr/local/bin/ding", "--quiet"]
+
+[tui]
+theme   =   "dark"
+
+# --- servers I set up by hand ---
+
+[mcp_servers.files]
+command = "npx"   # needs node 22
+args = [
+    "-y",
+    "files-mcp",  # not the scoped one
+]
+startup_timeout_sec = 20.5
+
+[mcp_servers.files.env]
+ROOT = "/srv/files"
+
+[projects."/home/dev/work"]
+trust_level = "trusted"
+
+[mcp_servers."with space"]
+url = "https://example.com/mcp"
+
+[mcp_servers.tracker]
+command = "npx"
+args = ["-y", "tracker-mcp"]
+env = { MODE = "fast" }
+env_vars = ["TRACKER_TOKEN"]
+
+[mcp_servers.web]
+url = "https://example.org/mcp"
+bearer_token_env_var = "WEB_TOKEN"
+http_headers = { X-Team = "blue" }
+
+# the end
+
+==== Antigravity
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "files-mcp"],
+      "env": { "ROOT": "/srv/files" },
+      "disabled": true
+    },
+    "docs": { "serverUrl": "https://example.com/mcp" }
+  }
+}
+
+==== Freehand
+{
+ "compaction": {
+  "model_overrides": {}
+ },
+ "projects": {"/home/dev/work": "trusted"},
+ "mcp_servers": {
+  "files": {
+   "command": "npx",
+   "args": [
+    "-y",
+    "files-mcp"
+   ],
+   "persistent": true
+  },
+  "tracker": {
+   "command": "npx",
+   "args": ["-y", "tracker-mcp"],
+   "env": {
+    "MODE": "fast",
+    "TRACKER_TOKEN": "${TRACKER_TOKEN}"
+   }
+  },
+  "web": {
+   "url": "https://example.org/mcp",
+   "headers": {
+    "Authorization": "Bearer ${WEB_TOKEN}",
+    "X-Team": "blue"
+   }
+  }
+ }
+}
+
+==== OpenCode
+{
+	"$schema": "https://opencode.ai/config.json",
+	// Ask before anything that leaves the machine.
+	"permissions": [
+		{ "action": "shell", "resource": "git push*", "effect": "ask" },
+	],
+	"mcp": {
+		"timeout": 10000,
+		"servers": {
+			/* started by hand, see notes */
+			"files": {
+				"type": "local",
+				"command": ["npx", "-y", "files-mcp"], // no scope
+				"codemode": false,
+			},
+			"tracker": {
+				"type": "local",
+				"command": ["npx", "-y", "tracker-mcp"],
+				"environment": {
+					"MODE": "fast",
+					"TRACKER_TOKEN": "{env:TRACKER_TOKEN}",
+				},
+			},
+			"web": {
+				"type": "remote",
+				"url": "https://example.org/mcp",
+				"headers": {
+					"Authorization": "Bearer {env:WEB_TOKEN}",
+					"X-Team": "blue",
+				},
+			},
+		},
+	},
+	"providers": {}, // keys live elsewhere
+}
+
+==== pi
+{
+    "imports": ["cursor"],
+    "mcpServers": {
+        "files": {
+            "command": "npx",
+            "args": ["-y", "files-mcp"],
+            "directTools": true,
+            "lifecycle": "lazy"
+        },
+        "tracker": {
+            "command": "npx",
+            "args": ["-y", "tracker-mcp"],
+            "env": {
+                "MODE": "fast",
+                "TRACKER_TOKEN": "${TRACKER_TOKEN}"
+            }
+        },
+        "web": {
+            "url": "https://example.org/mcp",
+            "headers": {
+                "Authorization": "Bearer ${WEB_TOKEN}",
+                "X-Team": "blue"
+            }
+        }
+    }
+}
+
+==== DeepSeek
+# Settings for every profile.
+- id: session-log-deepseek
+  config: {enabled: false}
+- id: theme
+  config:
+    # the tag below is dsh's own
+    accent: !!js 'process.env.ACCENT ?? "blue"'
+- insert:
+    - id: mcp-server-files
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config: {serverName: files, transport: stdio, command: npx, args: [-y, files-mcp]}
+
+# hush:begin
+- insert:
+    - {"id":"mcp-server-tracker","name":"@deepseek-ai/dsh-mcp-manager/server","config":{"command":"npx","args":["-y","tracker-mcp"],"env":{"MODE":"fast","TRACKER_TOKEN":"${credential:TRACKER_TOKEN}"},"serverName":"tracker","transport":"stdio"}}
+    - {"id":"mcp-server-web","name":"@deepseek-ai/dsh-mcp-manager/server","config":{"url":"https://example.org/mcp","headers":{"Authorization":"Bearer ${credential:WEB_TOKEN}","X-Team":"blue"},"serverName":"web","transport":"streamable-http"}}
+# hush:end
+
+==== AGENTS.md
+@RTK.md
+
+# My own rules
+
+- Never push to main.
+
+    indented code, trailing spaces   
+
+<!-- a comment of mine -->
+
+<!-- hush:begin id=global -->
+Be brief.
+<!-- hush:end id=global -->

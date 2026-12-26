@@ -1,0 +1,10 @@
+{"type": "session", "schema": 1, "id": "20261225-104925-be13ec", "path": "/Users/dev/.freehand/sessions/20261225-104925-be13ec", "version": "0.1.5", "resumed": false}
+{"type": "model_call", "turn": 1}
+{"type": "tool_start", "name": "bash", "args": {"command": "FREEHAND_HOME=/Users/dev/hush-mcp/session-1 freehand mcp tools probe", "timeout_s": 30}}
+{"type": "tool_end", "name": "bash", "result": "add  Add two integers.\n[exit 0, 0.6s]"}
+{"type": "model_call", "turn": 2}
+{"type": "tool_start", "name": "bash", "args": {"command": "FREEHAND_HOME=/Users/dev/hush-mcp/session-1 freehand mcp call probe add '{\"a\":19,\"b\":23}'", "timeout_s": 30}}
+{"type": "tool_end", "name": "bash", "result": "42\n[exit 0, 1.0s]"}
+{"type": "model_call", "turn": 3}
+{"type": "text", "delta": "42"}
+{"type": "result", "status": "done", "summary": "42", "session": "/Users/dev/.freehand/sessions/20261225-104925-be13ec", "model": "gpt-6-luna", "usage": {"model_calls": 3, "tool_calls": 2, "input_tokens": 2679, "cached_tokens": 0, "cache_write_tokens": 0, "output_tokens": 180, "cost_usd": 0.000359}}

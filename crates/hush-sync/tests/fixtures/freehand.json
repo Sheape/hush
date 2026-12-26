@@ -1,0 +1,16 @@
+{
+ "compaction": {
+  "model_overrides": {}
+ },
+ "projects": {"/home/dev/work": "trusted"},
+ "mcp_servers": {
+  "files": {
+   "command": "npx",
+   "args": [
+    "-y",
+    "files-mcp"
+   ],
+   "persistent": true
+  }
+ }
+}

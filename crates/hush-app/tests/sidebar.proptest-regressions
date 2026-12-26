@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e96eba85dc3e02596c003b4f0f3863716b16bdc7927b4251ff53da1d9cb3e545 # shrinks to before = {2: It { project: 1, status: Idle, at: 0, archived: true, second: false }, 3: It { project: 1, status: Idle, at: 1, archived: false, second: false }, 9: It { project: 1, status: Idle, at: 0, archived: false, second: false }}, after = {2: It { project: 1, status: Idle, at: 0, archived: false, second: false }, 9: It { project: 1, status: Idle, at: 0, archived: false, second: false }}
+cc dac95d531ac4bf91969f8af5e43a41cbcc46782a9c841b326fbea6dee88a45ab # shrinks to before = {6: It { project: 2, status: Idle, at: 0, archived: false, second: true }, 9: It { project: 0, status: Idle, at: 0, archived: false, second: false }}, after = {6: It { project: 2, status: Idle, at: 0, archived: false, second: true }, 9: It { project: 2, status: Working, at: 0, archived: false, second: true }}
+cc 24fadb138bb2c817ef7c7cea766c8742e644085155434ed9d9144a9523a1f729 # shrinks to word = "lvf", other = "LVF"

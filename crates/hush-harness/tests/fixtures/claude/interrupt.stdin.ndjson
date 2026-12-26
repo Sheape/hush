@@ -1,0 +1,4 @@
+{"type":"control_request","request_id":"req_29d887a8","request":{"subtype":"initialize"}}
+{"type":"user","uuid":"7f9e2cf5-a817-4994-9305-b789428c0e32","message":{"role":"user","content":"Write a 1500 word story about a lighthouse. Start immediately."},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"req_46f86784","request":{"subtype":"interrupt"}}
+{"type":"user","uuid":"0b2e4d1a-fda5-449c-84b6-f1252674cf92","message":{"role":"user","content":"Reply with exactly: still alive"},"parent_tool_use_id":null}

@@ -1,0 +1,11 @@
+# Settings for every profile.
+- id: session-log-deepseek
+  config: {enabled: false}
+- id: theme
+  config:
+    # the tag below is dsh's own
+    accent: !!js 'process.env.ACCENT ?? "blue"'
+- insert:
+    - id: mcp-server-files
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config: {serverName: files, transport: stdio, command: npx, args: [-y, files-mcp]}

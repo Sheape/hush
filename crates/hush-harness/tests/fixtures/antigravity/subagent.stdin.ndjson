@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "Spawn exactly one subagent with the invoke_subagent tool (type self or research, inherit workspace). Its task: read README.md in the current directory and send back the magic word. Wait for it, then tell me the magic word in one line."}}

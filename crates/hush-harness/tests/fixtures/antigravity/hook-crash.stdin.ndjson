@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "Run the shell command: date +%Y . Report the output in one line. No alternatives if denied."}}
