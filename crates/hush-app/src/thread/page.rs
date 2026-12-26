@@ -248,6 +248,23 @@ impl ThreadPage {
             || self.items.values().any(|item| item.view.replacing(cx))
     }
 
+    pub(super) fn upload_errors(&self, cx: &App) -> HashMap<(EntityId, usize), String> {
+        let mut errors = HashMap::new();
+        for waiting in &self.adding {
+            for (id, error) in waiting.adding.read(cx).failures() {
+                errors.insert((waiting.adding.entity_id(), id), error);
+            }
+        }
+        for item in self.items.values() {
+            if let block_editor::View::Media(media) = &item.view
+                && let Some(error) = media.read(cx).replacement_error()
+            {
+                errors.insert((media.entity_id(), 0), error);
+            }
+        }
+        errors
+    }
+
     pub(super) fn new(
         thread: ThreadId,
         focused: Entity<Focused>,

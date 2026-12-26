@@ -196,6 +196,16 @@ impl Adding {
         self.sending.is_some()
     }
 
+    pub(in crate::thread::page) fn failures(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        self.files.iter().filter_map(|file| {
+            let why = file.failed.as_ref()?;
+            Some((
+                file.id,
+                format!("Could not add {} to the page. {why}", file.name),
+            ))
+        })
+    }
+
     fn add(&mut self, name: String, from: From, total: u64) {
         self.files.push(File {
             id: self.next,

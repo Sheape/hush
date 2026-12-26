@@ -450,6 +450,71 @@ async fn a_long_absence_in_the_file_picker_keeps_the_picture_and_its_copy(cx: &m
     assert_eq!(saved_page(cx).await, saved);
 }
 
+fn notification_count(window: AnyWindowHandle, cx: &mut TestAppContext) -> usize {
+    cx.update_window(window, |_, window, cx| window.notifications(cx).len())
+        .unwrap()
+}
+
+#[gpui_kit::test]
+async fn a_hidden_replacement_reports_the_disconnect_once(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    let (daemon, thread) = cx.update(|cx| {
+        let fleet = cx.fleet();
+        let away = fleet
+            .threads()
+            .find(|t| t.daemon != DaemonId::LOCAL)
+            .unwrap();
+        (away.daemon, away.id)
+    });
+    let save = Request::SavePage {
+        thread,
+        base: 0,
+        markdown: "![Old](https://example.com/old.png)".into(),
+        agent: None,
+    };
+    cx.update(|cx| cx.call(daemon, save)).await.unwrap();
+    cx.update(|cx| nav::go(Route::Thread(thread), cx));
+    draw(window, cx);
+    click("view-page", window, cx);
+    click("replace", window, cx);
+    go("busy", window, cx);
+    demo::heard();
+    let _disconnect = cx.update(|cx| {
+        cx.subscribe(&cx.daemons(), move |_, _: &Changed, cx| {
+            if demo::heard()
+                .iter()
+                .any(|r| matches!(r, Request::StartPageUpload { .. }))
+            {
+                cx.daemons().update(cx, |d, cx| d.forget(daemon, cx));
+            }
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("new.txt");
+    std::fs::write(&file, b"new").unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![file]));
+    draw(window, cx);
+    assert_eq!(notification_count(window, cx), 1);
+}
+
+#[gpui_kit::test]
+async fn a_hidden_batch_reports_failed_additions_once(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("solo", window, cx);
+    click("view-page", window, cx);
+    click("page-end", window, cx);
+    click("insert", window, cx);
+    press("File", window, cx);
+    go("busy", window, cx);
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["one.txt", "two.txt"].map(|name| dir.path().join(name));
+    cx.simulate_path_prompt_response(|_| Some(files.to_vec()));
+    draw(window, cx);
+    assert_eq!(notification_count(window, cx), 1);
+    go("solo", window, cx);
+    assert!(sees("transcript", window, cx));
+}
+
 #[gpui_kit::test]
 async fn file_transfers_follow_their_page_across_phone_navigation(cx: &mut TestAppContext) {
     let window = open(cx).await;
@@ -474,6 +539,7 @@ async fn file_transfers_follow_their_page_across_phone_navigation(cx: &mut TestA
     cx.simulate_path_prompt_response(|_| Some(vec![first]));
     draw(window, cx);
     assert_eq!(now(cx), other);
+    assert_eq!(notification_count(window, cx), 0);
     go("solo", window, cx);
     assert!(sees("transcript", window, cx));
     let saved = saved_page(cx).await;
@@ -508,6 +574,7 @@ async fn file_transfers_follow_their_page_across_phone_navigation(cx: &mut TestA
     cx.simulate_path_prompt_response(|_| Some(vec![second]));
     draw(window, cx);
     assert_eq!(now(cx), other);
+    assert_eq!(notification_count(window, cx), 0);
     go("solo", window, cx);
     assert!(sees("transcript", window, cx));
     let saved = saved_page(cx).await;
@@ -541,6 +608,7 @@ async fn cancelling_or_removing_a_replacement_releases_the_page(cx: &mut TestApp
     go("busy", window, cx);
     cx.simulate_path_prompt_response(|_| None);
     draw(window, cx);
+    assert_eq!(notification_count(window, cx), 0);
     go("solo", window, cx);
     assert!(sees("transcript", window, cx));
     assert_eq!(saved_page(cx).await, original);

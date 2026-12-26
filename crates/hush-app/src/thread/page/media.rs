@@ -271,6 +271,18 @@ impl Media {
         self.choosing_replacement.is_some() || self.work.as_ref().is_some_and(|work| work.uploading)
     }
 
+    pub(super) fn replacement_error(&self) -> Option<String> {
+        let problem = self.problem.as_ref()?;
+        let Again::Send(local) = &problem.again else {
+            return None;
+        };
+        let name = local.path.file_name()?.to_string_lossy();
+        Some(format!(
+            "Could not replace the file on the page with {name}. {}",
+            problem.says
+        ))
+    }
+
     fn get(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         if self.replacing() {
             return;

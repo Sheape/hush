@@ -295,16 +295,26 @@ impl ThreadView {
     pub fn on_files_done<V: 'static>(
         view: &Entity<Self>,
         cx: &mut Context<V>,
-        done: impl Fn(&mut V, &mut Context<V>) + 'static,
+        done: impl Fn(&mut V, Option<String>, &mut Context<V>) + 'static,
     ) -> Option<Subscription> {
         let page = view.read(cx).page.clone()?;
         if !page.read(cx).has_pending_files(cx) {
             return None;
         }
+        let seen = page.read(cx).upload_errors(cx);
         Some(cx.observe(&page, move |this, page, cx| {
-            if !page.read(cx).has_pending_files(cx) {
-                done(this, cx);
+            let page = page.read(cx);
+            if page.has_pending_files(cx) {
+                return;
             }
+            let mut errors = page.upload_errors(cx);
+            errors.retain(|key, message| seen.get(key) != Some(message));
+            let count = errors.len();
+            let error = errors.into_values().min().map(|message| match count {
+                1 => message,
+                _ => format!("{count} page uploads failed. {message}"),
+            });
+            done(this, error, cx);
         }))
     }
 

@@ -92,8 +92,12 @@ impl Phone {
         let Some(thread) = &page.thread else { return };
         let view = thread.read(cx).view();
         let route = page.route;
-        if let Some(done) = ThreadView::on_files_done(&view, cx, move |this, _| {
-            this.sending.remove(&route);
+        if let Some(done) = ThreadView::on_files_done(&view, cx, move |this, error, cx| {
+            if this.sending.remove(&route).is_some()
+                && let Some(error) = error
+            {
+                toast::failed(error, cx);
+            }
         }) {
             self.sending.insert(route, (page, done));
         }
