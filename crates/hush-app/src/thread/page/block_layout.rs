@@ -2,10 +2,10 @@
 
 use super::{
     Dragged, MoveIn, MoveOut, Row, ThreadPage,
-    block::{Part, Way},
-    blocks::{To, View, first_words},
-    doc::{BlockId, Kind},
-    rich::{End, LINE_HEIGHT, Look, heading_size},
+    block_editor::{To, View, first_words},
+    document::{BlockId, Kind},
+    embedded_block::{Part, Way},
+    rich_text::{End, LINE_HEIGHT, Look, heading_size},
 };
 use crate::{
     fleet::FleetExt as _,

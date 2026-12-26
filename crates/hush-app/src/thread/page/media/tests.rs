@@ -5,7 +5,7 @@ use crate::{
     demo,
     nav::Route,
     prefs::Prefs,
-    thread::page::block::{Part as _, PartEvent},
+    thread::page::embedded_block::{Part as _, PartEvent},
 };
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, ElementId,

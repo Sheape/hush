@@ -3,8 +3,8 @@
 use super::{
     AskAboutPassage, Bold, CONTEXT, Checklist, ClosePanel, Code, Duplicate, Heading, Italic,
     LinkWords, List, MoveBlockDown, MoveBlockUp, Numbers, PlainText, ReadPage, SavePage,
-    ShowHistory, SmallHeading, Stage, Strike, Subheading, ThreadPage, block::Way, doc::Kind,
-    inline::Mark, words,
+    ShowHistory, SmallHeading, Stage, Strike, Subheading, ThreadPage, document::Kind,
+    embedded_block::Way, inline::Mark, word_diff,
 };
 use crate::{
     fleet::FleetExt as _,
@@ -463,7 +463,7 @@ impl ThreadPage {
                         .rounded(px(10.))
                         .bg(cx.hush().wash)
                         .line_height(relative(1.5))
-                        .child(words::draw(place, cx))
+                        .child(word_diff::draw(place, cx))
                 }))
         });
         Some(

@@ -13,9 +13,9 @@ pub mod share;
 
 use crate::{
     bind,
+    command_palette::{self, Command},
     fleet::{self, DaemonId, FleetExt as _, Topic},
     nav::{self, Route},
-    palette::{self, Command},
     probe,
     shell::cached,
     theme::ActiveHush as _,
@@ -56,7 +56,7 @@ pub(crate) fn init(cx: &mut App) {
     bind("secondary-enter", ApplyChanges, context, cx);
     bind("secondary-r", CheckMachines, context, cx);
     overview::init(cx);
-    palette::register(cx, |cx| {
+    command_palette::register(cx, |cx| {
         let mut commands = vec![
             Command::new("Check machines", IconName::RefreshCw, |_, cx| {
                 nav::go(Route::Config, cx);

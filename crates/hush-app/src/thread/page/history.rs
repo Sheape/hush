@@ -2,7 +2,7 @@
 
 use super::{
     ThreadPage,
-    words::{self, Words},
+    word_diff::{self, Words},
 };
 use crate::{
     fleet::FleetExt as _,
@@ -95,7 +95,7 @@ impl ThreadPage {
                 let markdown = SharedString::from(new.markdown);
                 let text = markdown.clone();
                 let places = cx
-                    .background_spawn(async move { old.map(|old| words::places(&old, &text)) })
+                    .background_spawn(async move { old.map(|old| word_diff::places(&old, &text)) })
                     .await;
                 Ok(Some(What::Changed { markdown, places }))
             };
@@ -242,7 +242,7 @@ impl ThreadPage {
                     .rounded(px(10.))
                     .bg(card)
                     .line_height(relative(1.5))
-                    .child(words::draw(words, cx))
+                    .child(word_diff::draw(words, cx))
             }))
             .when(hidden > 0, |this| {
                 this.child(say(format!("And {hidden} more places").into()))

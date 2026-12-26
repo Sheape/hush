@@ -1,4 +1,4 @@
-use super::{Answered, ConnId, Hub, calls::not_found};
+use super::{Answered, ConnId, Hub, client_requests::not_found};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hush_core::{
     ids::{AttachmentId, ThreadId},

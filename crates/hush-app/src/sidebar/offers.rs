@@ -1,9 +1,9 @@
 //! What the palette offers of threads, projects and agents.
 
 use crate::{
+    command_palette::{Command, NEEDS_YOU, RECENT},
     fleet::FleetExt as _,
     nav::{self, Route, Spot},
-    palette::{Command, NEEDS_YOU, RECENT},
     ui::status::ThreadStatus,
 };
 use gpui_kit::{App, assets::IconName};

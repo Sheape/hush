@@ -1,7 +1,7 @@
 //! Where the words on screen are in the Markdown of the page, and the other way round.
 
 use super::{
-    doc::Doc,
+    document::Doc,
     inline::{Rich, trace},
 };
 use std::ops::Range;

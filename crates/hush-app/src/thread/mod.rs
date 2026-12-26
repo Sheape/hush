@@ -1,6 +1,7 @@
 //! One thread: its header, its agents, what they said, and its side panel. See
 //! "Thread" in `docs/design/app.md`.
 
+mod agent_strip;
 mod echo;
 mod forms;
 mod handoff;
@@ -12,7 +13,6 @@ mod page;
 mod people;
 mod side_panel;
 mod spent;
-mod strip;
 mod transcript;
 
 pub use header::Header;
@@ -20,10 +20,10 @@ pub use side_panel::SidePanel;
 
 use crate::{
     bind,
+    command_palette::{self, Command},
     composer::{Composer, RoomChanged},
     fleet::{self, Fleet, FleetExt as _, Of, Topic},
     nav::{self, Route, Spot},
-    palette::{self, Command},
     probe,
     shell::cached,
     toast,
@@ -32,6 +32,7 @@ use crate::{
         status::{self, Tone},
     },
 };
+use agent_strip::Strip;
 use echo::Echo;
 use gpui_kit::{
     assets::IconName,
@@ -50,7 +51,6 @@ use lanes::Lanes;
 use map::Map;
 use page::ThreadPage;
 use std::collections::HashMap;
-use strip::Strip;
 use transcript::{GoTo, Transcript};
 
 actions!(
@@ -132,7 +132,7 @@ pub(crate) fn init(cx: &mut App) {
     bind("secondary-alt-up", ShowEveryone, None, cx);
     bind("secondary-alt-down", JumpToLatest, None, cx);
     bind("secondary-alt-c", PickMessage, None, cx);
-    palette::register(cx, |cx| {
+    command_palette::register(cx, |cx| {
         if !matches!(nav::current(cx), Route::Thread(_)) {
             return Vec::new();
         }
@@ -636,7 +636,7 @@ impl Render for ThreadView {
             .map(|this| match is_touch(cx) {
                 false => this.child(pane(header::HEIGHT, self.header.clone().into())),
                 true if lanes => this, // they say above each column who it is
-                true => this.child(pane(strip::HEIGHT, self.strip.clone().into())),
+                true => this.child(pane(agent_strip::HEIGHT, self.strip.clone().into())),
             })
             .child(
                 div()

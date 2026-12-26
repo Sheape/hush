@@ -10,11 +10,10 @@ mod title_bar;
 
 use crate::{
     bind,
+    command_palette::{self, Command, OpenPalette, SearchMessages},
     fleet::{self, FleetExt as _, Topic},
     nav::{self, Route, Scope},
-    new_thread,
-    palette::{self, Command, OpenPalette, SearchMessages},
-    prefs, probe,
+    new_thread, prefs, probe,
     sidebar::{
         self, AddProject, ArchiveThread, DeleteThread, FocusSidebar, NextThread, NextWaiting,
         PreviousThread, RenameThread, SearchThreads, Sidebar,
@@ -71,7 +70,7 @@ pub(crate) fn init(cx: &mut App) {
     bind("escape", CloseDrawer, Some("Drawer"), cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &ToggleTheme, cx| theme::toggle(cx));
-    palette::register(cx, |_| {
+    command_palette::register(cx, |_| {
         vec![
             Command::action("Projects", IconName::Folder, ShowProjects).keywords(["threads"]),
             Command::action("Toggle sidebar", IconName::PanelLeft, ToggleSidebar),
@@ -499,7 +498,7 @@ impl Render for Shell {
         let root = v_flex()
             .key_context("Shell")
             .track_focus(&self.focus)
-            .on_action(|_: &OpenPalette, window, cx| palette::open(window, cx))
+            .on_action(|_: &OpenPalette, window, cx| command_palette::open(window, cx))
             .on_action(
                 cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_rail(window, cx)),
             )

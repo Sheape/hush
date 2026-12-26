@@ -10,6 +10,7 @@
 //! - Every other module is one feature: its folder is its author's.
 
 mod assets;
+pub mod command_palette;
 pub mod composer;
 #[cfg(not(target_os = "android"))] // it plans changes to files, which a phone does not have
 pub mod config;
@@ -18,7 +19,6 @@ pub mod fleet;
 pub mod fleet_view;
 pub mod nav;
 pub mod new_thread;
-pub mod palette;
 pub mod prefs;
 pub mod probe;
 pub mod settings;
@@ -45,7 +45,7 @@ pub fn init(prefs: prefs::Prefs, cx: &mut App) {
     prefs::init(prefs, cx);
     theme::init(cx);
     toast::init(cx);
-    palette::init(cx);
+    command_palette::init(cx);
     nav::init(cx);
     workspace::init(cx);
     shell::init(cx);

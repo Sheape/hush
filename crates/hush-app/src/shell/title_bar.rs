@@ -7,12 +7,12 @@ use super::{
     limits::Glance,
 };
 use crate::{
+    command_palette::OpenPalette,
     fleet::{self, DaemonId, Fleet, FleetExt as _, Topic},
     nav::{
         self, GoBack, GoForward, OpenAssistant, OpenConfig, OpenExperiments, OpenFleet, OpenInbox,
         OpenNewThread, OpenSettings, OpenUsage, OpenWatchlists, Route, Scope,
     },
-    palette::OpenPalette,
     probe,
     sidebar::{
         AddProject, NextWaiting, Sidebar,

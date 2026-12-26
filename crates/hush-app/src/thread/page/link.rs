@@ -3,7 +3,7 @@
 use super::{
     ThreadPage,
     inline::Mark,
-    rich::{RichText, address_of},
+    rich_text::{RichText, address_of},
 };
 use crate::{
     shell::chrome::Glass as _,
@@ -51,7 +51,7 @@ impl ThreadPage {
             Some((words, address)) => (words.clone(), address_of(address).to_string()),
             None => (field.read(cx).selection(cx), String::new()),
         };
-        if words.is_empty() || field.read(cx).look() == super::rich::Look::Code {
+        if words.is_empty() || field.read(cx).look() == super::rich_text::Look::Code {
             return false;
         }
         let address = cx.new(|cx| {

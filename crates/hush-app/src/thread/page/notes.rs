@@ -3,7 +3,7 @@
 use super::{
     Held, ThreadPage,
     passage::{self, Answer, Question},
-    words::{self, Words},
+    word_diff::{self, Words},
 };
 use crate::{
     fleet::FleetExt as _,
@@ -82,7 +82,7 @@ impl ThreadPage {
                     }
                     let known = self.notes.iter().find(|n| n.question == question);
                     let known = known.and_then(|note| note.change.clone());
-                    Some(known.unwrap_or_else(|| words::compare(&question.passage.text, new)))
+                    Some(known.unwrap_or_else(|| word_diff::compare(&question.passage.text, new)))
                 }
                 // Nothing came of it, and the passage moved on.
                 Answer::Said(_) | Answer::None if range.is_none() => continue,
@@ -176,7 +176,7 @@ impl ThreadPage {
         };
         let body: AnyElement = match (&question.answer, &note.change) {
             (Answer::Suggests { .. }, Some(change)) if note.range.is_some() => {
-                framed("change", words::draw(change, cx).into_any_element()).into_any_element()
+                framed("change", word_diff::draw(change, cx).into_any_element()).into_any_element()
             }
             (Answer::Suggests { text, .. }, _) => v_flex()
                 .gap_2()

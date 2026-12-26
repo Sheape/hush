@@ -3,9 +3,9 @@
 
 use super::{
     ThreadPage,
-    block::Way,
-    blocks::To,
-    doc::{BlockId, Kind},
+    block_editor::To,
+    document::{BlockId, Kind},
+    embedded_block::Way,
     inline::Rich,
 };
 use crate::{

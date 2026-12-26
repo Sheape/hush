@@ -5,7 +5,7 @@
 //! Pages are `demo::ROUTES`, `sheet` (the shared components) and `palette`.
 
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
-use hush_app::{demo, nav, palette, shell::Shell, shot::Stage, theme::Appearance};
+use hush_app::{command_palette, demo, nav, shell::Shell, shot::Stage, theme::Appearance};
 use std::{path::PathBuf, process::exit};
 
 #[path = "shots/sheet.rs"]
@@ -47,7 +47,7 @@ fn main() {
         "palette" => stage.act(|window, cx| {
             let route = demo::route("thread", cx).expect("a demo page");
             nav::go(route, cx);
-            window.dispatch_action(Box::new(palette::OpenPalette), cx);
+            window.dispatch_action(Box::new(command_palette::OpenPalette), cx);
         }),
         page => stage.act(|_, cx| match demo::route(page, cx) {
             Some(route) => nav::go(route, cx),

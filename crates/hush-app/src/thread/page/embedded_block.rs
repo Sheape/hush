@@ -1,6 +1,6 @@
 //! What a block that edits itself, such as a table or a picture, has to do for the page.
 
-use super::rich::RichText;
+use super::rich_text::RichText;
 use gpui_kit::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

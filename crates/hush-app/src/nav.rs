@@ -1,6 +1,8 @@
 //! What the main pane shows, with a history.
 
-use crate::{bind, fleet::FleetExt as _, palette, palette::Command, prefs, ui::is_touch};
+use crate::{
+    bind, command_palette, command_palette::Command, fleet::FleetExt as _, prefs, ui::is_touch,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use hush_core::ids::{AgentId, ItemId, ProjectId, ThreadId};
@@ -127,7 +129,7 @@ pub(crate) fn init(cx: &mut App) {
     bind("secondary-u", OpenUsage, None, cx);
     bind("secondary-shift-c", OpenConfig, None, cx);
     bind("secondary-,", OpenSettings, None, cx);
-    palette::register(cx, |_| {
+    command_palette::register(cx, |_| {
         vec![
             Command::action("Assistant", IconName::MessageSquare, OpenAssistant)
                 .keywords(["chat", "conversation"]),

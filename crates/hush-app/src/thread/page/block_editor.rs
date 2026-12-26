@@ -3,14 +3,14 @@
 
 use super::{
     Chosen, Row, ThreadPage, Waiting,
-    block::{Part, PartEvent, Way},
-    doc::{BlockId, Doc, Kind},
+    document::{BlockId, Doc, Kind},
+    embedded_block::{Part, PartEvent, Way},
     inline::{self, Mark, Rich},
     media::{self, Added, Adding, Media},
-    past::Spot,
-    rich::{End, Key, Look, RichEvent, RichText},
-    source::Map,
+    rich_text::{End, Key, Look, RichEvent, RichText},
+    source_map::Map,
     table::{self, Table},
+    undo::Spot,
 };
 use gpui_kit::*;
 use hush_protocol::page::MediaKind;

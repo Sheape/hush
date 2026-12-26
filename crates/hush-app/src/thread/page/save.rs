@@ -1,7 +1,7 @@
 //! Reading and saving. Text is never thrown away: what cannot be saved stays in the
 //! editor, and what someone else saved meanwhile is put beside it.
 
-use super::{Held, Stage, ThreadPage, merge, words};
+use super::{Held, Stage, ThreadPage, merge, word_diff};
 use crate::{
     fleet::{Changed, DaemonId, FleetExt as _, Topic},
     prefs,
@@ -568,7 +568,7 @@ impl ThreadPage {
         let revision = theirs.revision;
         let theirs = theirs.markdown.clone();
         let mine = self.text(cx);
-        let places = cx.background_spawn(async move { (words::places(&mine, &theirs), mine) });
+        let places = cx.background_spawn(async move { (word_diff::places(&mine, &theirs), mine) });
         self.comparing = Some(cx.spawn(async move |this, cx| {
             let (places, mine) = places.await;
             let _ = this.update(cx, |this, cx| {

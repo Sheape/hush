@@ -8,7 +8,7 @@ use super::{
 use crate::{
     fleet::{Fleet, FleetExt as _, Of},
     theme::ActiveHush as _,
-    thread::{page, people, state, strip},
+    thread::{agent_strip, page, people, state},
     toast,
     ui::{AgentAvatar, Ago, AvatarSize, Chip, ForFingers as _, Markdown, fmt},
 };
@@ -609,7 +609,7 @@ impl Paint<'_> {
                                     .text_color(tone.color(self.cx))
                                     .child(words),
                             )
-                            .children(strip::doing(&agent).map(|doing| {
+                            .children(agent_strip::doing(&agent).map(|doing| {
                                 div().min_w_0().truncate().text_color(quiet).child(doing)
                             })),
                     ),

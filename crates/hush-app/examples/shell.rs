@@ -4,10 +4,10 @@
 
 use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{
+    command_palette::OpenPalette,
     demo,
     fleet::{DaemonId, FleetExt as _},
     nav,
-    palette::OpenPalette,
     shell::Shell,
     shot::Stage,
     sidebar::{DeleteThread, FocusSidebar, SearchThreads},

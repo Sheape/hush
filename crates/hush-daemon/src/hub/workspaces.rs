@@ -1,4 +1,4 @@
-use super::{Answered, Hub, calls::not_found};
+use super::{Answered, Hub, client_requests::not_found};
 use hush_core::{
     event::Event,
     ids::ProjectId,

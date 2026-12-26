@@ -17,7 +17,7 @@ mod view;
 pub use adding::{Added, Adding, choose, from_clipboard, from_files};
 
 use super::{
-    block::{Part, PartEvent, Way},
+    embedded_block::{Part, PartEvent, Way},
     transfer,
 };
 use crate::{composer::WithoutGlass, toast, ui::open_link};

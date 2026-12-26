@@ -21,9 +21,9 @@ pub(crate) use summary::{Kind, explanation, kinds};
 
 use crate::{
     bind,
+    command_palette::{self, Command},
     fleet::{DaemonId, FleetExt as _},
     nav::{self, Route},
-    palette::{self, Command},
     prefs::Prefs,
     probe,
     shell::cached,
@@ -95,7 +95,7 @@ pub(crate) fn init(cx: &mut App) {
     bind("end", LastDay, CONTEXT, cx);
     bind("escape", AllDays, CONTEXT, cx);
     bind("r", Refresh, CONTEXT, cx);
-    palette::register(cx, |cx| {
+    command_palette::register(cx, |cx| {
         let mut commands = vec![
             Command::action("Usage: limits", IconName::Gauge, ShowLimits)
                 .keywords(["plan", "reset", "quota"]),

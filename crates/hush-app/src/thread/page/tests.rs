@@ -1,6 +1,6 @@
 use super::{
     passage::{Answer, Passage, questions},
-    words::{Kind, compare, places},
+    word_diff::{Kind, compare, places},
 };
 use hush_core::{
     ids::{AgentId, ItemId, ThreadId},
@@ -109,7 +109,7 @@ proptest! {
 #[cfg(feature = "shots")]
 #[gpui_kit::test]
 async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppContext) {
-    use super::blocks::KEPT;
+    use super::block_editor::KEPT;
     use crate::{demo, nav, prefs::Prefs, shell::Shell};
     use gpui_kit::{AppContext as _, ListOffset, px, test::TestWindowExt as _};
 
@@ -145,7 +145,7 @@ async fn blocks_out_of_view_give_up_their_fields(cx: &mut gpui_kit::TestAppConte
     let _ = cx.update_window(window, |_, window, cx| {
         page.update(cx, |page, cx| {
             page.show(text, window, cx);
-            page.go(3, super::blocks::To::End, window, cx);
+            page.go(3, super::block_editor::To::End, window, cx);
         });
         window.render_frame(cx);
     });

@@ -1,4 +1,4 @@
-use super::{ThreadPage, doc::BlockId, merge::merge};
+use super::{ThreadPage, document::BlockId, merge::merge};
 use crate::toast;
 use gpui_kit::*;
 use std::{

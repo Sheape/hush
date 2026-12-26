@@ -7,10 +7,10 @@ use gpui_kit::{
     test::{ElementSnapshot, TestWindowExt as _},
 };
 use hush_app::{
+    command_palette::rank,
     demo,
     fleet::{DaemonId, Fleet, FleetExt as _},
     nav::{self, Route},
-    palette::rank,
     prefs::Prefs,
     probe,
     shell::{

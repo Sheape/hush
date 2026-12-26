@@ -11,10 +11,10 @@ pub use manage::{archive_thread, delete_thread, rename_thread};
 
 use crate::{
     bind,
+    command_palette::{self, Command},
     fleet::{self, DaemonId, FleetExt as _, Topic},
     nav::{self, Route, Spot},
     new_thread::add_project,
-    palette::{self, Command},
     prefs, probe,
     theme::ActiveHush as _,
     toast,
@@ -95,8 +95,8 @@ pub(crate) fn init(cx: &mut App) {
     let field = Some("ThreadSearch > Input");
     bind("down", Down, field, cx);
     bind("escape", Leave, field, cx);
-    palette::register(cx, offers::offers);
-    palette::register(cx, |cx| {
+    command_palette::register(cx, offers::offers);
+    command_palette::register(cx, |cx| {
         let mut commands = vec![
             Command::action("Search threads", IconName::Search, SearchThreads).keywords([
                 "find",

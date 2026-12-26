@@ -2,13 +2,13 @@
 //! growing text is appended to its parser rather than parsed again.
 
 mod draw;
-mod pick;
+mod message_selection;
 mod rows;
 mod social;
 mod tool;
 
 pub use draw::copy;
-pub use pick::init;
+pub use message_selection::init;
 
 use super::{Focused, View, people::Busy};
 use crate::{
@@ -35,7 +35,7 @@ use hush_core::{
     ids::{AgentId, ItemId, ThreadId},
     transcript::{Item, ItemBody},
 };
-use pick::Picked;
+use message_selection::Picked;
 use rows::{Change, Key, Row, Unfolded, What};
 use social::Replies;
 use std::{collections::HashMap, time::Duration};

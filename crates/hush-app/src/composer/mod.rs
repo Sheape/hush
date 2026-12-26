@@ -13,9 +13,9 @@ mod verbatim;
 
 use crate::{
     bind,
+    command_palette::{self, Command},
     fleet::{self, DaemonId, Fleet, FleetExt as _, Of, Topic},
     nav::{self, Route},
-    palette::{self, Command},
     shell::chrome::Glass as _,
     theme::ActiveHush as _,
     thread::Focused,
@@ -93,7 +93,7 @@ pub(crate) fn init(cx: &mut App) {
         })
     });
     cx.on_action(|_: &InterruptAgent, cx| on_screen(cx, |this, _, cx| this.interrupt(cx)));
-    palette::register(cx, |cx| {
+    command_palette::register(cx, |cx| {
         if !matches!(nav::current(cx), Route::Thread(_)) {
             return Vec::new();
         }

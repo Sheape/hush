@@ -24,9 +24,9 @@ mod people;
 pub mod totals;
 
 use crate::{
+    command_palette::{self, Command},
     fleet::{self, DaemonId, FleetExt as _, Topic, Watching},
     nav::{self, Route},
-    palette::{self, Command},
     probe,
     ui::{Empty, ForFingers as _, margin},
 };
@@ -69,7 +69,7 @@ impl Global for Wanted {}
 pub(crate) fn init(cx: &mut App) {
     grid::init(cx);
     cx.set_global(Wanted::default());
-    palette::register(cx, |cx| {
+    command_palette::register(cx, |cx| {
         let go = |goal: Goal| {
             move |_: &mut Window, cx: &mut App| {
                 nav::go(Route::Fleet, cx);

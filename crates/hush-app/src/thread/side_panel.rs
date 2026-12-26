@@ -2,13 +2,13 @@
 //! is left of the plans it draws on. A side conversation takes its place while it is open.
 
 use super::{
-    Focused, ShowEveryone, View, family,
+    Focused, ShowEveryone, View, agent_strip, family,
     handoff::{self, Carried, Handoff, Who},
     is_active,
     machines::{self, Readings},
     people, role,
     spent::Spent,
-    state, strip,
+    state,
     transcript::Transcript,
 };
 use crate::{
@@ -234,7 +234,7 @@ impl SidePanel {
         let (theme, hush) = (cx.theme(), cx.hush());
         let (id, on) = (agent.id, self.focused.read(cx).agent == Some(agent.id));
         let thread = fleet.thread(self.thread);
-        let words = strip::words(agent, thread.as_deref());
+        let words = agent_strip::words(agent, thread.as_deref());
         let focused = self.focused.clone();
         let name = agent.persona.name.clone();
         let quiet = theme.muted_foreground;
@@ -300,11 +300,9 @@ impl SidePanel {
                             .line_height(relative(1.4))
                             .text_color(hush.faint)
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(96.))
-                                    .truncate()
-                                    .child(strip::doing(agent).unwrap_or_else(|| words.into())),
+                                div().flex_1().min_w(px(96.)).truncate().child(
+                                    agent_strip::doing(agent).unwrap_or_else(|| words.into()),
+                                ),
                             )
                             .children(context(agent, cx)),
                     ),
@@ -318,7 +316,7 @@ impl SidePanel {
                 agent.origin != AgentOrigin::Native && !is_touch(cx),
                 |this| this.on_drag(Carried::new(Who::Agent(id), &self.focused), Carried::lift),
             )
-            .context_menu(strip::menu(agent))
+            .context_menu(agent_strip::menu(agent))
             .into_any_element()
     }
 
@@ -374,7 +372,7 @@ impl SidePanel {
         let place = role(agent).map(String::from).into_iter().chain(machine);
         let place = place.collect::<Vec<_>>().join(", ");
         let (tone, _, _) = state(agent);
-        let words = strip::words(agent, thread.as_deref());
+        let words = agent_strip::words(agent, thread.as_deref());
         let task = agent
             .task
             .clone()
@@ -383,7 +381,7 @@ impl SidePanel {
         let below: Vec<String> = below
             .filter(|child| child.parent == Some(id))
             .map(|child| {
-                let words = strip::words(&child, thread.as_deref()).to_lowercase();
+                let words = agent_strip::words(&child, thread.as_deref()).to_lowercase();
                 format!("{}: {words}", child.persona.name)
             })
             .collect();
@@ -444,7 +442,7 @@ impl SidePanel {
                             .child(words),
                     )
                     .children(
-                        strip::doing(agent).map(|doing| {
+                        agent_strip::doing(agent).map(|doing| {
                             div().min_w_0().line_clamp(3).text_color(quiet).child(doing)
                         }),
                     ),
@@ -684,7 +682,7 @@ impl SidePanel {
                         .on_click(move |_, _, cx| focused.update(cx, |f, cx| f.select(None, cx))),
                 )
             })
-            .children(to_edit.map(|agent| strip::edit(agent, cx)))
+            .children(to_edit.map(|agent| agent_strip::edit(agent, cx)))
     }
 
     /// The form, while a task is being handed over.

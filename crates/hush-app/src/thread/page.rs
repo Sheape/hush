@@ -2,11 +2,12 @@
 //! and asks an agent about a passage; what the agent suggests is put in only when the user
 //! says so. The daemon keeps the page and its revisions.
 
-mod block;
-mod blocks;
-mod doc;
+mod block_editor;
+mod block_layout;
+mod document;
 #[cfg(test)]
-mod doc_tests;
+mod document_tests;
+mod embedded_block;
 mod history;
 mod inline;
 mod link;
@@ -15,18 +16,17 @@ mod menu;
 mod merge;
 mod notes;
 mod passage;
-mod past;
-mod rich;
+mod rich_text;
 mod save;
 mod sharing;
-mod sheet;
-mod source;
+mod source_map;
 mod table;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod undo;
 mod view;
-mod words;
+mod word_diff;
 
 use super::Focused;
 use crate::{
@@ -36,8 +36,8 @@ use crate::{
     nav::{self, Route},
     toast,
 };
-use blocks::{Item, To};
-use doc::{BlockId, Doc};
+use block_editor::{Item, To};
+use document::{BlockId, Doc};
 use gpui_kit::{component::ActiveTheme as _, *};
 use history::History;
 use hush_core::ids::ThreadId;
@@ -48,15 +48,15 @@ use menu::Menu;
 use notes::Note;
 use passage::Passage;
 pub(super) use passage::asked;
-use past::Past;
-use rich::RichText;
+use rich_text::RichText;
 use save::{Save, SyncState, Unsaved};
-use source::Map;
+use source_map::Map;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     ops::Range,
 };
-use words::Words;
+use undo::Past;
+use word_diff::Words;
 
 actions!(
     thread_page,
@@ -525,7 +525,7 @@ impl ThreadPage {
     /// Colour the passages that agents were asked about.
     fn mark(&mut self, cx: &mut Context<Self>) {
         for item in self.items.values() {
-            if let blocks::View::Words(words) = &item.view {
+            if let block_editor::View::Words(words) = &item.view {
                 self.mark_block(item.index, words, cx);
             }
         }

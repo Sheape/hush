@@ -7,8 +7,8 @@ mod grid;
 mod tests;
 
 use super::{
-    block::{Part, PartEvent, Way},
-    rich::{End, Key, Look, RichEvent, RichText},
+    embedded_block::{Part, PartEvent, Way},
+    rich_text::{End, Key, Look, RichEvent, RichText},
 };
 use crate::{
     bind,

@@ -2,7 +2,7 @@
 //! faces of the others stand at the right end and bring them into view.
 
 use super::{
-    Focused, family, header, strip,
+    Focused, agent_strip, family, header,
     transcript::{GoTo, Transcript},
 };
 use crate::{
@@ -178,17 +178,17 @@ impl Lanes {
         let shown = lane.shown(focused);
         let below = shown != lane.agent();
         let Some(agent) = fleet.agent(shown) else {
-            return div().h(px(strip::HEIGHT)).into_any_element();
+            return div().h(px(agent_strip::HEIGHT)).into_any_element();
         };
         let subagents = lane.agents[1..].iter().filter(|id| **id != shown);
         let faces = |ids: &mut dyn Iterator<Item = &AgentId>| {
             ids.filter_map(|id| fleet.agent(*id))
-                .map(|agent| strip::face(&agent, &self.focused, cx))
+                .map(|agent| agent_strip::face(&agent, &self.focused, cx))
                 .collect::<Vec<_>>()
         };
         h_flex()
             .flex_none()
-            .h(px(strip::HEIGHT))
+            .h(px(agent_strip::HEIGHT))
             .px_2()
             .gap_1()
             .overflow_hidden()
@@ -202,7 +202,7 @@ impl Lanes {
                         .text_color(cx.hush().faint),
                 )
             })
-            .child(strip::member(&agent, None, &self.focused, cx))
+            .child(agent_strip::member(&agent, None, &self.focused, cx))
             .children(faces(&mut subagents.take(FACES)))
             .child(
                 h_flex().flex_1().min_w_0().justify_end().children(
@@ -214,7 +214,7 @@ impl Lanes {
                 ),
             )
             .when(focused == Some(shown), |this| {
-                this.child(div().flex_none().child(strip::edit(shown, cx)))
+                this.child(div().flex_none().child(agent_strip::edit(shown, cx)))
             })
             .when(!others.is_empty(), |this| {
                 this.child(

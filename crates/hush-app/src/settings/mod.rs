@@ -9,8 +9,8 @@ mod machines;
 mod pairing;
 
 use crate::{
+    command_palette::{self, Command},
     nav::{self, Route},
-    palette::{self, Command},
     probe,
     ui::{ForFingers as _, Touch, is_touch, margin},
 };
@@ -64,7 +64,7 @@ fn show(section: Section, pair: bool, cx: &mut App) {
 
 pub(crate) fn init(cx: &mut App) {
     cx.set_global(Asked::default());
-    palette::register(cx, |_| {
+    command_palette::register(cx, |_| {
         let open = |title: &'static str, icon, section, pair| {
             Command::new(title, icon, move |_, cx| show(section, pair, cx))
         };

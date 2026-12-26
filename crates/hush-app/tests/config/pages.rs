@@ -8,11 +8,11 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 use hush_app::{
+    command_palette,
     config::{self, model},
     demo,
     fleet::{DaemonId, FleetExt as _},
     nav::{self, Route},
-    palette,
     prefs::{self, Prefs},
     probe,
     shell::{Shell, notify::Wanted},
@@ -483,7 +483,7 @@ async fn a_device_is_removed_only_after_asking(cx: &mut TestAppContext) {
 async fn a_pairing_code_runs_out_and_is_hidden_when_nobody_looks(cx: &mut TestAppContext) {
     let window = open(Route::Fleet, LARGE, demo::install, cx).await;
     act(window, cx, |window, cx| {
-        window.dispatch_action(Box::new(palette::OpenPalette), cx)
+        window.dispatch_action(Box::new(command_palette::OpenPalette), cx)
     });
     draw(window, cx);
     act(window, cx, |window, cx| window.input("pair a phone", cx));
@@ -536,7 +536,7 @@ async fn every_harness_says_what_its_terms_say(cx: &mut TestAppContext) {
 async fn the_palette_asks_before_applying_too(cx: &mut TestAppContext) {
     let window = open(Route::Config, LARGE, demo::install, cx).await;
     act(window, cx, |window, cx| {
-        window.dispatch_action(Box::new(palette::OpenPalette), cx)
+        window.dispatch_action(Box::new(command_palette::OpenPalette), cx)
     });
     draw(window, cx);
     act(window, cx, |window, cx| window.input("apply changes", cx));

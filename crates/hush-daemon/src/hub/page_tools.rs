@@ -1,4 +1,4 @@
-use super::{Hub, calls::not_found};
+use super::{Hub, client_requests::not_found};
 use hush_core::{ids::*, project::Thread};
 use hush_protocol::{EditPage, ErrorCode, Failure, Response, page::Page};
 use serde_json::json;

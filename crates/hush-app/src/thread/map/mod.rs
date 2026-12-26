@@ -5,10 +5,10 @@ mod lines;
 mod plan;
 
 use super::{
-    Focused, View, family,
+    Focused, View, agent_strip, family,
     handoff::{Carried, Who},
     machines::{Cores, Readings},
-    people, role, state, strip,
+    people, role, state,
 };
 use crate::{
     fleet::{self, Fleet, FleetExt as _, Topic},
@@ -300,7 +300,7 @@ impl Board<'_> {
         let mut counts: Vec<(&str, usize)> = Vec::new();
         let thread = self.fleet.thread(self.map.thread);
         for agent in ids.iter().filter_map(|id| self.fleet.agent(*id)) {
-            let words = strip::words(&agent, thread.as_deref());
+            let words = agent_strip::words(&agent, thread.as_deref());
             match counts.iter_mut().find(|(known, _)| *known == words) {
                 Some((_, count)) => *count += 1,
                 None => counts.push((words, 1)),
@@ -473,7 +473,7 @@ impl Board<'_> {
         let thread = self.fleet.thread(self.map.thread);
         let on = self.chosen == Some(id);
         let (tone, _, _) = state(&agent);
-        let words = strip::words(&agent, thread.as_deref());
+        let words = agent_strip::words(&agent, thread.as_deref());
         let surface = if on { people::color(&agent) } else { hush.card };
         let (ink, quiet) = match on {
             true => (people::ink(self.cx), people::ink(self.cx)),
@@ -485,7 +485,7 @@ impl Board<'_> {
             .clone()
             .or_else(|| role(&agent).map(String::from));
         let task = task.or_else(|| thread.map(|t| t.title.clone()));
-        let doing = strip::doing(&agent);
+        let doing = agent_strip::doing(&agent);
         let started = self.fleet.thread_agents(self.map.thread);
         let started = started.filter(|a| a.parent == Some(id)).count();
         let harness = agent.spec.harness.label();
@@ -598,7 +598,7 @@ impl Board<'_> {
                 }
             })
             .on_drop(move |carried: &Carried, _, cx| carried.drop_on(id, cx))
-            .context_menu(strip::menu(&agent));
+            .context_menu(agent_strip::menu(&agent));
         Some(
             self.at(&self.plan.cards[at])
                 .child(card)

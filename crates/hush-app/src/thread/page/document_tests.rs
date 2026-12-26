@@ -1,7 +1,7 @@
 use super::{
-    doc::{Doc, Kind},
+    document::{Doc, Kind},
     inline::{Mark, Rich, read},
-    source::Map,
+    source_map::Map,
 };
 use proptest::{collection::vec, prelude::*, sample::Index};
 

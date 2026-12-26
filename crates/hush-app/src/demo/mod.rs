@@ -1,7 +1,7 @@
 //! A made-up fleet, for screenshots, tests and `hush-app --demo`. Requests work: they
 //! change the state the way a daemon would, so every feature can be tried without one.
 
-mod calls;
+mod client_requests;
 #[cfg_attr(target_os = "android", path = "no_config.rs")]
 mod config;
 mod crowd;
@@ -11,8 +11,8 @@ mod page;
 mod page_media;
 mod state;
 
-pub(crate) use calls::answer;
-pub use calls::heard;
+pub(crate) use client_requests::answer;
+pub use client_requests::heard;
 pub use crowd::crowd;
 pub use live::play;
 pub use many::many;
