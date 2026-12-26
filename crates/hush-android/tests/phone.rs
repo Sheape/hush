@@ -1,7 +1,7 @@
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Empty, Entity, IntoElement as _, Pixels,
-    PlatformInput, Point, Role, ScrollDelta, ScrollEvent, TestAppContext, WindowBounds,
-    WindowOptions,
+    PlatformInput, Point, Role, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    WindowBounds, WindowOptions,
     component::WindowExt as _,
     point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
@@ -16,7 +16,7 @@ use hush_app::{
     ui::{FINGER, Touch},
 };
 use hush_protocol::{Request, Response};
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 const WIDTH: Pixels = px(411.);
 
@@ -386,6 +386,99 @@ async fn every_phone_has_room_to_choose_stop_send_and_leave(cx: &mut TestAppCont
     assert!(!plans.contains(&("busy", 320, TextSize::Largest, 2.)));
 }
 
+fn activate(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, _| window.activate_window())
+        .unwrap();
+    draw(window, cx);
+}
+
+fn leave_for(seconds: u64, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    VisualTestContext::from_window(window, cx).deactivate_window();
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(seconds));
+    draw(window, cx);
+}
+
+async fn saved_page(cx: &mut TestAppContext) -> String {
+    let Route::Thread(thread) = now(cx) else {
+        panic!("not a thread")
+    };
+    let read = Request::ReadPage {
+        thread,
+        revision: None,
+    };
+    let response = cx
+        .update(|cx| cx.call(DaemonId::LOCAL, read))
+        .await
+        .unwrap();
+    let Response::Page { page } = response else {
+        panic!("not a page")
+    };
+    page.markdown
+}
+
+#[gpui_kit::test]
+async fn a_long_absence_in_the_file_picker_keeps_the_picture_and_its_copy(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    activate(window, cx);
+    go("solo", window, cx);
+    click("view-page", window, cx);
+    click("page-end", window, cx);
+    click("insert", window, cx);
+    press("Picture", window, cx);
+    leave_for(25, window, cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two.gif");
+    let gif =
+        b"GIF89a\x02\0\x01\0\x80\0\0\xff\0\0\0\0\xff,\0\0\0\0\x02\0\x01\0\0\x02\x02\x44\x0a\0;";
+    std::fs::write(&path, gif).unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![path]));
+    activate(window, cx);
+    assert!(sees("thread-page", window, cx));
+    cx.executor().advance_clock(Duration::from_secs(2));
+    draw(window, cx);
+    assert!(sees("picture", window, cx));
+    let saved = saved_page(cx).await;
+    assert!(saved.contains("![two.gif](hush-media:"), "{saved}");
+    click("save-file", window, cx);
+    leave_for(25, window, cx);
+    let copy = dir.path().join("copy.gif");
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    activate(window, cx);
+    assert!(sees("picture", window, cx));
+    assert_eq!(std::fs::read(copy).unwrap(), gif);
+    assert_eq!(saved_page(cx).await, saved);
+}
+
+#[gpui_kit::test]
+async fn a_long_absence_preserves_the_map_but_not_an_inactive_chat(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    activate(window, cx);
+    go("solo", window, cx);
+    let Route::Thread(thread) = now(cx) else {
+        panic!("not a thread")
+    };
+    let lead = cx.update(|cx| cx.fleet().thread(thread).unwrap().lead);
+    let card = ElementId::Uuid(lead.as_uuid());
+    click("view-map", window, cx);
+    click(card.clone(), window, cx);
+    leave_for(25, window, cx);
+    activate(window, cx);
+    assert!(sees("map", window, cx));
+    cx.update_window(window, |_, window, _| {
+        assert_eq!(window.find(card).selected(), Some(true))
+    })
+    .unwrap();
+    click("view-chat", window, cx);
+    leave_for(19, window, cx);
+    assert!(sees("transcript", window, cx));
+    cx.executor().advance_clock(Duration::from_secs(2));
+    draw(window, cx);
+    assert!(!sees("transcript", window, cx));
+    activate(window, cx);
+    assert!(sees("transcript", window, cx));
+}
+
 #[gpui_kit::test]
 async fn thread_views_go_back_through_chat(cx: &mut TestAppContext) {
     let window = open(cx).await;
@@ -444,21 +537,7 @@ async fn thread_views_dismiss_typing_without_losing_page_edits(cx: &mut TestAppC
     cx.update_window(window, |_, window, cx| window.press("secondary-s", cx))
         .unwrap();
     draw(window, cx);
-    let Route::Thread(thread) = now(cx) else {
-        panic!("not a thread")
-    };
-    let read = Request::ReadPage {
-        thread,
-        revision: None,
-    };
-    let response = cx
-        .update(|cx| cx.call(DaemonId::LOCAL, read))
-        .await
-        .unwrap();
-    let Response::Page { page } = response else {
-        panic!("not a page")
-    };
-    assert_eq!(page.markdown, "A draft\n\nAnother line");
+    assert_eq!(saved_page(cx).await, "A draft\n\nAnother line");
 }
 
 #[gpui_kit::test]
@@ -485,8 +564,10 @@ async fn thread_views_yield_to_message_and_approval_links(cx: &mut TestAppContex
     ));
     click("view-page", window, cx);
     assert!(sees("thread-page", window, cx));
+    activate(window, cx);
+    leave_for(25, window, cx);
     cx.update(|cx| nav::go_to(thread, nav::Spot::Request(request), cx));
-    draw(window, cx);
+    activate(window, cx);
     assert!(sees("transcript", window, cx));
     assert!(sees("request", window, cx));
     back(window, cx);

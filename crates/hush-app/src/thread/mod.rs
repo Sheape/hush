@@ -292,6 +292,10 @@ impl ThreadView {
             .update(cx, |focused, cx| focused.show(view, thread, cx));
     }
 
+    pub fn keep_while_away(&self, cx: &App) -> bool {
+        self.focused.read(cx).view != View::Chat || self.has_pending_files(cx)
+    }
+
     pub fn touch_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.focused.read(cx).view {
             View::Chat => return false,

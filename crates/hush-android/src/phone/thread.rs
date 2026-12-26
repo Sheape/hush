@@ -59,18 +59,21 @@ impl ThreadScreen {
         }
     }
 
+    pub fn view(&self) -> Entity<ThreadView> {
+        self.page
+            .main
+            .clone()
+            .downcast::<ThreadView>()
+            .expect("a thread's view")
+    }
+
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if std::mem::take(&mut self.details) {
             cx.notify();
             return true;
         }
-        let thread = self
-            .page
-            .main
-            .clone()
-            .downcast::<ThreadView>()
-            .expect("a thread's view");
-        thread.update(cx, |thread, cx| thread.touch_back(window, cx))
+        self.view()
+            .update(cx, |thread, cx| thread.touch_back(window, cx))
     }
 
     fn back_button(&self) -> impl Fn(&mut Window, &mut App) + use<> {

@@ -123,6 +123,11 @@ impl Phone {
         self.leaving = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(AWAY).await;
             let _ = this.update(cx, |this, cx| {
+                if let Some(thread) = this.page.as_ref().and_then(|page| page.thread.as_ref())
+                    && thread.read(cx).view().read(cx).keep_while_away(cx)
+                {
+                    return;
+                }
                 this.page = None;
                 cx.notify();
             });
