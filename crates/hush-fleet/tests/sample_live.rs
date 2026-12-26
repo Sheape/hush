@@ -112,7 +112,7 @@ async fn an_agent_is_charged_what_it_used() {
     let long = "trap exit TERM; sh -c 'while :; do :; done'; true";
     let short =
         "trap exit TERM; while :; do sh -c 'i=0; while [ $i -lt 9999 ]; do i=$((i+1)); done'; done";
-    for script in [long, short] {
+    for (kind, script) in [("a steady child", long), ("short-lived children", short)] {
         for (name, mut sampler) in samplers() {
             sampler.next(&[]).await.unwrap();
             let mut script = Script::run(script);
@@ -136,10 +136,28 @@ async fn an_agent_is_charged_what_it_used() {
                 }
             }
             let real = script.end();
-            println!("{name}: sampled {sampled:.2} s of {real:.2} s");
-            assert!(sampled > real * 0.6 && sampled < real * 1.4 + 0.1);
+            assert!(
+                sampled > real * 0.6 && sampled < real * 1.4 + 0.1,
+                "{name}: sampled {sampled:.2} s of {real:.2} s running {kind}"
+            );
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_sleeping_parent_reports_work_that_finished_between_ticks() {
+    let mut probe = Sampler::shell(MachineId::new(), || sh(""));
+    probe.next(&[]).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let done = directory.path().join("done");
+    let child = "sh -c 'i=0; while [ $i -lt 50000 ]; do i=$((i+1)); done'";
+    let script = Script::run(&format!("{child}; : > '{}'; sleep 60; :", done.display()));
+    until("the child to be reaped", || done.exists()).await;
+    let sample = probe.next(&[script.root()]).await.unwrap().sample;
+    let load = &sample.agents[0];
+    assert!(load.cpu_percent > 0.0, "{load:?}");
+    assert!(load.memory_bytes > 0, "{load:?}");
 }
 
 #[cfg(target_os = "linux")]

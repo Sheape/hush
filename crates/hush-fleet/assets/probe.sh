@@ -342,10 +342,11 @@ function load() {
 }
 var procs = {}, starts = {};
 var line = /^ *(\d+) +(\d+) +(\d+) +(\d+) +(\d+):(\d+)\.(\d+) +(\w+ +\w+ +\d+ [\d:]+ \d+) +(.*?) *$/;
-function rusage(pid) {                  // own processes only; null otherwise
+function rusage(pid) {
   if ($.proc_pid_rusage(pid, 6, buf) !== 0) return null;
   var f = 100 / tb;
-  return { cpu: (u64(4) + u64(6)) * f, kid: (u64(24) + u64(26)) * f, p: (u64(PT) + u64(PT + 2)) * f, rss: Math.round(u64(18) / 1024) };
+  return { cpu: Math.round((u64(4) + u64(6)) * f), kid: Math.round((u64(24) + u64(26)) * f),
+    p: Math.round((u64(PT) + u64(PT + 2)) * f), rss: Math.round(u64(18) / 1024) };
 }
 var PT = 76;                            // rusage_info_v6.ri_user_ptime, in 32-bit words
 function sample(first) {
@@ -366,14 +367,15 @@ function sample(first) {
       out.push("N " + pid + " " + a[2] + " " + s + " " + a[3] + " - " + enc(a[9]));
     }
     var d = t - q.t; q.t = t;
-    if (first ? !q.own : d <= 0) return;
     var r = q.own ? rusage(+pid) : null;
     if (r) {
-      var c = Math.round(r.cpu - q.cpu), k = Math.round(r.kid - q.kid), pc = Math.min(c, Math.round(r.p - q.p));
-      q.cpu = r.cpu; q.kid = r.kid; q.p = r.p;
-      if (first || (c <= 0 && k <= 0)) return;
+      var c = first ? 0 : Math.max(0, r.cpu - q.cpu), k = first ? 0 : Math.max(0, r.kid - q.kid);
+      var pc = Math.min(c, Math.max(0, r.p - q.p));
+      var changed = q.rss !== r.rss;
+      q.cpu = r.cpu; q.kid = r.kid; q.p = r.p; q.rss = r.rss;
+      if (!changed && !c && !k) return;
       active.push("p " + [pid, c, k, r.rss, hybrid ? "P:" + pc + ",E:" + (c - pc) : "P:" + c].join(" "));
-    } else if (!first) active.push("p " + [pid, d, 0, a[4], "?:" + d].join(" "));
+    } else if (!first && d > 0) active.push("p " + [pid, d, 0, a[4], "?:" + d].join(" "));
   });
   out = out.concat(active);
   for (var pid in procs) if (procs[pid].seq !== seq) { out.push("X " + pid); delete procs[pid]; }
