@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hush-app", "crates/hush", "crates/hush-android", "crates/hush-avatar", "crates/hush-core", "crates/hush-daemon", "crates/hush-fleet", "crates/hush-harness", "crates/hush-net", "crates/hush-protocol", "crates/hush-store", "crates/hush-sync"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -60,12 +60,16 @@ debug = false
 [profile.dev.build-override]
 opt-level = 0
 
+[profile.release]
+strip = "debuginfo"
+
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
+disallowed_methods = "deny"
 todo = "deny"
 unimplemented = "deny"
 # Events and requests are moved, not stored in bulk, so boxing them buys nothing.

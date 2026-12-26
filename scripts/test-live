@@ -77,5 +77,10 @@ binaries = [item['executable'] for item in artifacts
             and Path(item['manifest_path']).resolve() == crate / 'Cargo.toml' and item['executable']]
 if len(binaries) != 1:
     sys.exit('Expected one live test binary.')
+listing = subprocess.check_output(
+    [binaries[0], '--ignored', '--exact', test, '--list'], cwd=crate, text=True
+)
+if f'{test}: test' not in listing.splitlines():
+    sys.exit(f'{test} is not an ignored test in {target}.')
 os.chdir(crate)
 os.execv(binaries[0], [binaries[0], '--ignored', '--exact', test])

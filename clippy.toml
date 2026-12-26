@@ -1,0 +1,5 @@
+disallowed-methods = [
+  { path = "std::env::set_var", reason = "Use Command::env on the child process." },
+  { path = "std::env::remove_var", reason = "Use Command::env_remove on the child process." },
+  { path = "std::env::set_current_dir", reason = "Use Command::current_dir on the child process." },
+]

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+term=${1:?provide a name, such as fleet, composer, delegation or config-sync}
+case "$term" in
+    *[!a-zA-Z0-9_-]*) echo 'Use a name without spaces.' >&2; exit 2 ;;
+    config-sync) term='hush-sync|/config/|/sync[./]' ;;
+    delegation) term='delegat|orchestration|/modes[./]|thread/map/' ;;
+esac
+git ls-files -co --exclude-standard | LC_ALL=C sort -u |
+    grep -E '\.(rs|md)$' | grep -Ei "$term"

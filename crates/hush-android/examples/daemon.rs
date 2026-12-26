@@ -25,6 +25,10 @@ use hush_protocol::{Request, Response};
 use std::{path::PathBuf, time::Duration};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Isolate the example before starting its runtime"
+)]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, port] = &args[..] else {

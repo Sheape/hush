@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+features=hush-app/shots,hush-android/shots
+
+check() {
+    cargo fmt --all -- --check
+    scripts/release-version
+    cargo check --locked --workspace --all-targets
+    cargo clippy --locked --workspace --all-targets --features "$features" -- -D warnings
+}
+
+isolation() {
+    scripts/test-isolation --locked -p hush-fleet --test isolation
+    scripts/test-isolation --locked -p hush-sync --test lab
+}
+
+suite() {
+    scripts/test-isolation --locked --workspace --features "$features" "$@"
+}
+
+case ${1:-verify} in
+    check) check ;;
+    isolation) isolation ;;
+    test) shift; isolation; suite "$@" ;;
+    verify) check; isolation; suite ;;
+    *) echo 'Usage: scripts/verify [check|isolation|test]' >&2; exit 2 ;;
+esac

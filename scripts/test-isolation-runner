@@ -16,7 +16,7 @@ TOOLS = '''
 as awk base64 basename cat cc chmod cmp cp cut date dd df dirname du env false find
 flock gawk getconf git grep gzip head id ioreg kill ld ln lockf ls make mawk mkdir
 mkfifo mktemp mv pgrep ps pwd python3 readlink rm rmdir sed seq setsid sh sleep sort
-stat sync tail tar taskset touch tr true uname wc xargs yes
+stat sync tail tar taskset touch tr true uname wc xargs xcrun yes
 '''.split()
 
 

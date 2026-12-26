@@ -79,6 +79,10 @@ fn block_on(work: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()
         .block_on(work)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Install the login path before starting any threads"
+)]
 fn daemon(tailnet: Option<u16>, listen: Vec<SocketAddr>) -> anyhow::Result<()> {
     use tracing_subscriber::{EnvFilter, fmt};
     let filter = EnvFilter::try_from_env("HUSH_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
