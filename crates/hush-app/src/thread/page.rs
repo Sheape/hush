@@ -257,9 +257,9 @@ impl ThreadPage {
         }
         for item in self.items.values() {
             if let block_editor::View::Media(media) = &item.view
-                && let Some(error) = media.read(cx).replacement_error()
+                && let Some((attempt, error)) = media.read(cx).replacement_error()
             {
-                errors.insert((media.entity_id(), 0), error);
+                errors.insert((media.entity_id(), attempt), error);
             }
         }
         errors

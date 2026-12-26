@@ -498,6 +498,40 @@ async fn a_hidden_replacement_reports_the_disconnect_once(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn a_repeated_failure_is_new_but_cancelling_a_picker_is_not(cx: &mut TestAppContext) {
+    let window = open(cx).await;
+    go("solo", window, cx);
+    let Route::Thread(thread) = now(cx) else {
+        unreachable!()
+    };
+    let save = Request::SavePage {
+        thread,
+        base: 0,
+        markdown: "![Original](https://example.com/old.png)".into(),
+        agent: None,
+    };
+    cx.update(|cx| cx.call(DaemonId::LOCAL, save))
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.png");
+    for choose in [false, true] {
+        go("solo", window, cx);
+        click("view-page", window, cx);
+        click("replace", window, cx);
+        cx.simulate_path_prompt_response(|_| Some(vec![missing.clone()]));
+        draw(window, cx);
+        assert!(sees("problem", window, cx));
+        assert_eq!(notification_count(window, cx), 0);
+        click("replace", window, cx);
+        go("busy", window, cx);
+        cx.simulate_path_prompt_response(|_| choose.then(|| vec![missing.clone()]));
+        draw(window, cx);
+        assert_eq!(notification_count(window, cx), usize::from(choose));
+    }
+}
+
+#[gpui_kit::test]
 async fn a_hidden_batch_reports_failed_additions_once(cx: &mut TestAppContext) {
     let window = open(cx).await;
     go("solo", window, cx);

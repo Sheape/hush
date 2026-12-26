@@ -50,6 +50,7 @@ pub struct Media {
     leaving: Option<Subscription>,
     asking: Option<Task<()>>,
     choosing_replacement: Option<Task<()>>,
+    replacement_attempt: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -151,6 +152,7 @@ impl Media {
             leaving: None,
             asking: None,
             choosing_replacement: None,
+            replacement_attempt: 0,
             _subscriptions,
         };
         this.set_markdown(markdown, window, cx);
@@ -271,15 +273,18 @@ impl Media {
         self.choosing_replacement.is_some() || self.work.as_ref().is_some_and(|work| work.uploading)
     }
 
-    pub(super) fn replacement_error(&self) -> Option<String> {
+    pub(super) fn replacement_error(&self) -> Option<(usize, String)> {
         let problem = self.problem.as_ref()?;
         let Again::Send(local) = &problem.again else {
             return None;
         };
         let name = local.path.file_name()?.to_string_lossy();
-        Some(format!(
-            "Could not replace the file on the page with {name}. {}",
-            problem.says
+        Some((
+            self.replacement_attempt,
+            format!(
+                "Could not replace the file on the page with {name}. {}",
+                problem.says
+            ),
         ))
     }
 
@@ -543,6 +548,7 @@ impl Media {
     }
 
     fn send(&mut self, local: Arc<adding::Local>, window: &mut Window, cx: &mut Context<Self>) {
+        self.replacement_attempt += 1;
         self.problem = None;
         let thread = self.thread;
         let path = local.path.clone();
