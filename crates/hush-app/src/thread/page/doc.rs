@@ -315,7 +315,7 @@ impl Block {
         marker[..digits].parse().ok()
     }
 
-    fn set_number(&mut self, number: u32) {
+    fn set_number(&mut self, number: u32) -> bool {
         let indent = self.indent().len();
         let digits = self.number().map_or(0, |_| {
             let marker = &self.prefix[indent..];
@@ -325,9 +325,10 @@ impl Block {
                     .len()
         });
         let place = indent..indent + digits;
-        self.source
-            .replace_range(place.clone(), &number.to_string());
-        self.prefix.replace_range(place, &number.to_string());
+        let number = number.to_string();
+        self.source.replace_range(place.clone(), &number);
+        self.prefix.replace_range(place, &number);
+        digits != number.len()
     }
 }
 
@@ -432,6 +433,14 @@ impl Doc {
         let before: usize = before.map(|b| b.gap.len() + b.source.len()).sum();
         let start = before + self.blocks[ix].gap.len();
         start..start + self.blocks[ix].source.len()
+    }
+
+    pub fn positions(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.blocks.iter().scan(0, |end, block| {
+            let start = *end + block.gap.len();
+            *end = start + block.source.len();
+            Some(start..*end)
+        })
     }
 
     /// The Markdown of some blocks, for the clipboard.
@@ -638,8 +647,18 @@ impl Doc {
         if !self.nest(&range, false) {
             self.nest(&range, true);
         }
+        let mut counted = Vec::new();
         for ix in range.start.saturating_sub(1)..=last {
-            self.count(ix);
+            let block = &self.blocks[ix];
+            if block.kind == Kind::Number {
+                let depth = block.depth;
+                if depth >= counted.len() {
+                    counted.resize(depth + 1, 0);
+                }
+                if ix >= counted[depth] {
+                    counted[depth] = self.count(ix);
+                }
+            }
             if ix + 1 < self.blocks.len() {
                 self.blocks[ix].close();
             }
@@ -653,44 +672,47 @@ impl Doc {
         let start = above.rev().take_while(|b| b.depth > 0 || b.kind.is_list());
         let start = range.start - start.count();
         let mut lists = Lists::default();
-        let mut moved = vec![false; self.blocks.len()];
+        let mut parents: Vec<(usize, bool)> = Vec::new();
         for ix in start..self.blocks.len() {
-            let depth = self.blocks[ix].depth.min(self.deepest(ix));
-            let parent = self.parent(ix, depth);
             let block = &self.blocks[ix];
             if block.is_blank() {
                 lists.0.clear();
+                parents.clear();
                 self.blocks[ix].depth = 0;
                 if ix > range.end {
                     break;
                 }
                 continue;
             }
-            let read = lists.clone().place(block.kind, block.indent());
-            let strange = block.depth != depth || read != depth;
-            moved[ix] = all || strange || range.contains(&ix) || parent.is_some_and(|ix| moved[ix]);
-            let before = block.indent().to_string();
-            if moved[ix] {
-                let indent = parent.map_or(String::new(), |ix| self.blocks[ix].content());
+            let depth = block.depth.min(self.deepest(ix));
+            parents.truncate(depth);
+            let parent = parents.last();
+            let mut moved = false;
+            if all
+                || range.contains(&ix)
+                || parent.is_some_and(|&(_, moved)| moved)
+                || block.depth != depth
+                || lists.depth(block.kind, columns(block.indent())) != depth
+            {
+                let indent = parent.map_or_else(String::new, |&(ix, _)| self.blocks[ix].content());
+                moved = block.indent() != indent;
                 self.blocks[ix].depth = depth;
-                self.blocks[ix].set_indent(&indent);
+                if moved || self.blocks[ix].source.contains('\n') {
+                    self.blocks[ix].set_indent(&indent);
+                }
             }
             let block = &self.blocks[ix];
-            moved[ix] = all || before != block.indent();
             if lists.place(block.kind, block.indent()) != depth {
                 return false;
             }
-            if ix > range.end && depth == 0 && before == block.indent() {
+            if block.kind.is_list() {
+                parents.push((ix, moved));
+            }
+            if ix > range.end && depth == 0 && !moved {
                 break;
             }
         }
         true
-    }
-
-    /// The list item that a block at this depth is in.
-    fn parent(&self, ix: usize, depth: usize) -> Option<usize> {
-        let mut above = (0..ix).rev();
-        above.find(|ix| self.blocks[*ix].kind.is_list() && self.blocks[*ix].depth + 1 == depth)
     }
 
     fn gap(&self, ix: usize) -> String {
@@ -707,11 +729,8 @@ impl Doc {
     }
 
     /// Number the list this item is in from its first number on.
-    fn count(&mut self, ix: usize) {
-        let (kind, depth) = (self.blocks[ix].kind, self.blocks[ix].depth);
-        if kind != Kind::Number {
-            return;
-        }
+    fn count(&mut self, ix: usize) -> usize {
+        let depth = self.blocks[ix].depth;
         let same = |block: &Block| block.kind == Kind::Number && block.depth == depth;
         let mut first = ix;
         for at in (0..ix).rev() {
@@ -727,30 +746,38 @@ impl Doc {
                 continue;
             }
             if !same(&self.blocks[at]) {
-                break;
+                return at;
             }
-            let before = self.blocks[at].content();
             if at > first && self.blocks[at].number() != Some(number) {
-                self.blocks[at].set_number(number);
+                let resized = self.blocks[at].set_number(number);
                 // Right below other words a large number is only a number.
                 if number > 99 && !self.blocks[at - 1].kind.is_list() {
                     self.blocks[at].gap = "\n\n".into();
                 }
+                if resized {
+                    self.follow(at);
+                }
             }
             number = number.saturating_add(1);
-            let after = self.blocks[at].content();
-            if before != after {
-                self.follow(at);
-            }
         }
+        self.blocks.len()
     }
 
     /// The marker of a list item got longer or shorter, so what is in it moves.
     fn follow(&mut self, ix: usize) {
-        for at in ix + 1..self.family(ix).end {
-            if let Some(parent) = self.parent(at, self.blocks[at].depth) {
-                let indent = self.blocks[parent].content();
-                self.blocks[at].set_indent(&indent);
+        let depth = self.blocks[ix].depth;
+        let mut parents = Vec::new();
+        for at in ix + 1..self.blocks.len() {
+            let block = &self.blocks[at];
+            if block.depth <= depth || block.is_blank() {
+                break;
+            }
+            parents.truncate(block.depth - depth - 1);
+            let parent = parents.last().copied().unwrap_or(ix);
+            let indent = self.blocks[parent].content();
+            self.blocks[at].set_indent(&indent);
+            if self.blocks[at].kind.is_list() {
+                parents.push(at);
             }
         }
     }
@@ -762,19 +789,20 @@ impl Doc {
 }
 
 /// The lists that are open: where their markers are.
-#[derive(Default, Clone)]
+#[derive(Default)]
 struct Lists(Vec<usize>);
 
 impl Lists {
+    fn depth(&self, kind: Kind, column: usize) -> usize {
+        let limit = column.saturating_sub(usize::from(!kind.is_list()));
+        self.0.partition_point(|&list| list < limit)
+    }
+
     /// In how many of them the next block is.
     fn place(&mut self, kind: Kind, indent: &str) -> usize {
         let column = columns(indent);
-        match kind.is_list() {
-            true => self.0.retain(|list| *list < column),
-            false if column < 2 => self.0.clear(),
-            false => self.0.retain(|list| *list + 1 < column),
-        }
-        let depth = self.0.len();
+        let depth = self.depth(kind, column);
+        self.0.truncate(depth);
         if kind.is_list() {
             self.0.push(column);
         }

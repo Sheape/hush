@@ -507,6 +507,7 @@ impl ThreadPage {
                 .into_any_element()
         };
         match self.rows.get(row).copied() {
+            Some(Row::Block(_)) if self.adding.is_empty() => sheet(self.block(row, window, cx)),
             Some(Row::Block(id)) => match self.doc.find(id) {
                 Some(ix) => sheet(self.block(ix, window, cx)),
                 None => div().into_any_element(),
@@ -894,40 +895,53 @@ impl ThreadPage {
     // Reading.
 
     fn read_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        enum Section {
+            Markdown(Range<usize>),
+            Embed(usize),
+        }
         let room = self.composer.read(cx).room();
-        let mut parts: Vec<AnyElement> = Vec::new();
-        let mut ix = 0;
-        while ix < self.blocks() {
-            let is_part = |kind| matches!(kind, Kind::Table | Kind::Media);
-            if is_part(self.kind(ix)) {
-                let part = match self.view(ix, window, cx) {
-                    View::Table(table) => table.into_any_element(),
-                    View::Media(media) => media.into_any_element(),
-                    _ => div().into_any_element(),
-                };
-                let depth = self.doc.blocks()[ix].depth as f32;
-                let id = self.id(ix) as usize;
-                parts.push(
-                    div()
-                        .id(("part", id))
-                        .pt_2()
-                        .pb_5()
-                        .pl(STEP * depth)
-                        .child(part)
-                        .into_any_element(),
-                );
-                ix += 1;
-                continue;
+        let mut sections = Vec::new();
+        for (ix, source) in self.doc.positions().enumerate() {
+            if matches!(self.kind(ix), Kind::Table | Kind::Media) {
+                sections.push(Section::Embed(ix));
+            } else if let Some(Section::Markdown(previous)) = sections.last_mut() {
+                previous.end = source.end;
+            } else {
+                sections.push(Section::Markdown(source));
             }
-            let start = ix;
-            while ix < self.blocks() && !is_part(self.kind(ix)) {
-                ix += 1;
+        }
+        let mut parts = Vec::with_capacity(sections.len());
+        for section in sections {
+            match section {
+                Section::Markdown(source) => {
+                    if !self.text[source.clone()].trim().is_empty() {
+                        parts.push(self.passage_to_read(
+                            parts.len(),
+                            source,
+                            window.rem_size(),
+                            cx,
+                        ));
+                    }
+                }
+                Section::Embed(ix) => {
+                    let part = match self.view(ix, window, cx) {
+                        View::Table(table) => table.into_any_element(),
+                        View::Media(media) => media.into_any_element(),
+                        _ => div().into_any_element(),
+                    };
+                    let depth = self.doc.blocks()[ix].depth as f32;
+                    let id = self.id(ix) as usize;
+                    parts.push(
+                        div()
+                            .id(("part", id))
+                            .pt_2()
+                            .pb_5()
+                            .pl(STEP * depth)
+                            .child(part)
+                            .into_any_element(),
+                    );
+                }
             }
-            let source = self.doc.place(start).start..self.doc.place(ix - 1).end;
-            if self.text[source.clone()].trim().is_empty() {
-                continue;
-            }
-            parts.push(self.passage_to_read(parts.len(), source, window.rem_size(), cx));
         }
         div()
             .id("page-formatted")
@@ -988,8 +1002,7 @@ impl ThreadPage {
     }
 
     fn tick_at(&mut self, at: usize, done: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let mut blocks = 0..self.blocks();
-        let ix = blocks.find(|ix| self.doc.place(*ix).contains(&at));
+        let ix = self.doc.positions().position(|source| source.contains(&at));
         if let Some(ix) = ix.filter(|ix| matches!(self.kind(*ix), Kind::Task(_))) {
             self.tick(self.id(ix), done, window, cx);
         }

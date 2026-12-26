@@ -68,6 +68,8 @@ enum Op {
     Move(Index, Index, Index),
     Shift(Index, bool),
     Done(Index, bool),
+    Depth(Index, usize),
+    Again(Index, Index, Index),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -93,6 +95,8 @@ fn op() -> impl Strategy<Value = Op> {
         (ix(), ix(), ix()).prop_map(|(a, b, to)| Op::Move(a, b, to)),
         (ix(), any::<bool>()).prop_map(|(at, inwards)| Op::Shift(at, inwards)),
         (ix(), any::<bool>()).prop_map(|(at, done)| Op::Done(at, done)),
+        (ix(), 0..3usize).prop_map(|(at, depth)| Op::Depth(at, depth)),
+        (ix(), ix(), ix()).prop_map(|(a, b, to)| Op::Again(a, b, to)),
     ]
 }
 
@@ -128,6 +132,14 @@ fn run(doc: &mut Doc, op: Op) {
             doc.shift(ix..ix + 1, inwards);
         }
         Op::Done(at, done) => doc.set_done(at.index(len), done),
+        Op::Depth(at, depth) => {
+            let ix = at.index(len);
+            doc.set_depth(ix..doc.family(ix).end, depth);
+        }
+        Op::Again(a, b, to) => {
+            let blocks = doc.blocks()[span(a, b)].to_vec();
+            doc.insert_blocks(to.index(len + 1), blocks);
+        }
     }
 }
 
@@ -138,6 +150,7 @@ proptest! {
     fn a_page_is_written_as_it_was_read(source in source()) {
         let doc = Doc::read(&source);
         prop_assert_eq!(doc.source(), source.as_str());
+        prop_assert!(doc.positions().eq((0..doc.blocks().len()).map(|ix| doc.place(ix))));
         for (ix, block) in doc.blocks().iter().enumerate() {
             prop_assert_eq!(&source[doc.place(ix)], block.source());
             let body = block.body();
@@ -192,6 +205,7 @@ proptest! {
         for op in ops {
             let before = doc.source();
             run(&mut doc, op.clone());
+            prop_assert!(doc.positions().eq((0..doc.blocks().len()).map(|ix| doc.place(ix))));
             let again = Doc::read(&doc.source());
             prop_assert_eq!(shape(&again), shape(&doc), "{:?}\n{:?}\n{:?}", op, before, doc.source());
         }
@@ -223,4 +237,41 @@ fn bold_in_the_middle_is_written_as_people_do() {
     rich.set(0..13, Mark::Italic, false);
     rich.set(0..3, Mark::Link("https://a.b".into()), true);
     assert_eq!(rich.write(), "[one](https://a.b) **two** three");
+}
+
+#[test]
+fn pasting_many_numbers_moves_the_following_family_and_removing_them_moves_it_back() {
+    let source = "98) first\n99) last\n    - child\n      - [x] leaf\n- stop\n7. a\n2. b\n";
+    let mut doc = Doc::read(source);
+    let last = doc.blocks()[1].id;
+    let count = doc.insert_source(1, &"1. item\n".repeat(4096));
+    assert_eq!(count, 4096);
+    assert_eq!(doc.find(last), Some(count + 1));
+    for ix in 1..=count {
+        assert_eq!(doc.number(ix), 98 + ix as u32);
+    }
+    assert!(
+        doc.source()
+            .ends_with("4195) last\n      - child\n        - [x] leaf\n- stop\n7. a\n2. b\n")
+    );
+    assert_eq!(shape(&Doc::read(&doc.source())), shape(&doc));
+    doc.remove(1..count + 1);
+    assert_eq!(doc.source(), source);
+}
+
+#[test]
+fn nested_numbers_restart_after_other_markers_without_breaking_the_outer_list() {
+    let mut doc = Doc::read("9. first\n10. last");
+    doc.insert_source(
+        1,
+        "1) parent\n   9. child\n   1. next\n      - leaf\n   - stop\n   7. again\n   1. more\n1. sibling",
+    );
+    assert_eq!(
+        doc.source(),
+        concat!(
+            "9. first\n10) parent\n    9. child\n    10. next\n        - leaf\n",
+            "    - stop\n    7. again\n    8. more\n11. sibling\n12. last"
+        )
+    );
+    assert_eq!(shape(&Doc::read(&doc.source())), shape(&doc));
 }
