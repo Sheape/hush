@@ -29,6 +29,8 @@ use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
 const WIDE: (f32, f32) = (1320., 860.);
+/// That of the prototype.
+const ROOMY: (f32, f32) = (1440., 900.);
 const SMALL: (f32, f32) = (820., 520.);
 
 fn main() {
@@ -58,6 +60,13 @@ fn main() {
         ("thread-title", "thread", WIDE, dark),
         ("thread-pick", "thread", WIDE, dark),
         ("thread-pick-light", "thread", WIDE, light),
+        ("thread-map", "thread", ROOMY, dark),
+        ("thread-map-light", "thread", ROOMY, light),
+        ("thread-map-small", "thread", SMALL, dark),
+        ("thread-card", "team", ROOMY, dark),
+        ("thread-card-light", "team", ROOMY, light),
+        ("thread-page", "thread", ROOMY, dark),
+        ("thread-talk", "solo", ROOMY, dark),
         ("solo", "solo", WIDE, dark),
         ("solo-light", "solo", WIDE, light),
         ("lanes", "lanes", WIDE, dark),
@@ -71,6 +80,7 @@ fn main() {
         ("busy", "busy", WIDE, dark),
         ("busy-light", "busy", WIDE, light),
         ("full", "team", WIDE, dark),
+        ("full-map", "team", ROOMY, dark),
         ("full-light", "team", WIDE, light),
         ("full-small", "team", SMALL, dark),
         ("failed", "solo", WIDE, dark),
@@ -120,7 +130,7 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
     let mut stage = open(page, size, look, move |views, thread| {
         let state = &mut views[0].state;
         match case.as_str() {
-            "full" => fill(state, thread),
+            "full" | "full-map" => fill(state, thread),
             "failed" => fail(state, thread),
             "empty" => drop(state.transcripts.insert(thread, Default::default())),
             "loading" => drop(state.transcripts.remove(&thread)),
@@ -179,6 +189,35 @@ fn shoot(name: &str, page: &'static str, size: (f32, f32), look: Appearance, fol
             demo::lose(away, Some("The connection was closed."), cx);
             nav::go(Route::Thread(thread), cx);
         }),
+        "thread-map" | "thread-map-small" | "full-map" => {
+            stage.act(|window, cx| window.press("alt-2", cx));
+        }
+        "thread-page" => stage.act(|window, cx| window.press("alt-3", cx)),
+        "thread-card" => {
+            stage.act(|window, cx| window.press("alt-2", cx));
+            stage.act(|window, cx| window.press("secondary-alt-right", cx));
+        }
+        "thread-talk" => {
+            let said = stage.read(|cx| {
+                let Route::Thread(thread) = nav::current(cx) else {
+                    unreachable!()
+                };
+                let fleet = cx.fleet();
+                let items = fleet.transcript(thread).expect("loaded").items.iter().rev();
+                let mut said = items.filter(|item| matches!(item.body, ItemBody::Text { .. }));
+                said.find(|item| !item.streaming).expect("an answer").id
+            });
+            for (part, reaction) in [("add-reaction", Some(1_usize)), ("reply", None)] {
+                let id = (ElementId::from(part), said.to_string());
+                stage.act(|window, cx| window.click(id, cx));
+                stage.advance(Duration::from_millis(300));
+                if let Some(at) = reaction {
+                    stage.act(|window, cx| window.click(("reaction", at), cx));
+                }
+            }
+            stage.act(|window, cx| window.input("Which test covers that?", cx));
+            stage.act(|window, cx| window.press("enter", cx));
+        }
         "thread-title" => stage.act(|window, cx| window.click("thread-title", cx)),
         _ => {}
     }
@@ -291,6 +330,8 @@ fn item(id: ItemId, agent: AgentId, thread: ThreadId, body: ItemBody) -> Item {
         at: Timestamp::now(),
         started_at: None,
         ended_at: None,
+        reactions: Vec::new(),
+        reply_to: None,
         streaming: false,
         body,
     }

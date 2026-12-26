@@ -18,7 +18,7 @@ shots = ["gpui-kit/test-support"]
 [dependencies]
 base64.workspace = true
 futures-util.workspace = true
-gpui-kit = { version = "=1.1.0", features = ["syntect"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["component", "assets", "syntect"] }
 hush-avatar.workspace = true
 hush-core.workspace = true
 hush-net = { workspace = true }
@@ -29,6 +29,7 @@ rustix = { workspace = true, features = ["system"] }
 serde.workspace = true
 serde_json.workspace = true
 similar = "2.7"
+tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "process", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber = "0.3"
@@ -37,7 +38,13 @@ uuid.workspace = true
 [target.'cfg(not(target_os = "android"))'.dependencies]
 hush-sync.workspace = true
 
+# Two engines draw the same app, one in each build. Only GPUI Fast can put the system's
+# glass between the transcript and the composer.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+gpui-kit = "=1.1.0"
+
 [target.'cfg(target_os = "macos")'.dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast"] }
 # The Dock's badge, which GPUI does not offer.
 objc2 = "0.6"
 objc2-app-kit = "0.3"
@@ -52,7 +59,6 @@ async-trait.workspace = true
 hush-store.workspace = true
 proptest.workspace = true
 rustix = { workspace = true, features = ["time"] }
-tempfile.workspace = true
 
 [[example]]
 name = "shots"
@@ -87,6 +93,42 @@ name = "compose"
 required-features = ["shots"]
 
 [[test]]
+name = "floating_composer"
+required-features = ["shots"]
+
+[[test]]
+name = "thread_page"
+required-features = ["shots"]
+
+[[test]]
+name = "page_table"
+required-features = ["shots"]
+
+[[test]]
+name = "page_media"
+required-features = ["shots"]
+
+[[test]]
+name = "page_collaboration"
+required-features = ["shots"]
+
+[[test]]
+name = "watchlists"
+required-features = ["shots"]
+
+[[test]]
+name = "workspace"
+required-features = ["shots"]
+
+[[test]]
+name = "inbox_feed"
+required-features = ["shots"]
+
+[[test]]
+name = "assistant"
+required-features = ["shots"]
+
+[[test]]
 name = "config"
 required-features = ["shots"]
 
@@ -112,4 +154,8 @@ required-features = ["shots"]
 
 [[example]]
 name = "config"
+required-features = ["shots"]
+
+[[test]]
+name = "handoff"
 required-features = ["shots"]

@@ -3,6 +3,7 @@
 use super::{
     AnswerRequest,
     question::{Form, FormEvent},
+    requests::SMALL,
     verbatim::{Verbatim, spelled_out},
 };
 use crate::{
@@ -55,6 +56,8 @@ pub struct Card {
     /// An answer is on its way.
     sending: bool,
     problem: Option<SharedString>,
+    /// How tall it may be.
+    room: Pixels,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -82,7 +85,12 @@ enum Detail {
 impl EventEmitter<Answered> for Card {}
 
 impl Card {
-    pub fn new(request: Request, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        request: Request,
+        room: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut _subscriptions = Vec::new();
         let body = match &request.body {
             RequestBody::Approval {
@@ -124,6 +132,7 @@ impl Card {
             appeared: cx.background_executor().now(),
             sending: false,
             problem: None,
+            room,
             _subscriptions,
         }
     }
@@ -132,6 +141,13 @@ impl Card {
     pub fn appeared(&mut self, cx: &mut Context<Self>) {
         self.appeared = cx.background_executor().now();
         cx.notify();
+    }
+
+    pub fn fit(&mut self, room: Pixels, cx: &mut Context<Self>) {
+        if self.room != room {
+            self.room = room;
+            cx.notify();
+        }
     }
 
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
@@ -234,7 +250,7 @@ impl Card {
         }
     }
 
-    fn header(&self, cx: &App) -> impl IntoElement + use<> {
+    fn header(&self, cx: &App) -> Div {
         let asks = match &self.body {
             Body::Approval { .. } => "needs your OK",
             Body::Question(_) => "has a question",
@@ -388,7 +404,7 @@ fn home(id: RequestId, cx: &App) -> Option<crate::fleet::DaemonId> {
 }
 
 fn surface(cx: &App) -> Hsla {
-    cx.theme().background.blend(cx.hush().waiting.opacity(0.06))
+    cx.hush().card.blend(cx.hush().waiting.opacity(0.06))
 }
 
 /// A button with its key beside the label while the key works. Its place stays empty
@@ -485,7 +501,7 @@ impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The answers must stay on screen however much there is to read.
         let height = window.viewport_size().height;
-        let room = (height * 0.3).min(height - px(440.)).max(px(72.));
+        let room = (height * 0.3).min(height - px(440.)).max(px(64.));
         let body = match &self.body {
             Body::Approval {
                 subject,
@@ -552,6 +568,7 @@ impl Render for Card {
                 .test_support()
                 .role(Role::Note)
                 .aria_label(text)
+                .flex_none()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child(words)
@@ -575,22 +592,36 @@ impl Render for Card {
                     }))
             })
             .w_full()
+            .max_h(self.room)
             .p_3()
-            .gap_3()
-            .rounded(cx.theme().radius_lg)
+            .map(|this| match height < SMALL {
+                true => this.gap_2(),
+                false => this.gap_3(),
+            })
+            .rounded(px(20.))
             .border_1()
             .border_color(if focused { ring } else { edge })
             .bg(surface(cx))
-            .child(self.header(cx))
-            .child(body)
-            .children(
-                self.problem
-                    .clone()
-                    .map(|why| div().text_xs().text_color(cx.hush().failed).child(why)),
+            .child(self.header(cx).flex_none())
+            // What an answer covers, and the answers, stay in sight.
+            .child(
+                div()
+                    .id("details")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
             )
+            .children(self.problem.clone().map(|why| {
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(cx.hush().failed)
+                    .child(why)
+            }))
             .children(covers)
             .child(
                 h_flex()
+                    .flex_none()
                     .gap_3()
                     .child(self.buttons(keys, cx))
                     .children(way_here(focused, window, cx)),

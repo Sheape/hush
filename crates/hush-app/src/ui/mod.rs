@@ -17,7 +17,7 @@ mod markdown;
 mod meter;
 mod parts;
 pub mod status;
-mod time;
+pub(crate) mod time;
 mod touch;
 
 pub use avatar::{

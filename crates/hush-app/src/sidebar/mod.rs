@@ -1,4 +1,5 @@
-//! Projects and their threads, and the way to every page.
+//! The rail: projects, the threads of the open one, and the way to every page. A phone
+//! shows the threads of all projects under each other instead.
 
 mod manage;
 mod offers;
@@ -17,12 +18,12 @@ use crate::{
     prefs, probe,
     theme::ActiveHush as _,
     toast,
-    ui::{ForFingers as _, hairline, is_touch},
+    ui::{ForFingers as _, hairline, is_touch, time},
 };
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle,
+        ActiveTheme as _, Icon, Selectable as _, Sizable as _, VirtualListScrollHandle,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -32,15 +33,13 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use hush_core::{
-    ids::{ItemId, ProjectId, ThreadId},
-    time::Timestamp,
-};
+use hush_core::ids::{ItemId, ProjectId, ThreadId};
 use outline::{Group, Known, Outline, Reach};
 use row::Row;
 use search::Search;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -137,6 +136,10 @@ struct Folded {
     projects: Vec<ProjectId>,
     /// The archive is shut unless opened.
     archive_open: bool,
+    /// The project whose threads the rail lists. The first one, unless chosen.
+    open: Option<ProjectId>,
+    /// Its threads are folded away.
+    shut: bool,
 }
 
 /// Something in the list, whatever row it is on.
@@ -161,6 +164,11 @@ pub struct Sidebar {
     /// What is searched for, in lower case. Empty shows everything.
     words: Vec<String>,
     search: Search,
+    /// The field is there only while it is used, except on a phone.
+    searching: bool,
+
+    /// The thread last looked at in each project, to come back to.
+    seen: HashMap<ProjectId, ThreadId>,
 
     list: FocusHandle,
     /// Where the keyboard is in the list.
@@ -172,7 +180,7 @@ pub struct Sidebar {
     refresh: Option<Task<()>>,
     /// Puts the rows in order once the pointer is gone or rests.
     release: Option<Task<()>>,
-    _minute: Task<()>,
+    _minute: time::Tick,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -191,9 +199,7 @@ impl Sidebar {
                 this.look_soon(cx)
             }),
             cx.observe(&nav::navigator(cx), |this, _, cx| {
-                if let Route::Thread(id) = nav::current(cx) {
-                    this.reveal(Key::Thread(id));
-                }
+                this.follow(cx);
                 cx.notify();
             }),
             cx.subscribe(&field, |this, field, event: &InputEvent, cx| match event {
@@ -202,7 +208,11 @@ impl Sidebar {
                     this.search_for(text.trim(), cx);
                 }
                 InputEvent::PressEnter { .. } => this.open_first(cx),
-                InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                InputEvent::Focus => cx.notify(),
+                InputEvent::Blur => {
+                    this.searching = !this.words.is_empty();
+                    cx.notify();
+                }
             }),
         ];
         let mut this = Self {
@@ -215,25 +225,18 @@ impl Sidebar {
             field,
             words: Vec::new(),
             search: Search::default(),
+            searching: false,
+            seen: HashMap::new(),
             list: cx.focus_handle(),
             cursor: None,
             pointer: None,
             refresh: None,
             release: None,
-            _minute: cx.spawn(async move |this, cx| {
-                loop {
-                    // With the clock, as all labels that say how long ago something was.
-                    let wait = 60_000 - Timestamp::now().0.rem_euclid(60_000);
-                    let wait = Duration::from_millis(wait as u64);
-                    cx.background_executor().timer(wait).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
-                    }
-                }
-            }),
+            _minute: time::every_minute(cx),
             _subscriptions,
         };
         this.look(cx);
+        this.follow(cx);
         this
     }
 
@@ -246,6 +249,54 @@ impl Sidebar {
     /// How many threads need the user.
     pub fn waiting(&self) -> usize {
         self.outline.projects.iter().map(Group::waiting).sum()
+    }
+
+    /// The project whose threads are listed.
+    pub fn current_project(&self) -> Option<&Group> {
+        let chosen = |group: &&Group| Some(group.id) == self.folded.open;
+        let folders = || self.outline.folders();
+        folders().find(chosen).or(folders().next())
+    }
+
+    /// Where going to a project leads: the thread one was in, else its first.
+    pub fn way_to(&self, group: &Group) -> Route {
+        let seen = self.seen.get(&group.id);
+        let seen = seen.filter(|id| group.threads.iter().any(|line| line.id == **id));
+        match seen.copied().or(group.threads.first().map(|line| line.id)) {
+            Some(thread) => Route::Thread(thread),
+            None => Route::NewThreadIn(group.id),
+        }
+    }
+
+    /// Open the project of what is on screen.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        let route = nav::current(cx);
+        let project = match route {
+            Route::Thread(id) => {
+                let has = |group: &&Group| group.threads.iter().any(|line| line.id == id);
+                let project = self.outline.folders().find(has).map(|group| group.id);
+                if let Some(project) = project {
+                    self.seen.insert(project, id);
+                }
+                project
+            }
+            Route::NewThreadIn(project) => Some(project),
+            _ => None,
+        };
+        if let Some(project) = project
+            && self.folded.open != Some(project)
+        {
+            self.show_threads_of(project, cx);
+        }
+        if let Route::Thread(id) = route {
+            self.reveal(Key::Thread(id));
+        }
+    }
+
+    fn show_threads_of(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        self.folded.open = Some(project);
+        self.folded.shut = false;
+        self.folded_changed(cx);
     }
 
     /// Bring the outline up to date. Repaints only if it looks different.
@@ -368,10 +419,12 @@ impl Sidebar {
     }
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = true;
         self.field.update(cx, |field, cx| {
             field.focus(window, cx);
             field.select_all(window, cx);
         });
+        cx.notify();
     }
 
     /// Search for `text`, as if it was typed into the field.
@@ -384,6 +437,7 @@ impl Sidebar {
     }
 
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = false;
         self.field
             .update(cx, |field, cx| field.set_value("", window, cx));
         self.search_for("", cx);
@@ -454,7 +508,18 @@ impl Sidebar {
 
     fn open(&mut self, key: Key, cx: &mut Context<Self>) {
         match key {
-            Key::Project(project) => self.fold(project, None, cx),
+            Key::Project(project) if is_touch(cx) => self.fold(project, None, cx),
+            Key::Project(project) => {
+                let group = self
+                    .outline
+                    .projects
+                    .iter()
+                    .find(|group| group.id == project);
+                if let Some(route) = group.map(|group| self.way_to(group)) {
+                    self.show_threads_of(project, cx);
+                    nav::go(route, cx);
+                }
+            }
             Key::Archive => self.open_archive(!self.folded.archive_open, cx),
             Key::Thread(thread) => nav::go(Route::Thread(thread), cx),
             Key::Hit(item) => {
@@ -467,7 +532,29 @@ impl Sidebar {
 
     fn unfold(&mut self, open: bool, cx: &mut Context<Self>) {
         match self.cursor {
-            Some(Key::Project(project)) => self.fold(project, Some(!open), cx),
+            Some(Key::Project(project)) if is_touch(cx) => self.fold(project, Some(!open), cx),
+            Some(Key::Project(project)) => {
+                let listed = self
+                    .current_project()
+                    .is_some_and(|open| open.id == project);
+                match open {
+                    true if !listed || self.folded.shut => self.show_threads_of(project, cx),
+                    // Right of an open project is its first thread.
+                    true => {
+                        let first = self.current_project().and_then(|open| open.threads.first());
+                        if let Some(first) = first.map(|line| Key::Thread(line.id)) {
+                            self.cursor = Some(first);
+                            self.reveal(first);
+                            cx.notify();
+                        }
+                    }
+                    false if listed => {
+                        self.folded.shut = true;
+                        self.folded_changed(cx);
+                    }
+                    false => {}
+                }
+            }
             Some(Key::Archive) => self.open_archive(open, cx),
             // Left of a thread is its project, or the archive.
             Some(Key::Thread(thread)) if !open => {
@@ -526,36 +613,51 @@ impl Sidebar {
         }
     }
 
-    fn page(label: &'static str, icon: IconName, route: Route, cx: &App) -> Stateful<Div> {
-        let selected = nav::current(cx) == route;
-        let theme = cx.theme();
-        row::frame(label, selected, cx)
-            .h(px(28.))
-            .items_center()
-            .role(Role::Button)
-            .aria_label(label)
-            .child(Icon::new(icon).size(px(15.)).text_color(match selected {
-                true => theme.primary,
-                false => theme.muted_foreground,
-            }))
-            .child(label)
-            .on_click(move |_, _, cx| nav::go(route, cx))
+    /// The way to the pages that are about no project.
+    fn pages(cx: &App) -> impl IntoElement {
+        let page = |label: &'static str, icon, route| {
+            let here = nav::current(cx) == route;
+            Button::new(label)
+                .ghost()
+                .small()
+                .size(px(34.))
+                .selected(here)
+                .icon(Icon::new(icon).size(px(17.)).text_color(match here {
+                    true => cx.theme().primary,
+                    false => cx.theme().muted_foreground,
+                }))
+                .accessibility_label(label)
+                .tooltip(label)
+                .on_click(move |_, _, cx| nav::go(route, cx))
+        };
+        h_flex()
+            .flex_none()
+            .justify_between()
+            .px(px(14.))
+            .py(px(8.))
+            .child(page("Fleet", IconName::Cpu, Route::Fleet))
+            .child(page("Usage", IconName::Gauge, Route::Usage))
+            .child(page("Config", IconName::FolderSync, Route::Config))
+            .child(page("Settings", IconName::Settings, Route::Settings))
     }
 
     fn find(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.field.read(cx).focus_handle(cx).is_focused(window);
         let theme = cx.theme();
+        let touch = is_touch(cx);
         h_flex()
             .key_context("ThreadSearch")
             .flex_none()
-            .px_2()
-            .pb_2()
+            .map(|this| match touch {
+                true => this.px_2().pb_2(),
+                false => this.px(px(12.)).pt(px(12.)),
+            })
             .gap_1()
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .rounded(theme.radius)
+                    .rounded(px(12.))
                     .border_1()
                     .border_color(if focused { theme.ring } else { theme.border })
                     .bg(theme.background)
@@ -572,16 +674,18 @@ impl Sidebar {
                             ),
                     ),
             )
-            .child(
-                Button::new("add-project")
-                    .ghost()
-                    .small()
-                    .for_fingers(cx)
-                    .icon(IconName::FolderPlus)
-                    .accessibility_label("Add project")
-                    .tooltip("Add a project")
-                    .on_click(|_, window, cx| add_project(window, cx)),
-            )
+            .when(touch, |this| {
+                this.child(
+                    Button::new("add-project")
+                        .ghost()
+                        .small()
+                        .for_fingers(cx)
+                        .icon(IconName::FolderPlus)
+                        .accessibility_label("Add project")
+                        .tooltip("Add a project")
+                        .on_click(|_, window, cx| add_project(window, cx)),
+                )
+            })
     }
 
     fn list(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -634,7 +738,8 @@ impl Render for Sidebar {
             .id("sidebar")
             .test_support()
             .size_full()
-            .bg(cx.theme().sidebar)
+            // The rail is on glass.
+            .when(is_touch(cx), |this| this.bg(cx.theme().sidebar))
             .on_action(cx.listener(|this, _: &Up, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &Down, window, cx| this.step(1, window, cx)))
             .on_action(cx.listener(|this, _: &First, window, cx| this.step(isize::MIN, window, cx)))
@@ -652,40 +757,14 @@ impl Render for Sidebar {
                     false => this.clear_search(window, cx),
                 }),
             )
-            // A small screen has its own way to them.
-            .when(!is_touch(cx), |this| {
-                this.child(
-                    v_flex()
-                        .flex_none()
-                        .p_2()
-                        .gap(px(1.))
-                        .child(Self::page(
-                            "New thread",
-                            IconName::SquarePen,
-                            Route::NewThread,
-                            cx,
-                        ))
-                        .child(Self::page("Fleet", IconName::Cpu, Route::Fleet, cx))
-                        .child(Self::page("Usage", IconName::Gauge, Route::Usage, cx))
-                        .child(Self::page(
-                            "Config",
-                            IconName::FolderSync,
-                            Route::Config,
-                            cx,
-                        )),
-                )
+            .when(is_touch(cx) || self.searching, |this| {
+                this.child(self.find(window, cx))
             })
-            .child(self.find(window, cx))
             .child(self.list(cx))
             .children(self.trouble(cx))
+            // A small screen has its own way to them.
             .when(!is_touch(cx), |this| {
-                this.child(hairline(cx))
-                    .child(div().flex_none().p_2().child(Self::page(
-                        "Settings",
-                        IconName::Settings,
-                        Route::Settings,
-                        cx,
-                    )))
+                this.child(hairline(cx)).child(Self::pages(cx))
             })
     }
 }

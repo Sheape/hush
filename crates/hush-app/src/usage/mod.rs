@@ -47,7 +47,7 @@ use gpui_kit::{
 use hush_core::{harness::HarnessKind, ids::MachineId};
 use limits::LimitsTab;
 use spending::SpendingTab;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 actions!(
     usage,
@@ -220,7 +220,9 @@ impl UsageView {
             .child(
                 // One piece, so that a narrow page puts all of it on a line of its own.
                 h_flex()
-                    .flex_none()
+                    .max_w_full()
+                    .flex_wrap()
+                    .justify_end()
                     .ml_auto()
                     .gap_2()
                     .child(self.machine_menu(cx))
@@ -370,7 +372,7 @@ fn unreachable(cx: &App) -> Vec<String> {
 /// Digits of equal width, so numbers line up and do not wobble when they change.
 fn tabular() -> FontFeatures {
     static TABULAR: LazyLock<FontFeatures> =
-        LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+        LazyLock::new(|| serde_json::from_str(r#"{"tnum": 1}"#).expect("a font feature"));
     TABULAR.clone()
 }
 

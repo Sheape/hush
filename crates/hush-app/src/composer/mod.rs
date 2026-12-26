@@ -3,6 +3,8 @@
 
 mod card;
 pub mod drafts;
+mod glass;
+pub use glass::WithoutGlass;
 pub mod images;
 pub mod prompt;
 mod question;
@@ -14,12 +16,14 @@ use crate::{
     fleet::{self, DaemonId, Fleet, FleetExt as _, Of, Topic},
     nav::{self, Route},
     palette::{self, Command},
+    shell::chrome::Glass as _,
     theme::ActiveHush as _,
     thread::Focused,
     ui::{AgentAvatar, AvatarSize, ForFingers as _, agent_spec::SpecButton, fmt, is_touch},
 };
 pub use card::everything_allowed;
 use drafts::Draft;
+pub use drafts::Quote;
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -34,22 +38,31 @@ use gpui_kit::{
     *,
 };
 use hush_core::{
-    agent::{Agent, AgentOrigin, AgentSpec, Message, MessageKind},
+    agent::{Agent, AgentOrigin, AgentSpec, Message},
     harness::Capabilities,
-    ids::{AgentId, MessageId, ThreadId},
+    ids::{AgentId, ItemId, MessageId, ThreadId},
     limits::{AccountLimits, LimitWindow},
-    project::ModeRun,
     time::Timestamp,
 };
 use hush_protocol::{ErrorCode, Failure, Request, Setting};
 use prompt::{Prompt, PromptEvent};
-use requests::{Cleared, Requests};
+use requests::{Cleared, Requests, SMALL};
 
 actions!(composer, [WriteMessage, AnswerRequest, InterruptAgent]);
 
 const CONTEXT: &str = "Composer";
 /// Title bar and the head of the thread.
-const ABOVE: Pixels = px(164.);
+const ABOVE: Pixels = px(156.);
+const WIDEST: Pixels = px(704.);
+const ROUND: Pixels = px(29.);
+/// Between the end of the transcript and what floats over it.
+const GAP: Pixels = px(18.);
+/// Between the requests and the field.
+const APART: Pixels = px(8.);
+/// How far up the words below fade.
+const FADE: Pixels = px(112.);
+/// As wide as the transcript, and a little more.
+const SHADE: Pixels = px(836.);
 
 pub(crate) fn init(cx: &mut App) {
     drafts::init(cx);
@@ -66,8 +79,9 @@ pub(crate) fn init(cx: &mut App) {
     });
     cx.on_action(|_: &AnswerRequest, cx| {
         on_screen(cx, |this, window, cx| {
-            this.requests
-                .update(cx, |requests, cx| requests.focus(window, cx))
+            if let Some(requests) = &this.requests {
+                requests.update(cx, |requests, cx| requests.focus(window, cx))
+            }
         })
     });
     cx.on_action(|_: &InterruptAgent, cx| on_screen(cx, |this, _, cx| this.interrupt(cx)));
@@ -114,11 +128,24 @@ fn on_screen(
     });
 }
 
+/// [`Composer::room`] is different now.
+pub struct RoomChanged;
+
+/// Floats over the lower end of its parent, which must be `relative`. A reply stands in
+/// the flow instead.
 pub struct Composer {
     thread: ThreadId,
+    /// Where a side conversation began, if this writes to one.
+    head: Option<ItemId>,
     focused: Entity<Focused>,
     prompt: Entity<Prompt>,
-    requests: Entity<Requests>,
+    /// Not above a reply.
+    requests: Option<Entity<Requests>>,
+    /// Whether this window can have the system's glass.
+    glass: bool,
+    room: Pixels,
+    /// How tall the field is.
+    field: Pixels,
     /// Queued messages on their way back.
     leaving: Vec<MessageId>,
     _subscriptions: Vec<Subscription>,
@@ -148,19 +175,16 @@ struct Waiting {
 }
 
 impl Waiting {
-    fn new(message: &Message, run: Option<&ModeRun>) -> Self {
-        // The start of a pipeline has the first stage's instructions around what was asked.
-        let asked = run.map(|run| &run.request);
-        let asked = asked.filter(|asked| {
-            message.kind == MessageKind::Step && message.text.ends_with(asked.as_str())
-        });
-        Self {
+    fn new(message: &Message) -> Option<Self> {
+        Some(Self {
             id: message.id,
-            text: asked.unwrap_or(&message.text).clone().into(),
+            text: message.user_text()?.to_owned().into(),
             pictures: !message.images.is_empty(),
-        }
+        })
     }
 }
+
+impl EventEmitter<RoomChanged> for Composer {}
 
 impl Composer {
     pub fn new(
@@ -169,8 +193,59 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = cx.new(|cx| Prompt::new(thread.to_string(), 1, window, cx));
+        let mut this = Self::plain(thread, focused, thread.to_string(), 2, window, cx);
         let requests = cx.new(|cx| Requests::new(thread, window, cx));
+        this._subscriptions.extend([
+            cx.subscribe_in(&requests, window, |this, _, Cleared, window, cx| {
+                if !is_touch(cx) {
+                    this.write(window, cx)
+                }
+            }),
+            cx.observe_in(&nav::navigator(cx), window, |this, _, window, cx| {
+                if nav::current(cx) == Route::Thread(this.thread) {
+                    this.write_soon(window, cx);
+                }
+            }),
+            // The user may come back from changing how much shines through.
+            cx.observe_window_activation(window, |_, _, cx| cx.notify()),
+        ]);
+        this.requests = Some(requests);
+        this.glass = glass::is_supported(window);
+        let handle = (thread, window.window_handle(), cx.weak_entity());
+        let open = &mut cx.global_mut::<Open>().0;
+        open.retain(|(_, _, composer)| composer.upgrade().is_some());
+        open.push(handle);
+        this.write_soon(window, cx);
+        this
+    }
+
+    /// Writes to `agent` in the side conversation that began with `head`.
+    pub fn reply(
+        thread: ThreadId,
+        head: ItemId,
+        agent: AgentId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focused = cx.new(|cx| {
+            let mut focused = Focused::default();
+            focused.select(Some(agent), cx);
+            focused
+        });
+        let mut this = Self::plain(thread, focused, format!("{thread}/{head}"), 1, window, cx);
+        this.head = Some(head);
+        this
+    }
+
+    fn plain(
+        thread: ThreadId,
+        focused: Entity<Focused>,
+        draft: String,
+        rows: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let prompt = cx.new(|cx| Prompt::new(draft, rows, window, cx));
         let topics = [
             Topic::Threads,
             Topic::Agents,
@@ -185,35 +260,34 @@ impl Composer {
                 PromptEvent::Submit => this.send(window, cx),
                 PromptEvent::Edited => cx.notify(),
             }),
-            cx.subscribe_in(&requests, window, |this, _, Cleared, window, cx| {
-                if !is_touch(cx) {
-                    this.write(window, cx)
-                }
-            }),
-            cx.observe_in(&nav::navigator(cx), window, |this, _, window, cx| {
-                if nav::current(cx) == Route::Thread(this.thread) {
-                    this.write_soon(window, cx);
-                }
-            }),
         ];
-        let this = cx.weak_entity();
-        let window_handle = window.window_handle();
-        let open = &mut cx.global_mut::<Open>().0;
-        open.retain(|(_, _, composer)| composer.upgrade().is_some());
-        open.push((thread, window_handle, this));
-        let this = Self {
+        Self {
             thread,
+            head: None,
             focused,
             prompt,
-            requests,
+            requests: None,
+            glass: false,
+            room: px(0.),
+            field: px(0.),
             leaving: Vec::new(),
             _subscriptions,
-        };
-        this.write_soon(window, cx);
-        this
+        }
     }
 
-    fn write(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// What the end of the transcript must keep free to be read in full.
+    pub fn room(&self) -> Pixels {
+        self.room
+    }
+
+    /// Put what the user wants to talk about above their message.
+    pub fn quote(&mut self, quote: Quote, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt.update(cx, |prompt, cx| prompt.quote(quote, cx));
+        self.write(window, cx);
+    }
+
+    /// Give the field the keyboard.
+    pub fn write(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt
             .update(cx, |prompt, cx| prompt.focus(window, cx));
     }
@@ -236,16 +310,12 @@ impl Composer {
     fn target(&self, cx: &App) -> Option<Target> {
         let fleet = cx.fleet();
         let thread = fleet.thread(self.thread)?;
-        let (lead, run) = (thread.lead, thread.run.as_ref());
-        let chosen = self.focused.read(cx).agent.and_then(|id| fleet.agent(id));
-        let agent = chosen
-            .filter(|a| a.thread == self.thread)
-            .or_else(|| fleet.agent(lead))?;
+        let recipient = self.focused.read(cx).recipient(thread.lead);
+        let agent = fleet.agent(recipient).filter(|a| a.thread == self.thread)?;
         let machine = fleet.machine_of(agent.daemon);
         let harness = machine
             .as_ref()
             .and_then(|m| m.harnesses.iter().find(|h| h.kind == agent.spec.harness));
-        let mine = agent.queued.iter().filter(|m| m.from.is_none());
         Some(Target {
             daemon: agent.daemon,
             online: agent.online,
@@ -256,7 +326,7 @@ impl Composer {
             active: agent.status.is_active(),
             can: harness.map(|h| h.capabilities).unwrap_or_default(),
             inside: host(&fleet, agent).map(|a| (a.id, a.persona.name.clone())),
-            queued: mine.map(|m| Waiting::new(m, run)).collect(),
+            queued: agent.queued.iter().filter_map(Waiting::new).collect(),
         })
     }
 
@@ -287,16 +357,24 @@ impl Composer {
         };
         self.prompt
             .update(cx, |prompt, cx| prompt.clear(window, cx));
+        let (agent, text) = (target.id, message.to_send());
         let images = message.images.iter().map(|p| (*p.upload).clone());
-        let sent = cx.call(
-            target.daemon,
-            Request::Send {
-                agent: target.id,
-                text: message.text.trim().to_string(),
-                images: images.collect(),
+        let images = images.collect();
+        let request = match self.head {
+            None => Request::Send {
+                agent,
+                text,
+                images,
             },
-        );
-        let thread = self.thread;
+            Some(head) => Request::ReplyTo {
+                agent,
+                head,
+                text,
+                images,
+            },
+        };
+        let sent = cx.call(target.daemon, request);
+        let (thread, draft) = (self.thread, self.prompt.read(cx).key().to_string());
         // Of the app, not of this view, which may be gone when the answer comes.
         cx.spawn(async move |_, cx| {
             if let Err(failure) = sent.await {
@@ -306,7 +384,7 @@ impl Composer {
                         crate::toast::failed(why, cx);
                     }
                     message.problem = Some(failure.message.into());
-                    drafts::give_back(&thread.to_string(), message, cx);
+                    drafts::give_back(&draft, message, cx);
                 });
             }
         })
@@ -320,6 +398,12 @@ impl Composer {
         }
     }
 
+    /// Whether a message can return to the field without mixing with another.
+    fn is_free(&self, cx: &App) -> bool {
+        let prompt = self.prompt.read(cx);
+        prompt.is_empty(cx) && !prompt.has_quotes()
+    }
+
     /// Take back a message that waits. It returns to the field unless another one is being
     /// written there.
     fn take_back(&mut self, waiting: Waiting, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,7 +411,7 @@ impl Composer {
         let Some(target) = target.filter(|_| !self.leaving.contains(&waiting.id)) else {
             return;
         };
-        let to_field = self.prompt.read(cx).is_empty(cx);
+        let to_field = self.is_free(cx);
         let removed = cx.call(
             target.daemon,
             Request::RemoveQueued {
@@ -354,8 +438,8 @@ impl Composer {
                     let pictures = waiting.pictures.then(|| pictures.into());
                     let draft = Draft {
                         text: waiting.text.to_string(),
-                        images: Vec::new(),
                         problem: failure.map(|f| f.message.into()).or(pictures),
+                        ..Draft::default()
                     };
                     return drafts::give_back(&thread.to_string(), draft, cx);
                 }
@@ -414,18 +498,34 @@ impl Composer {
                 .collect()
         };
         let many = choices.len() > 1;
-        let face = AgentAvatar::from_seed(target.seed).size(AvatarSize::Small);
-        let label = h_flex().min_w_0().gap(px(6.)).text_xs().child(face).child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_medium()
-                .child(target.name.clone()),
-        );
-        if !many {
+        let face = AgentAvatar::from_seed(target.seed);
+        let label = h_flex()
+            .min_w_0()
+            .gap_2()
+            .child(face)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_semibold()
+                    .child(target.name.clone()),
+            )
+            // A side talk is as narrow as a phone.
+            .when(!is_touch(cx) && self.head.is_none(), |label| {
+                label.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(target.spec.harness.label()),
+                )
+            });
+        let widest = px(if is_touch(cx) { 140. } else { 240. });
+        let least = px(44.);
+        if !many || self.head.is_some() {
             return label
-                .flex_none()
-                .max_w(px(140.))
+                .min_w(least)
+                .max_w(widest)
                 .pl_1()
                 .pr_2()
                 .into_any_element();
@@ -437,8 +537,11 @@ impl Composer {
             .small()
             .for_fingers(cx)
             .ghost()
-            .flex_none()
-            .max_w(px(140.))
+            .flex_shrink(1.)
+            .min_w(least)
+            .h(px(36.))
+            .max_w(widest)
+            .rounded(px(18.))
             .accessibility_label(format!("To {}. Choose who gets the message", target.name))
             .tooltip("Choose who gets the message")
             .child(label.child(caret))
@@ -479,8 +582,8 @@ impl Composer {
             .id("toolbar")
             .w_full()
             .min_w_0()
-            .p_2()
-            .pt_1()
+            .px(px(10.))
+            .pb(px(10.))
             .gap_1()
             // Or stopping an agent would open the phone's keyboard.
             .when(is_touch(cx), |bar| {
@@ -488,7 +591,7 @@ impl Composer {
             })
             .child(self.who(target, cx))
             .child(
-                h_flex().flex_1().min_w_0().child(
+                h_flex().flex_1().min_w(px(80.)).child(
                     SpecButton::new(
                         "spec",
                         target.spec.clone(),
@@ -502,11 +605,12 @@ impl Composer {
                     .anchor(Anchor::BottomLeft),
                 ),
             )
-            .children(plan(target, cx))
+            .children(self.head.is_none().then(|| plan(target, cx)).flatten())
             .when(can_stop, |this| {
                 this.child(
                     Button::new("interrupt")
-                        .small()
+                        .with_size(px(36.))
+                        .rounded(px(18.))
                         .for_fingers(cx)
                         .ghost()
                         .icon(IconName::Square)
@@ -517,7 +621,8 @@ impl Composer {
             })
             .child(
                 Button::new("send")
-                    .small()
+                    .with_size(px(36.))
+                    .rounded(px(18.))
                     .for_fingers(cx)
                     .primary()
                     .icon(IconName::ArrowUp)
@@ -544,7 +649,7 @@ impl Composer {
         let quiet = cx.theme().muted_foreground;
         let (line, muted) = (cx.hush().hairline, cx.theme().muted);
         let radius = cx.theme().radius;
-        let to_field = self.prompt.read(cx).is_empty(cx);
+        let to_field = self.is_free(cx);
         let rows = queued.iter().enumerate().map(|(at, waiting)| {
             let whole = waiting.text.clone();
             let words = whole.replace('\n', " ");
@@ -609,7 +714,7 @@ impl Composer {
         target: &Target,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Stateful<Div> {
         let hint = match target {
             Target { online: false, .. } => format!("{} is out of reach", target.name),
             Target {
@@ -621,10 +726,13 @@ impl Composer {
         };
         self.prompt
             .update(cx, |prompt, cx| prompt.set_placeholder(hint, window, cx));
-        let (field, edge) = (cx.theme().input_background(), cx.theme().input);
         let edge = match self.prompt.read(cx).has_focus(window, cx) {
-            true => cx.theme().ring,
-            false => edge,
+            true => cx.theme().primary.opacity(0.55),
+            false => transparent_black(),
+        };
+        let queue = match self.head {
+            None => self.queue(&target.queued, cx),
+            Some(_) => None,
         };
         let field = v_flex()
             .id("composer")
@@ -632,16 +740,75 @@ impl Composer {
             .on_action(cx.listener(|this, _: &InterruptAgent, _, cx| this.interrupt(cx)))
             .flex_none()
             .w_full()
-            .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(edge)
-            .bg(field)
-            .children(self.queue(&target.queued, cx))
+            .children(queue)
             .child(self.prompt.clone())
             .child(self.toolbar(target, cx))
             .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)));
-        prompt::takes_files(field, &self.prompt, cx).test_support()
+        prompt::takes_files(field, &self.prompt, cx)
     }
+
+    /// Lay the field on glass, or on what stands in for it.
+    fn on_surface(&self, field: Stateful<Div>, cx: &App) -> AnyElement {
+        // The words below must not hear what is meant for the field, but still scroll.
+        let field = field.block_mouse_except_scroll();
+        if self.head.is_some() {
+            let field = field.rounded(px(22.)).bg(cx.hush().card);
+            let field = field.shadow(vec![rim(cx)]);
+            return field.test_support().into_any_element();
+        }
+        if self.glass && glass::is_wanted(cx) {
+            return glass::on_glass(field.rounded(ROUND).test_support(), ROUND);
+        }
+        let field = field.glass_float(cx).rounded(ROUND);
+        field.test_support().into_any_element()
+    }
+
+    fn measured(&mut self, height: Pixels, cx: &mut Context<Self>) {
+        if self.room != height {
+            self.room = height;
+            cx.emit(RoomChanged);
+        }
+    }
+
+    fn field_measured(&mut self, height: Pixels, cx: &mut Context<Self>) {
+        if self.field != height {
+            self.field = height;
+            cx.notify();
+        }
+    }
+}
+
+fn rim(cx: &App) -> BoxShadow {
+    BoxShadow::new(px(0.), px(0.), cx.hush().rim)
+        .spread_radius(px(1.))
+        .inset()
+}
+
+/// Words that pass below the field go out before they reach the edge of the page. Blurred,
+/// because the page has lights of its own, on which a straight edge would show.
+fn fade(side: Pixels, cx: &App) -> Div {
+    let shade = BoxShadow::new(px(0.), px(0.), cx.theme().background).blur_radius(px(44.));
+    h_flex()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(FADE)
+        .overflow_hidden()
+        .items_end()
+        .justify_center()
+        .px(side - px(8.))
+        .child(
+            div()
+                .flex_none()
+                .w_full()
+                .max_w(SHADE)
+                .h(px(104.))
+                .mb(px(-48.))
+                .shadow(vec![shade]),
+        )
 }
 
 /// The agent whose harness runs `agent`, if hush cannot talk to it.
@@ -715,20 +882,20 @@ impl Render for Composer {
             return div().into_any_element();
         };
         let below = match &target.inside {
-            None => self.writing(&target, window, cx).into_any_element(),
+            None => {
+                let field = self.writing(&target, window, cx);
+                self.on_surface(field, cx)
+            }
             Some((host, name)) => {
                 let (focused, host) = (self.focused.clone(), *host);
-                h_flex()
+                let field = h_flex()
                     .id("read-only")
-                    .test_support()
                     .w_full()
                     .flex_wrap()
                     .gap_2()
-                    .p_3()
+                    .py_3()
+                    .px_5()
                     .justify_between()
-                    .rounded(cx.theme().radius_lg)
-                    .border_1()
-                    .border_color(cx.hush().hairline)
                     .text_color(cx.theme().muted_foreground)
                     .child(format!(
                         "{} works for {name} and only listens to them.",
@@ -743,22 +910,61 @@ impl Render for Composer {
                             .on_click(move |_, _, cx| {
                                 focused.update(cx, |f, cx| f.select(Some(host), cx))
                             }),
-                    )
-                    .into_any_element()
+                    );
+                self.on_surface(field, cx)
             }
         };
-        let waiting = !self.requests.read(cx).is_empty();
-        let tallest = (window.viewport_size().height - ABOVE).max(px(160.));
-        v_flex()
-            .flex_none()
+        let Some(requests) = &self.requests else {
+            return below;
+        };
+        let requests = (!requests.read(cx).is_empty()).then(|| requests.clone());
+        let height = window.viewport_size().height;
+        let tallest = (height - ABOVE).max(px(160.));
+        if let Some(requests) = &requests {
+            let room = tallest - self.field - APART;
+            requests.update(cx, |requests, cx| requests.fit(room, cx));
+        }
+        let (side, bottom) = match is_touch(cx) {
+            true => (px(10.), px(10.)),
+            false if height < SMALL => (px(24.), px(12.)),
+            false => (px(24.), px(22.)),
+        };
+        let this = cx.weak_entity();
+        let field = canvas(
+            move |bounds, _, cx| {
+                let _ = this.update(cx, |this, cx| this.field_measured(bounds.size.height, cx));
+            },
+            |_, (), _, _| {},
+        );
+        let below = div().relative().flex_none().w_full().child(below);
+        let below = below.child(field.absolute().size_full());
+        let this = cx.weak_entity();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let room = bounds.size.height + bottom + GAP;
+                let _ = this.update(cx, |this, cx| this.measured(room, cx));
+            },
+            |_, (), _, _| {},
+        );
+        let column = v_flex()
+            .relative()
             .w_full()
+            .max_w(WIDEST)
             .max_h(tallest)
-            .px_3()
-            .pb_3()
-            .gap_2()
-            .bg(cx.theme().background)
-            .when(waiting, |this| this.child(self.requests.clone()))
-            .child(below)
+            .gap(APART)
+            .child(measure.absolute().size_full())
+            .children(requests)
+            .child(below);
+        h_flex()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .justify_center()
+            .px(side)
+            .pb(bottom)
+            .child(fade(side, cx))
+            .child(column)
             .into_any_element()
     }
 }

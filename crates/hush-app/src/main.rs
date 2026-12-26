@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use hush_app::{
-    Assets, demo, fleet, prefs,
+    Assets, demo, fleet, nav, prefs,
     shell::{Shell, notify},
 };
 use std::process::ExitCode;
@@ -36,7 +36,8 @@ fn main() -> ExitCode {
         hush_app::init(prefs, cx);
         match demo {
             Some(moving) => {
-                demo::install(cx);
+                demo::showcase(cx);
+                nav::go(demo::route("thread", cx).expect("demo thread"), cx);
                 if moving {
                     demo::play(cx);
                 }

@@ -5,11 +5,12 @@ use crate::config::ConfigView;
 use crate::{
     composer::Composer,
     fleet_view::FleetView,
-    nav::{self, Route, Spot},
+    nav::Route,
     new_thread::NewThreadView,
     settings::SettingsView,
     thread::{Focused, SidePanel, ThreadView},
     usage::UsageView,
+    workspace::{Assistant, Experiments, Inbox, Watchlists},
 };
 use gpui_kit::*;
 
@@ -28,8 +29,12 @@ pub struct Page {
 impl Page {
     pub fn new(route: Route, window: &mut Window, cx: &mut App) -> Self {
         let main = match route {
+            Route::Assistant => cx.new(|cx| Assistant::new(window, cx)).into(),
+            Route::Inbox => cx.new(|cx| Inbox::new(window, cx)).into(),
+            Route::Watchlists => cx.new(|cx| Watchlists::new(window, cx)).into(),
+            Route::Experiments => cx.new(|cx| Experiments::new(window, cx)).into(),
             Route::Thread(thread) => {
-                let focused = cx.new(|_| Focused::default());
+                let focused = cx.new(|cx| Focused::new(thread, cx));
                 let composer = cx.new(|cx| Composer::new(thread, focused.clone(), window, cx));
                 let side = cx.new(|cx| SidePanel::new(thread, focused.clone(), window, cx));
                 let main =
@@ -64,17 +69,9 @@ impl Page {
         }
     }
 
-    /// Look at the agent one came for, such as from the palette.
     pub fn show_spot(&self, cx: &mut App) {
-        let (Route::Thread(thread), Some(focused)) = (self.route, &self.focused) else {
-            return;
-        };
-        let agent = |spot| match spot {
-            Spot::Agent(agent) => Some(agent),
-            Spot::Item(_) => None,
-        };
-        if let Some(agent) = nav::take_spot(thread, agent, cx) {
-            focused.update(cx, |focused, cx| focused.select(Some(agent), cx));
+        if let (Route::Thread(thread), Some(focused)) = (self.route, &self.focused) {
+            focused.update(cx, |focused, cx| focused.show_spot(thread, cx));
         }
     }
 

@@ -81,6 +81,9 @@ impl Hub {
                 Response::Done
             }),
             Request::RemoveMachine { machine } => self.remove_machine(machine),
+            Request::RemoveWorker(removal) => removal
+                .validate(self.host.machine, &self.state)
+                .and_then(|()| self.remove_machine(removal.machine)),
             Request::ClaimCores {
                 agent,
                 machine,

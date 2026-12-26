@@ -1,17 +1,19 @@
 //! The rows of the list: which there are, and how each looks.
 
 use super::{
-    Folded, Key, Sidebar, manage,
+    Folded, Key, SearchThreads, Sidebar, manage,
     outline::{Branch, Group, Line, Outline, Place, Reach},
     search::{Hit, Search},
 };
 use crate::{
     fleet::{DaemonId, FleetExt as _},
     nav::{self, Route},
+    new_thread::add_project,
+    shell::chrome,
     theme::ActiveHush as _,
     ui::{
         AvatarCluster, FINGER, ForFingers as _, Mascot, MascotKind, Mood, hairline, is_touch,
-        status::Tone,
+        status::Tone, time,
     },
 };
 use gpui_kit::{
@@ -27,11 +29,23 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use hush_core::{fleet::Os, project::LinkKind, time::Timestamp};
+use hush_core::{fleet::Os, project::LinkKind};
+use std::rc::Rc;
 
 /// Places in the outline and the search, cheap to copy while painting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
+    /// The heading over the rail's projects.
+    Projects,
+    /// A project of the rail.
+    Folder(At),
+    /// The heading over the threads of the rail's open project.
+    Threads(At),
+    /// Where that project is.
+    Path(At),
+    /// There is no project yet.
+    NoProjects,
+    /// A project over its threads: on a touch screen, in the archive, and what was found.
     Project(At),
     Thread(At, usize),
     /// The heading over all threads that need the user, on a touch screen.
@@ -79,9 +93,12 @@ impl Row {
         }
         px(match self {
             Self::NeedsYou => 26.,
+            Self::Projects => 48.,
+            Self::Threads(_) => 58.,
+            Self::Folder(_) | Self::Thread(..) => 40.,
+            Self::Path(_) | Self::NoProjects => 56.,
             Self::Project(_) => 34.,
-            Self::Thread(..) => 48.,
-            Self::NoThreads(_) => 26.,
+            Self::NoThreads(_) => 30.,
             Self::Archive | Self::Messages => 34.,
             Self::NothingFound => 40.,
             Self::Hit { first: true, .. } => 60.,
@@ -94,29 +111,32 @@ impl Row {
         match self {
             // The archive is folded as a whole.
             Self::Project(at) if at.archived => None,
-            Self::Project(at) => Some(Key::Project(at.of(&sidebar.outline).id)),
+            Self::Project(at) | Self::Folder(at) => Some(Key::Project(at.of(&sidebar.outline).id)),
             Self::Thread(at, line) => Some(Key::Thread(at.of(&sidebar.outline).threads[line].id)),
             Self::Archive => Some(Key::Archive),
             Self::Hit { at, .. } => Some(Key::Hit(sidebar.search.hits[at].item)),
-            Self::NeedsYou | Self::NoThreads(_) | Self::NothingFound | Self::Messages => None,
+            _ => None,
         }
     }
 }
 
-/// With `waiting_first`, who needs the user stands above all projects: a small screen
-/// has no other sign of those further down.
+/// On a touch screen all threads are listed under their projects, and who needs the user
+/// stands above them: it has no other sign of those further down.
 pub fn rows(
     outline: &Outline,
     folded: &Folded,
     words: &[String],
     search: &Search,
-    waiting_first: bool,
+    touch: bool,
 ) -> Vec<Row> {
     if !words.is_empty() {
         return found(outline, words, search);
     }
+    if !touch {
+        return rail(outline, folded);
+    }
     let mut rows = Vec::new();
-    let first = |line: &Line| waiting_first && line.needs_you();
+    let first = |line: &Line| line.needs_you();
     for (at, group) in groups(outline, false) {
         let lines = group.threads.iter().enumerate();
         let waiting = lines.filter(|(_, line)| first(line));
@@ -137,6 +157,34 @@ pub fn rows(
         let others = lines.filter(|(_, line)| !first(line));
         rows.extend(others.map(|(line, _)| Row::Thread(at, line)));
     }
+    rows.extend(archive(outline, folded));
+    rows
+}
+
+fn rail(outline: &Outline, folded: &Folded) -> Vec<Row> {
+    let folders = || groups(outline, false).filter(|(_, group)| !group.scratch);
+    let mut rows = vec![Row::Projects];
+    rows.extend(folders().map(|(at, _)| Row::Folder(at)));
+    let chosen = folders().find(|(_, group)| Some(group.id) == folded.open);
+    let open = chosen.or(folders().next());
+    match open {
+        None => rows.push(Row::NoProjects),
+        Some((at, group)) => {
+            rows.push(Row::Threads(at));
+            if group.threads.is_empty() {
+                rows.push(Row::NoThreads(at));
+            } else if !folded.shut {
+                rows.extend((0..group.threads.len()).map(|line| Row::Thread(at, line)));
+            }
+        }
+    }
+    rows.extend(archive(outline, folded));
+    rows.extend(open.map(|(at, _)| Row::Path(at)));
+    rows
+}
+
+fn archive(outline: &Outline, folded: &Folded) -> Vec<Row> {
+    let mut rows = Vec::new();
     if !outline.archived.is_empty() {
         rows.push(Row::Archive);
         for (at, group) in groups(outline, true).filter(|_| folded.archive_open) {
@@ -213,15 +261,26 @@ pub fn frame(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div
 
 impl Sidebar {
     pub(super) fn row(&self, row: Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let touch = is_touch(cx);
         let content = match row {
+            Row::Projects => projects_heading(cx),
+            Row::Folder(at) => self.folder(at, cx),
+            Row::Threads(at) => self.threads_heading(at),
+            Row::Path(at) => self.path(at, cx),
+            Row::NoProjects => div()
+                .px(px(10.))
+                .text_color(cx.hush().faint)
+                .child("Projects you add show up here.")
+                .into_any_element(),
             Row::Project(at) => self.project(at, cx),
-            Row::Thread(at, line) => self.thread(at, line, cx),
+            Row::Thread(at, line) if touch => self.thread(at, line, cx),
+            Row::Thread(at, line) => self.line(at, line, cx),
             Row::NoThreads(at) => {
                 let project = at.of(&self.outline).id;
                 h_flex()
                     .id(SharedString::from(format!("no-threads-{project}")))
                     .h_full()
-                    .pl(px(28.))
+                    .pl(px(if touch { 28. } else { 10. }))
                     .text_xs()
                     .text_color(cx.hush().faint)
                     .cursor_pointer()
@@ -242,8 +301,8 @@ impl Sidebar {
             && row.key(self) == self.cursor;
         div()
             .relative()
-            .h(row.height(is_touch(cx)))
-            .px_2()
+            .h(row.height(touch))
+            .px(px(if touch { 8. } else { 12. }))
             .py(px(1.))
             .child(content)
             .when(marked, |this| {
@@ -252,14 +311,163 @@ impl Sidebar {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left(px(7.))
-                        .right(px(7.))
-                        .rounded(cx.theme().radius)
+                        .left(px(if touch { 7. } else { 11. }))
+                        .right(px(if touch { 7. } else { 11. }))
+                        .rounded(px(12.))
                         .border_1()
                         .border_color(cx.theme().ring),
                 )
             })
             .into_any_element()
+    }
+
+    /// A project of the rail.
+    fn folder(&self, at: At, cx: &mut Context<Self>) -> AnyElement {
+        let group = at.of(&self.outline);
+        let (id, name) = (group.id, group.name.clone());
+        let open = self.current_project().is_some_and(|open| open.id == id);
+        let several = self.outline.places.len() > 1;
+        let place = self.outline.place(group.daemon).filter(|_| several);
+        let away = place.filter(|place| place.reach != Reach::Online);
+        let (waiting, working) = (group.waiting(), group.working());
+
+        let mut said = vec![name.to_string()];
+        said.extend(place.map(|place| match place.reach {
+            Reach::Online => format!("On {}", place.name),
+            Reach::Connecting => format!("On {}, reconnecting", place.name),
+            Reach::Offline => format!("On {}, offline", place.name),
+            Reach::Locked => format!("On {}, has to be paired again", place.name),
+        }));
+        said.extend((waiting > 0).then(|| match waiting {
+            1 => "1 thread needs you".to_string(),
+            _ => format!("{waiting} threads need you"),
+        }));
+        said.extend((working > 0).then(|| format!("{working} at work")));
+        let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            manage::project_menu(menu, id, name.clone(), false, cx)
+        };
+        let icon = Icon::new(IconName::Folder);
+        chrome::row(
+            SharedString::from(format!("project-{id}")),
+            icon.size(px(17.)).flex_none(),
+            group.name.clone(),
+            open,
+            cx,
+        )
+        .aria_label(said.join(", "))
+        .when(away.is_some(), |this| this.opacity(0.6))
+        .when(waiting > 0, |this| {
+            this.child(chrome::count(waiting, cx.hush().waiting, cx))
+        })
+        .when(waiting == 0 && working > 0, |this| {
+            this.child(dot(Tone::Working, cx))
+        })
+        .children(place.map(|place| animal(place).size(px(16.))))
+        .tooltip(lines(said))
+        .on_click(cx.listener(move |this, _, _, cx| this.open(Key::Project(id), cx)))
+        .context_menu(menu)
+        .into_any_element()
+    }
+
+    fn threads_heading(&self, at: At) -> AnyElement {
+        let group = at.of(&self.outline);
+        let (id, name) = (group.id, group.name.clone());
+        let hidden = match self.folded.shut {
+            true => format!("Threads ({})", group.threads.len()),
+            false => "Threads".into(),
+        };
+        h_flex()
+            .h_full()
+            .items_end()
+            .pb(px(5.))
+            .pl(px(10.))
+            .child(
+                chrome::section(hidden).child(
+                    div().ml_auto().child(
+                        Button::new("new-thread-in")
+                            .secondary()
+                            .small()
+                            .rounded(px(16.))
+                            .icon(Icon::new(IconName::Plus).size(px(14.)))
+                            .label("New")
+                            .accessibility_label(format!("New thread in {name}"))
+                            .tooltip("New thread in this project")
+                            .on_click(move |_, _, cx| nav::go(Route::NewThreadIn(id), cx)),
+                    ),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn path(&self, at: At, cx: &App) -> AnyElement {
+        let id = at.of(&self.outline).id;
+        let path = cx.fleet().project(id).map(|project| project.path.clone());
+        div()
+            .px(px(10.))
+            .pt(px(14.))
+            .text_xs()
+            .text_color(cx.hush().faint)
+            .child(div().line_clamp(2).children(path))
+            .into_any_element()
+    }
+
+    /// A thread of the rail.
+    fn line(&self, at: At, line: usize, cx: &mut Context<Self>) -> AnyElement {
+        let line = &at.of(&self.outline).threads[line];
+        let (id, title) = (line.id, line.title.clone());
+        let selected = nav::current(cx) == Route::Thread(id);
+        let hover: SharedString = format!("thread-{id}").into();
+        let (words, color) = words(line, cx);
+        let mut said = vec![title.to_string(), words.to_string()];
+        said.extend(line.branch.as_ref().map(|branch| match branch.worktree {
+            true => format!("{}, in a worktree", branch.name),
+            false => branch.name.to_string(),
+        }));
+        said.extend(line.link.as_ref().map(|(_, label)| label.to_string()));
+        // A picture as well as a colour, for who cannot tell the colours apart.
+        let (icon, tone) = match line.status.tone {
+            _ if !line.online => (IconName::MessageSquareOff, None),
+            Tone::Waiting => (IconName::MessageSquareDot, Some(color)),
+            Tone::Failed => (IconName::MessageSquareWarning, Some(color)),
+            _ => (IconName::MessageSquare, None),
+        };
+        let icon = Icon::new(icon).size(px(17.)).flex_none();
+        let working = line.online && line.status.tone == Tone::Working;
+        let menu = {
+            let (title, archived) = (title.clone(), line.archived);
+            move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+                manage::thread_menu(menu, id, title.clone(), archived, cx)
+            }
+        };
+        chrome::row(
+            hover.clone(),
+            icon.when_some(tone, |icon, color| icon.text_color(color)),
+            title.clone(),
+            selected,
+            cx,
+        )
+        .group(hover.clone())
+        .aria_label(format!("{title}, {words}"))
+        .when(working, |this| this.child(dot(Tone::Working, cx)))
+        .child(
+            // It takes no room from the title until it is wanted.
+            div()
+                .absolute()
+                .right(px(5.))
+                .invisible()
+                .group_hover(hover, |this| this.visible())
+                .rounded(px(8.))
+                .bg(cx.hush().raise)
+                .child(
+                    more(format!("More for {title}"), cx.theme().muted_foreground)
+                        .dropdown_menu(menu.clone()),
+                ),
+        )
+        .relative()
+        .tooltip(lines(said))
+        .on_click(move |_, _, cx| nav::go(Route::Thread(id), cx))
+        .context_menu(menu)
+        .into_any_element()
     }
 
     fn project(&self, at: At, cx: &mut Context<Self>) -> AnyElement {
@@ -355,21 +563,21 @@ impl Sidebar {
             .into_any_element()
     }
 
+    /// A thread on a touch screen.
     fn thread(&self, at: At, line: usize, cx: &mut Context<Self>) -> AnyElement {
         let line = &at.of(&self.outline).threads[line];
         let (id, title) = (line.id, line.title.clone());
         let selected = nav::current(cx) == Route::Thread(id);
         let theme = cx.theme();
         let faint = cx.hush().faint;
-        let touch = is_touch(cx);
         // Above all projects, it has to say to which it belongs.
         let project = &at.of(&self.outline).name;
-        let project = (touch && line.needs_you()).then(|| project.clone());
+        let project = line.needs_you().then(|| project.clone());
         let hover: SharedString = format!("thread-{id}").into();
-        let behind = theme.sidebar.blend(match selected {
-            true => theme.list_active,
-            false => theme.list_hover,
-        });
+        let behind = match selected {
+            true => theme.sidebar.blend(theme.list_active),
+            false => theme.sidebar,
+        };
         let (words, color) = words(line, cx);
         let menu = {
             let (title, archived) = (title.clone(), line.archived);
@@ -388,11 +596,7 @@ impl Sidebar {
                 div()
                     .flex_none()
                     .when(!line.online, |this| this.opacity(0.5))
-                    .child(AvatarCluster::new(
-                        &line.faces,
-                        line.agents,
-                        if selected { behind } else { theme.sidebar },
-                    )),
+                    .child(AvatarCluster::new(&line.faces, line.agents, behind)),
             )
             .child(
                 v_flex()
@@ -441,39 +645,11 @@ impl Sidebar {
                             })),
                     ),
             )
-            .when(touch, |this| {
-                let more = more(format!("More for {title}"), faint).for_fingers(cx);
-                this.child(more.dropdown_menu(menu.clone()))
-            })
-            // Over the row, so that it takes no room from the title until it is wanted.
-            .when(!touch, |this| {
-                this.child(
-                    h_flex()
-                        .absolute()
-                        .right_0()
-                        .top_0()
-                        .bottom_0()
-                        .invisible()
-                        .group_hover(hover, |this| this.visible())
-                        // The text fades out under it instead of being cut through a letter.
-                        .child(div().h_full().w(px(20.)).bg(linear_gradient(
-                            90.,
-                            linear_color_stop(behind.opacity(0.), 0.),
-                            linear_color_stop(behind, 1.),
-                        )))
-                        .child(
-                            h_flex()
-                                .h_full()
-                                .pr_1()
-                                .rounded_r(theme.radius)
-                                .bg(behind)
-                                .child(
-                                    more(format!("More for {title}"), faint)
-                                        .dropdown_menu(menu.clone()),
-                                ),
-                        ),
-                )
-            })
+            .child(
+                more(format!("More for {title}"), faint)
+                    .for_fingers(cx)
+                    .dropdown_menu(menu.clone()),
+            )
             .when(title.chars().count() > 24, |this| {
                 let title = title.clone();
                 this.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
@@ -542,6 +718,7 @@ impl Sidebar {
                     .child(
                         div()
                             .line_clamp(2)
+                            .text_ellipsis()
                             .text_color(cx.hush().faint)
                             .child(StyledText::new(hit.snippet.clone()).with_highlights(marks)),
                     ),
@@ -617,6 +794,61 @@ impl Sidebar {
     }
 }
 
+fn projects_heading(cx: &App) -> AnyElement {
+    let button = |id: &'static str, icon, tooltip: &'static str| {
+        let muted = cx.theme().muted_foreground;
+        Button::new(id)
+            .ghost()
+            .small()
+            .icon(Icon::new(icon).size(px(16.)).text_color(muted))
+            .accessibility_label(tooltip)
+    };
+    let find = button("find-thread", IconName::Search, "Search threads")
+        .tooltip_with_action("Search threads", &SearchThreads, None)
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(SearchThreads), cx));
+    let add = button("add-project", IconName::Plus, "Add project")
+        .tooltip("Add a project")
+        .on_click(|_, window, cx| add_project(window, cx));
+    h_flex()
+        .h_full()
+        .items_end()
+        .pb(px(4.))
+        .pl(px(10.))
+        .child(
+            chrome::section("Projects")
+                .child(add)
+                .child(div().ml_auto().child(find)),
+        )
+        .into_any_element()
+}
+
+fn dot(tone: Tone, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .size(px(7.))
+        .rounded_full()
+        .bg(tone.color(cx))
+}
+
+/// A tooltip of several lines, the first one being what it is about.
+fn lines(said: Vec<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let said: Rc<[SharedString]> = said.into_iter().map(Into::into).collect();
+    move |window, cx| {
+        let said = said.clone();
+        Tooltip::element(move |_, cx| {
+            let quiet = cx.theme().muted_foreground;
+            let line = |(at, line): (usize, SharedString)| {
+                div()
+                    .max_w(px(320.))
+                    .when(at > 0, |this| this.text_color(quiet))
+                    .child(line)
+            };
+            v_flex().children(said.iter().cloned().enumerate().map(line))
+        })
+        .build(window, cx)
+    }
+}
+
 fn quiet(words: impl Into<SharedString>, cx: &App) -> AnyElement {
     h_flex()
         .h_full()
@@ -661,7 +893,7 @@ fn words(line: &Line, cx: &App) -> (SharedString, Hsla) {
         Tone::Quiet => cx.hush().faint,
         tone => tone.color(cx),
     };
-    (line.status.words(Timestamp::now()).into(), color)
+    (line.status.words(time::now(cx)).into(), color)
 }
 
 fn branch(branch: &Branch) -> impl IntoElement + use<> {
@@ -713,6 +945,9 @@ fn machine(place: &Place, cx: &App) -> impl IntoElement + use<> {
         .gap(px(4.))
         .text_color(color)
         .child(animal(place).size(px(16.)))
-        .child(div().truncate().child(words))
+        // The rail has room for the project's name only.
+        .when(is_touch(cx) || place.reach != Reach::Online, |this| {
+            this.child(div().truncate().child(words))
+        })
         .tooltip(move |window, cx| Tooltip::new(format!("On {name}")).build(window, cx))
 }

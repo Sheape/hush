@@ -1,10 +1,11 @@
-//! Everything that changes the database.
+//! Committing events to the database.
 
 use crate::{Error, LOG_KEEP, Result, Store, encode, read, usage};
 use hush_core::{
     agent::AgentStatus,
     event::{Event, Sequenced},
     ids::*,
+    state::State,
     time::Timestamp,
     transcript::{Item, ItemBody, ToolStatus},
 };
@@ -18,6 +19,12 @@ use std::{
 const SYNC_EVERY: Duration = Duration::from_secs(1);
 /// Prune in batches, so that most commits do not pay for it.
 const PRUNE_EVERY: u64 = LOG_KEEP / 10;
+
+pub struct Recovery {
+    pub before: State,
+    pub changes: Vec<Sequenced>,
+    pub seq: u64,
+}
 
 impl Store {
     /// Store `events` in order, all or nothing, and return them numbered.
@@ -49,8 +56,10 @@ impl Store {
             logged += u64::from(write(&tx, seq, &mut event)?);
             done.push(Sequenced { seq, event });
         }
-        tx.prepare_cached("UPDATE meta SET seq = ?1")?
-            .execute([seq])?;
+        if !only_text {
+            tx.prepare_cached("UPDATE meta SET seq = ?1")?
+                .execute([seq])?;
+        }
         let prune = self.unpruned + logged >= PRUNE_EVERY;
         if prune {
             prune_log(&tx)?;
@@ -64,19 +73,12 @@ impl Store {
         Ok(done)
     }
 
-    /// Call once when the daemon starts: no harness survived the last one, so
-    /// nothing is running, waiting or streaming any more. Returns the changes as
-    /// ordinary committed events, none if the last daemon left nothing unfinished.
-    ///
-    /// Every open request is closed, since nobody is left to receive the answer.
-    /// Leases and jobs are left to the daemon, which can ask the machines. So are
-    /// orphaned processes: this clears `Agent::process`, so take those from
-    /// [`Store::snapshot`] beforehand.
-    pub fn recover(&mut self) -> Result<Vec<Sequenced>> {
-        let (_, state) = self.snapshot()?;
+    pub fn recover(&mut self) -> Result<Recovery> {
+        let (seq, before) = self.snapshot()?;
         let mut events = vec![];
-        for mut agent in state.agents.into_values() {
+        for agent in before.agents.values() {
             if agent.status.is_active() {
+                let mut agent = agent.clone();
                 agent.status = AgentStatus::Interrupted;
                 agent.activity = None;
                 agent.process = None;
@@ -84,7 +86,7 @@ impl Store {
                 events.push(Event::Agent { agent });
             }
         }
-        events.extend(state.requests.into_values().map(|r| Event::RequestClosed {
+        events.extend(before.requests.values().map(|r| Event::RequestClosed {
             request: r.id,
             thread: r.thread,
         }));
@@ -97,10 +99,16 @@ impl Store {
             }
             events.push(Event::Item { item });
         }
-        self.commit(events)
+        let changes = self.commit(events)?;
+        let seq = changes.last().map_or(seq, |last| last.seq);
+        Ok(Recovery {
+            before,
+            changes,
+            seq,
+        })
     }
 
-    fn set_syncing(&mut self, on: bool) -> Result<()> {
+    pub(crate) fn set_syncing(&mut self, on: bool) -> Result<()> {
         if on != self.syncing {
             let mode = if on { "FULL" } else { "NORMAL" };
             self.conn.pragma_update(None, "synchronous", mode)?;
@@ -202,6 +210,8 @@ fn delete_thread(tx: &Connection, thread: ThreadId) -> Result<()> {
         "DELETE FROM search WHERE rowid IN (SELECT n FROM items WHERE thread = ?1)",
         "DELETE FROM chunks WHERE item IN (SELECT n FROM items WHERE thread = ?1)",
         "DELETE FROM items WHERE thread = ?1",
+        "DELETE FROM pages WHERE thread = ?1",
+        "UPDATE page_media SET expires = 0 WHERE thread = ?1",
         "DELETE FROM entities WHERE event ->> '$.lease.agent' IN
              (SELECT id FROM entities WHERE event ->> '$.agent.thread' = ?1)",
         "DELETE FROM entities WHERE ?1 IN (event ->> '$.thread.id', event ->> '$.agent.thread',
@@ -212,7 +222,7 @@ fn delete_thread(tx: &Connection, thread: ThreadId) -> Result<()> {
     Ok(())
 }
 
-fn thread_exists(tx: &Connection, thread: ThreadId) -> Result<bool> {
+pub(crate) fn thread_exists(tx: &Connection, thread: ThreadId) -> Result<bool> {
     let mut find = tx.prepare_cached("SELECT 1 FROM entities WHERE kind = 'thread' AND id = ?1")?;
     Ok(find.exists([thread.to_string()])?)
 }

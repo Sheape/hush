@@ -121,6 +121,8 @@ impl World {
                 at: Timestamp(1),
                 started_at: None,
                 ended_at: None,
+                reactions: Vec::new(),
+                reply_to: None,
                 streaming,
                 body,
             },
@@ -455,7 +457,7 @@ fn every_client_ends_at_the_same_state() {
                     prop_assert_eq!(&store.id().unwrap(), &id);
                     vec![]
                 }
-                Step::Recover => store.recover().unwrap(),
+                Step::Recover => store.recover().unwrap().changes,
                 Step::Commit(changes) => {
                     let mut events = vec![];
                     for change in changes {
@@ -522,9 +524,15 @@ fn every_client_ends_at_the_same_state() {
             let missed = store.events_since(seq).unwrap().unwrap();
             prop_assert!(missed.iter().all(|e| (seq..=head).contains(&e.seq)));
             prop_assert!(missed.is_sorted_by_key(|e| e.seq));
+            let metadata = store.metadata_since(seq).unwrap().unwrap();
+            let visible = missed.iter().filter(|e| e.event.transcript_thread().is_none());
+            prop_assert!(metadata.iter().eq(visible));
+            let resume = metadata.last().map_or(seq, |e| e.seq);
+            prop_assert_eq!(store.metadata_since(resume).unwrap(), Some(vec![]));
             prop_assert_eq!(fold(state, missed), last.clone(), "from {}", seq);
         }
         prop_assert_eq!(store.events_since(head + 1).unwrap(), None, "from elsewhere");
+        prop_assert_eq!(store.metadata_since(head + 1).unwrap(), None);
     });
 }
 
@@ -796,6 +804,11 @@ fn the_log_is_bounded_and_says_when_it_falls_short() {
         .find(|s| store.events_since(*s).unwrap().is_some())
         .unwrap();
     assert!(head - reach < LOG_KEEP + extra, "{reach} of {head}");
+    assert_eq!(store.metadata_since(reach - 1).unwrap(), None);
+    assert_eq!(
+        store.metadata_since(reach).unwrap(),
+        store.events_since(reach).unwrap()
+    );
 }
 
 #[test]
@@ -820,6 +833,93 @@ fn deltas_do_not_use_up_the_log() {
     store.commit(many).unwrap();
     assert_eq!(store.events_since(0).unwrap(), None);
     assert!(store.events_since(5).unwrap().is_some());
+    assert_eq!(store.metadata_since(0).unwrap().unwrap().len(), 3);
+    assert_eq!(store.metadata_since(3).unwrap(), Some(vec![]));
+    let next = store.commit(vec![w.task()]).unwrap();
+    assert_eq!(store.metadata_since(3).unwrap(), Some(next));
+}
+
+#[test]
+fn the_byte_budget_is_shared_by_whole_items_and_streamed_text() {
+    let w = World::new();
+    let mut store = Store::in_memory().unwrap();
+    store.commit(w.setup()).unwrap();
+    let id = ItemId::new();
+    store
+        .commit(vec![
+            w.text(id, true, "a"),
+            w.delta(id, 1, "日"),
+            w.prompt("b"),
+        ])
+        .unwrap();
+    let all = store.transcript(w.thread, None, 2).unwrap();
+    let bytes: usize = all
+        .iter()
+        .map(|item| serde_json::to_vec(item).unwrap().len())
+        .sum();
+    let (items, complete) = store
+        .transcript_page(w.thread, None, 200, bytes - 1)
+        .unwrap();
+    assert_eq!(items, all[1..]);
+    assert!(!complete);
+    assert_eq!(
+        store.transcript_page(w.thread, None, 200, bytes).unwrap(),
+        (all, true)
+    );
+}
+
+#[test]
+fn transcript_pages_are_contiguous_across_large_items_and_chunks() {
+    const BUDGET: usize = 4 << 20;
+    let w = World::new();
+    let mut store = Store::in_memory().unwrap();
+    store.commit(w.setup()).unwrap();
+    store
+        .commit((0..201).map(|_| w.prompt("small")).collect())
+        .unwrap();
+    let large = ItemId::new();
+    let streamed = ItemId::new();
+    store
+        .commit(vec![
+            w.text(large, true, &"a".repeat(BUDGET)),
+            w.text(streamed, true, "b"),
+            w.delta(streamed, 1, &"\0".repeat(1 << 20)),
+            w.delta(streamed, (1 << 20) + 1, &"c".repeat(3 << 20)),
+            w.prompt("last"),
+        ])
+        .unwrap();
+    let all = store.transcript(w.thread, None, 1000).unwrap();
+    assert_eq!(all.len(), 204);
+    let mut end = all.len();
+    for count in [1, 1, 1, 200, 1] {
+        let before = all.get(end).map(|item| item.id);
+        let (items, complete) = store
+            .transcript_page(w.thread, before, 200, BUDGET)
+            .unwrap();
+        assert_eq!(items.len(), count);
+        assert_eq!(items, all[end - count..end]);
+        end -= count;
+        assert_eq!(complete, end == 0);
+        let frame = hush_protocol::Frame::Reply(hush_protocol::Reply {
+            id: u64::MAX,
+            result: Ok(hush_protocol::Response::Transcript {
+                transcript: Transcript { items },
+                complete,
+            }),
+        });
+        assert!(serde_json::to_vec(&frame).unwrap().len() < 32 << 20);
+    }
+    let (items, complete) = store
+        .transcript_page(w.thread, Some(all[200].id), 200, BUDGET)
+        .unwrap();
+    assert!(complete);
+    assert_eq!(items, all[..200]);
+    assert_eq!(
+        store
+            .transcript_page(w.thread, Some(all[0].id), 200, BUDGET)
+            .unwrap(),
+        (vec![], true)
+    );
 }
 
 #[test]
@@ -856,6 +956,34 @@ fn a_deleted_thread_leaves_search_but_not_the_charts() {
 }
 
 #[test]
+fn pages_stay_out_of_replay_and_are_deleted_with_the_thread() {
+    let mut store = Store::in_memory().unwrap();
+    let gone = World::new();
+    let keep = gone.sibling();
+    let thread = gone.thread;
+    store.commit(gone.setup()).unwrap();
+    store.commit(keep.setup()).unwrap();
+    let before = store.snapshot().unwrap();
+    for w in [&gone, &keep] {
+        store
+            .save_page(w.thread, 0, "Original".into(), None)
+            .unwrap();
+        store
+            .save_page(w.thread, 1, "Edit".into(), Some(w.agent))
+            .unwrap();
+    }
+    assert!(store.events_since(before.0).unwrap().unwrap().is_empty());
+    assert_eq!(store.snapshot().unwrap(), before);
+    store.commit(vec![Event::ThreadDeleted { thread }]).unwrap();
+    store.commit(gone.setup()).unwrap();
+    assert_eq!(store.read_page(thread, None).unwrap(), Default::default());
+    assert_eq!(
+        store.read_page(keep.thread, Some(1)).unwrap().markdown,
+        "Original"
+    );
+}
+
+#[test]
 fn recovery_ends_whatever_was_running() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("hush.db");
@@ -881,10 +1009,13 @@ fn recovery_ends_whatever_was_running() {
     drop(store);
 
     let mut store = Store::open(&path).unwrap();
-    let events = store.recover().unwrap();
+    let recovery = store.recover().unwrap();
+    assert_eq!(recovery.before, before);
+    let events = recovery.changes;
     assert_eq!(events.len(), 4);
     assert_eq!(events[0].seq, seq + 1);
-    let (_, state) = store.snapshot().unwrap();
+    let (after, state) = store.snapshot().unwrap();
+    assert_eq!(recovery.seq, after);
     assert_eq!(state, fold(before.clone(), events));
     assert_eq!(state.agents[&w.agent].status, AgentStatus::Interrupted);
     assert_eq!(state.agents[&w.agent].process, None);
@@ -899,7 +1030,7 @@ fn recovery_ends_whatever_was_running() {
     };
     assert_eq!(tool.status, ToolStatus::Cancelled);
     assert_eq!(store.search("sentence", 9).unwrap().len(), 1);
-    assert_eq!(store.recover().unwrap(), []);
+    assert_eq!(store.recover().unwrap().changes, []);
 }
 
 /// Run `child_process` below in a process of its own.

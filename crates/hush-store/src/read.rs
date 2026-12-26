@@ -29,7 +29,7 @@ impl Store {
             .prepare_cached("SELECT event, kind, id FROM entities ORDER BY rowid")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let (kind, id): (String, String) = (row.get(1)?, row.get(2)?);
+            let (kind, id) = (text(row, 1)?, text(row, 2)?);
             let event: Event = decode(text(row, 0)?, || format!("stored {kind} {id}"))?;
             state
                 .apply(event)
@@ -48,8 +48,7 @@ impl Store {
     /// since event `seq` is included even if nothing else happened, because the
     /// client may have missed some of that text.
     pub fn events_since(&self, seq: u64) -> Result<Option<Vec<Sequenced>>> {
-        let (head, floor) = position(&self.conn)?;
-        if seq < floor || seq > head {
+        if !self.can_resume(seq)? {
             return Ok(None);
         }
         let changed = self
@@ -69,35 +68,60 @@ impl Store {
         }
 
         let mut events = vec![];
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT n, json FROM items WHERE n = ?1")?;
         for (n, seq) in changed {
-            let item = load_item(&self.conn, n)?;
+            let mut rows = stmt.query([n])?;
+            let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            let item = read_item(&self.conn, row)?;
             events.push(Sequenced {
                 seq,
                 event: Event::Item { item },
             });
         }
+        self.read_log(seq, &mut events)?;
+        events.sort_by_key(|e| e.seq);
+        Ok(Some(events))
+    }
+
+    /// Like [`Store::events_since`] for a connection with no open threads. A run of
+    /// item changes leaves the client's last seen sequence unchanged, just as live.
+    pub fn metadata_since(&self, seq: u64) -> Result<Option<Vec<Sequenced>>> {
+        if !self.can_resume(seq)? {
+            return Ok(None);
+        }
+        let mut events = vec![];
+        self.read_log(seq, &mut events)?;
+        Ok(Some(events))
+    }
+
+    fn can_resume(&self, seq: u64) -> Result<bool> {
+        let (head, floor) = position(&self.conn)?;
+        Ok((floor..=head).contains(&seq))
+    }
+
+    fn read_log(&self, seq: u64, events: &mut Vec<Sequenced>) -> Result<()> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT event, seq FROM log WHERE seq > ?1")?;
+            .prepare_cached("SELECT event, seq FROM log WHERE seq > ?1 ORDER BY seq")?;
         let mut rows = stmt.query([seq])?;
         while let Some(row) = rows.next()? {
             let seq = row.get(1)?;
             let event = decode(text(row, 0)?, || format!("logged event {seq}"))?;
             events.push(Sequenced { seq, event });
         }
-        events.sort_by_key(|e| e.seq);
-        Ok(Some(events))
+        Ok(())
     }
 
     pub fn item(&self, thread: ThreadId, id: ItemId) -> Result<Option<Item>> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT n FROM items WHERE thread = ?1 AND id = ?2")?;
+            .prepare_cached("SELECT n, json FROM items WHERE thread = ?1 AND id = ?2")?;
         let mut rows = stmt.query(params![thread.to_string(), id.to_string()])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        load_item(&self.conn, row.get(0)?).map(Some)
+        rows.next()?
+            .map(|row| read_item(&self.conn, row))
+            .transpose()
     }
 
     /// Up to `limit` items of a thread, in id order: the newest ones, or the newest
@@ -108,20 +132,52 @@ impl Store {
         before: Option<ItemId>,
         limit: usize,
     ) -> Result<Vec<Item>> {
-        let mut page = self
-            .conn
-            .prepare_cached(
-                "SELECT n FROM items WHERE thread = ?1 AND (?2 IS NULL OR id < ?2)
-                 ORDER BY id DESC LIMIT ?3",
-            )?
-            .query_map(
-                params![thread.to_string(), before.map(|b| b.to_string()), limit],
-                |r| r.get(0),
-            )?
-            .map(|n| load_item(&self.conn, n?))
-            .collect::<Result<Vec<_>>>()?;
+        Ok(self.transcript_page(thread, before, limit, usize::MAX)?.0)
+    }
+
+    /// Like [`Store::transcript`], with a budget for stored JSON and streamed text.
+    /// Always include the newest eligible item even if it alone exceeds the budget.
+    /// The flag says there is nothing older, even when the page is exactly full.
+    pub fn transcript_page(
+        &self,
+        thread: ThreadId,
+        before: Option<ItemId>,
+        limit: usize,
+        mut bytes: usize,
+    ) -> Result<(Vec<Item>, bool)> {
+        let sql = match before {
+            None => "SELECT n, json FROM items WHERE thread = ?1 ORDER BY id DESC",
+            Some(_) => "SELECT n, json FROM items WHERE thread = ?1 AND id < ?2 ORDER BY id DESC",
+        };
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let thread = thread.to_string();
+        let mut rows = match before {
+            None => stmt.query([&thread])?,
+            Some(id) => stmt.query(params![thread, id.to_string()])?,
+        };
+        if limit == 0 {
+            return Ok((vec![], rows.next()?.is_none()));
+        }
+        let mut page = vec![];
+        let complete = loop {
+            let Some(row) = rows.next()? else { break true };
+            let budget = if page.is_empty() { usize::MAX } else { bytes };
+            let Some((item, size)) = item_within(&self.conn, row, budget)? else {
+                break false;
+            };
+            bytes = bytes.saturating_sub(size);
+            let oldest = item.id;
+            page.push(item);
+            if page.len() == limit || bytes == 0 {
+                // Check the index without fetching the next item's payload.
+                break !self
+                    .conn
+                    .prepare_cached("SELECT 1 FROM items WHERE thread = ?1 AND id < ?2")?
+                    .exists(params![thread, oldest.to_string()])?;
+            }
+        };
         page.reverse();
-        Ok(page)
+        Ok((page, complete))
     }
 
     /// Prompts and finished assistant text containing every word of `text`, best
@@ -177,28 +233,47 @@ pub(crate) fn position(conn: &Connection) -> Result<(u64, u64)> {
 
 /// Items that are streaming or whose tool call is running, oldest first.
 pub(crate) fn open_items(conn: &Connection) -> Result<Vec<Item>> {
-    conn.prepare("SELECT n FROM items WHERE open ORDER BY n")?
-        .query_map([], |r| r.get(0))?
-        .map(|n| load_item(conn, n?))
-        .collect()
+    let mut stmt = conn.prepare("SELECT n, json FROM items WHERE open ORDER BY n")?;
+    let mut rows = stmt.query([])?;
+    let mut items = vec![];
+    while let Some(row) = rows.next()? {
+        items.push(read_item(conn, row)?);
+    }
+    Ok(items)
 }
 
-/// An item with the text streamed since it was last written whole.
-fn load_item(conn: &Connection, n: i64) -> Result<Item> {
-    let mut stmt = conn.prepare_cached("SELECT json FROM items WHERE n = ?1")?;
-    let mut rows = stmt.query([n])?;
-    let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-    let mut item: Item = decode(text(row, 0)?, || format!("stored item number {n}"))?;
+fn read_item(conn: &Connection, row: &rusqlite::Row<'_>) -> Result<Item> {
+    let (item, _) = item_within(conn, row, usize::MAX)?.expect("unlimited item size");
+    Ok(item)
+}
 
+/// An item and its size, including text streamed since it was last written whole.
+fn item_within(
+    conn: &Connection,
+    row: &rusqlite::Row<'_>,
+    budget: usize,
+) -> Result<Option<(Item, usize)>> {
+    let n: i64 = row.get(0)?;
+    let json = text(row, 1)?;
+    let mut size = json.len();
+    if size > budget {
+        return Ok(None);
+    }
+    let mut item: Item = decode(json, || format!("stored item number {n}"))?;
     if let Some(body) = item.body.stream_text_mut() {
         let mut stmt =
             conn.prepare_cached("SELECT text FROM chunks WHERE item = ?1 ORDER BY text_end")?;
         let mut rows = stmt.query([n])?;
         while let Some(row) = rows.next()? {
-            body.push_str(text(row, 0)?);
+            let chunk = text(row, 0)?;
+            size += chunk.len();
+            if size > budget {
+                return Ok(None);
+            }
+            body.push_str(chunk);
         }
     }
-    Ok(item)
+    Ok(Some((item, size)))
 }
 
 /// Borrow a text column, sparing a copy of what can be large.

@@ -124,6 +124,30 @@ async fn limits_show_each_account_once_and_say_what_to_do(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn limits_age_once_a_minute_only_while_visible(cx: &mut TestAppContext) {
+    let window = open(Prefs::default(), demo::views(), cx).await;
+    let age = |cx: &mut TestAppContext| labels("account", window, cx).remove(0);
+    let renders = |cx: &mut TestAppContext| cx.update(|cx| probe::renders("limits", cx));
+    let advance = |seconds, cx: &mut TestAppContext| {
+        cx.executor().advance_clock(Duration::from_secs(seconds));
+        cx.run_until_parked();
+    };
+    assert!(age(cx).contains("Read 2m ago"));
+    let before = renders(cx);
+    advance(59, cx);
+    assert_eq!(renders(cx), before);
+    advance(1, cx);
+    assert_eq!(renders(cx), before + 1);
+    assert!(age(cx).contains("Read 3m ago"));
+    press("c", window, cx);
+    let hidden = renders(cx);
+    advance(120, cx);
+    assert_eq!(renders(cx), hidden);
+    press("l", window, cx);
+    assert!(age(cx).contains("Read 5m ago"));
+}
+
+#[gpui_kit::test]
 async fn percentages_come_from_the_newest_reading_alone(cx: &mut TestAppContext) {
     let mut views = demo::views();
     // One machine read last, but was told neither the plan nor about banked resets.
@@ -329,7 +353,6 @@ fn renders(views: &[&'static str], cx: &mut TestAppContext) -> Vec<usize> {
 
 #[gpui_kit::test]
 async fn nothing_repaints_unless_it_changed(cx: &mut TestAppContext) {
-    crate::support::far_from_the_minute(30);
     let window = open(Prefs::default(), demo::views(), cx).await;
     let views = ["usage", "limits", "spending", "usage_chart"];
     // Agents write and machines report, but nothing is spent.

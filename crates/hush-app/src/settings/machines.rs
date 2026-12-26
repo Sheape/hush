@@ -2,7 +2,8 @@
 
 use super::heading;
 use crate::{
-    fleet::{self, Daemon, DaemonId, FleetExt as _, NOT_TOLD, Status, Topic},
+    fleet::{self, Daemon, DaemonId, FleetExt as _, Status, Topic},
+    fleet_view::disconnect,
     theme::ActiveHush as _,
     ui::{Answers as _, ForFingers as _, Mascot, MascotKind, Mood},
 };
@@ -175,32 +176,6 @@ fn rename(daemon: DaemonId, machine: MachineId, name: String, window: &mut Windo
                     accepts_jobs: None,
                 };
                 cx.send(daemon, request);
-                true
-            })
-    });
-}
-
-fn disconnect(daemon: DaemonId, name: &str, window: &mut Window, cx: &mut App) {
-    let title = format!("Disconnect {name}?");
-    let reached = cx
-        .daemons()
-        .read(cx)
-        .get(daemon)
-        .is_some_and(|d| d.is_online());
-    let mut what = "Its threads leave this app. Its agents keep working there. To connect again \
-                    you need a new pairing code."
-        .to_string();
-    if !reached {
-        what += NOT_TOLD;
-    }
-    window.open_alert_dialog(cx, move |alert, _, cx| {
-        alert
-            .title(title.clone())
-            .description(what.clone())
-            .answers("Cancel", "Disconnect", ButtonVariant::Danger, cx)
-            .on_ok(move |_, _, cx| {
-                cx.daemons()
-                    .update(cx, |daemons, cx| daemons.forget(daemon, cx));
                 true
             })
     });

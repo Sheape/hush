@@ -1,5 +1,4 @@
-//! Catppuccin Mocha and Latte, the embedded fonts, and the colours that mean
-//! something in hush.
+//! Ink and Latte, the embedded fonts, and the colours that mean something in hush.
 
 use crate::{prefs, ui::Touch};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
@@ -9,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, rc::Rc};
 
 const FONTS: [&[u8]; 5] = [
-    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
-    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
-    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexSans-Italic.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
 ];
 
@@ -122,7 +121,7 @@ fn fit_text(cx: &mut App) {
     // A phone is held further away than its pixels are made for.
     let touch = cx
         .try_global::<Touch>()
-        .map(|touch| touch.text_scale * 1.15);
+        .map(|touch| touch.text_scale * 1.08);
     let scale = text_size(cx).scale() * touch.unwrap_or(1.);
     let sized = |name: &str, cx: &App| {
         let mut theme = (*ThemeRegistry::global(cx).themes()[name]).clone();
@@ -131,7 +130,7 @@ fn fit_text(cx: &mut App) {
         }
         Rc::new(theme)
     };
-    let (light, dark) = (sized("Hush Latte", cx), sized("Hush Mocha", cx));
+    let (light, dark) = (sized("Hush Latte", cx), sized("Hush Ink", cx));
     let theme = Theme::global_mut(cx);
     theme.light_theme = light;
     theme.dark_theme = dark;
@@ -190,6 +189,22 @@ pub struct HushColors {
     /// To tell apart things that have no colour of their own, such as the agents that
     /// hold cores. Never green, yellow or red, which mean a status.
     pub accents: [Hsla; 8],
+    /// What stands on the page: a card, a field, a floating control.
+    pub card: Hsla,
+    /// Buttons, and what stands on a card.
+    pub raise: Hsla,
+    pub raise_hover: Hsla,
+    /// Under the pointer.
+    pub wash: Hsla,
+    pub wash_strong: Hsla,
+    /// The user's own words, with `paper_ink` on it.
+    pub paper: Hsla,
+    pub paper_ink: Hsla,
+    /// The second light on the page, across from the primary colour.
+    pub second: Hsla,
+    /// Light on the upper edge of glass, and the rim around it.
+    pub gleam: Hsla,
+    pub rim: Hsla,
 }
 
 /// `cx.hush()` beside the kit's `cx.theme()`.
@@ -204,20 +219,30 @@ impl ActiveHush for App {
         let c = |hex: u32| Hsla::from(rgb(hex));
         if self.theme().is_dark() {
             HushColors {
-                working: c(0xa6e3a1),
-                waiting: c(0xf9e2af),
-                failed: c(0xf38ba8),
-                done: c(0x89b4fa),
-                idle: c(0x6c7086),
-                load: [c(0x585b70), c(0xa6e3a1), c(0xf38ba8)],
-                added: c(0xa6e3a1),
-                removed: c(0xf38ba8),
-                faint: c(0x7f849c),
-                hairline: c(0x313244),
+                working: c(0x8ed9c0),
+                waiting: c(0xebc98b),
+                failed: c(0xffa99f),
+                done: c(0x9fc9ff),
+                idle: c(0x7b808b),
+                load: [c(0x4d5059), c(0x8ed9c0), c(0xffa99f)],
+                added: c(0x8ed9c0),
+                removed: c(0xffa99f),
+                faint: c(0xaaafb9),
+                hairline: c(0x25272d),
                 accents: [
-                    0xcba6f7, 0x89b4fa, 0x94e2d5, 0xfab387, 0xf5c2e7, 0x74c7ec, 0xb4befe, 0xf2cdcd,
+                    0xd5c9e0, 0x9fc9ff, 0xb9d3cd, 0xd6a596, 0xe6c3bb, 0xb5c6d6, 0xc6d2b2, 0xcfcfcf,
                 ]
                 .map(c),
+                card: c(0x191a1e),
+                raise: c(0x25272d),
+                raise_hover: c(0x35373e),
+                wash: c(0xf2f3f6).opacity(0.09),
+                wash_strong: c(0xf2f3f6).opacity(0.16),
+                paper: c(0xe1e5f0),
+                paper_ink: c(0x181b21),
+                second: c(0xd5c9e0),
+                gleam: white().opacity(0.19),
+                rim: c(0xf2f3f6).opacity(0.13),
             }
         } else {
             HushColors {
@@ -235,6 +260,16 @@ impl ActiveHush for App {
                     0x8839ef, 0x1e66f5, 0x179299, 0xfe640b, 0xea76cb, 0x209fb5, 0x7287fd, 0xdd7878,
                 ]
                 .map(c),
+                card: c(0xf9fafc),
+                raise: c(0xdce0e8),
+                raise_hover: c(0xccd0da),
+                wash: c(0x4c4f69).opacity(0.08),
+                wash_strong: c(0x4c4f69).opacity(0.15),
+                paper: c(0x4c4f69),
+                paper_ink: c(0xeff1f5),
+                second: c(0xea76cb),
+                gleam: white().opacity(0.9),
+                rim: c(0x4c4f69).opacity(0.16),
             }
         }
     }

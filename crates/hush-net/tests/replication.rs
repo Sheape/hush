@@ -443,6 +443,30 @@ fn uuid_of(n: u128) -> uuid::Uuid {
 }
 
 #[tokio::test]
+async fn only_the_last_watch_closes_job_output() {
+    let f = Fixture::new().await;
+    let client = f.connect().await;
+    let job = JobId::new();
+    let first = client.follow_job(job);
+    let mut second = client.follow_job(job);
+    second.ready().await.unwrap();
+    drop(first);
+    // A subsequent call has reached the daemon, so any close has too.
+    client.call(Request::GetManifest).await.unwrap();
+    assert!(f.hub.run(move |hub| hub.following(job)).await);
+    drop(second);
+    client.call(Request::GetManifest).await.unwrap();
+    assert!(!f.hub.run(move |hub| hub.following(job)).await);
+    assert!(!client.view().logs.contains_key(&job));
+
+    f.hub.post(move |hub| hub.print(job, "début\n"));
+    let mut reopened = client.follow_job(job);
+    reopened.ready().await.unwrap();
+    assert_eq!(client.view().logs[&job].text, "début\n");
+    assert!(f.hub.run(move |hub| hub.following(job)).await);
+}
+
+#[tokio::test]
 async fn samples_and_job_output_continue_after_a_reconnect() {
     let f = Fixture::new().await;
     let client = f.connect().await;

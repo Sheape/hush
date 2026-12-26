@@ -1,11 +1,17 @@
 //! What a thread is about: its title, how its agents work together, where, and the
 //! issues and pull requests it belongs to.
 
-use super::{AddLink, Focused, RenameThread, StopEverything, forms, is_active, stop_everything};
+use super::{
+    AddLink, Focused, RenameThread, ShowChat, ShowMap, ShowPage, StopEverything, View, forms,
+    is_active, stop_everything,
+};
 use crate::{
     fleet::{self, FleetExt as _, Topic},
+    nav::OpenNewThread,
     probe,
-    ui::{Chip, FINGER, ForFingers as _, is_touch, menu_item, open_link},
+    shell::chrome::{Glass as _, Look, icon_button, tab},
+    theme::ActiveHush as _,
+    ui::{FINGER, ForFingers as _, is_touch, menu_item, open_link},
 };
 use gpui_kit::{
     assets::IconName,
@@ -25,20 +31,27 @@ use hush_core::{
     agent::Checkout,
     ids::ThreadId,
     orchestration::Orchestration,
-    project::{Link, LinkKind},
+    project::{Link, LinkKind, Thread},
+    transcript::ItemBody,
 };
 use hush_protocol::Request;
 
 /// Fixed, so that nothing below moves when links come and go.
-pub const HEIGHT: f32 = 68.;
+pub const HEIGHT: f32 = 62.;
+/// Below this, the tabs are only their icons.
+const NARROW: Pixels = px(620.);
 
 pub struct Header {
     thread: ThreadId,
     focused: Entity<Focused>,
     chips: ScrollHandle,
+    /// Of the tabs, for the arrow keys.
+    tabs: [FocusHandle; 3],
+    /// Answers that came while the user looked at something else.
+    unread: usize,
     /// While the title is being changed.
     title: Option<(Entity<InputState>, Subscription)>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Header {
@@ -47,12 +60,137 @@ impl Header {
             thread,
             title: None,
             chips: ScrollHandle::new(),
+            tabs: [0; 3].map(|_| cx.focus_handle().tab_stop(true)),
+            unread: 0,
             _subscriptions: [
                 fleet::repaint_on([Topic::Threads, Topic::Agents, Topic::Status], cx),
-                cx.observe(&focused, |_, _, cx| cx.notify()),
+                cx.observe(&focused, |this, _, cx| {
+                    this.unread = this.count_unread(cx);
+                    cx.notify();
+                }),
+                fleet::on_change([Topic::Transcript(thread)], cx, |this, _, cx| {
+                    let unread = this.count_unread(cx);
+                    if this.unread != unread {
+                        this.unread = unread;
+                        cx.notify();
+                    }
+                }),
             ],
             focused,
         }
+    }
+
+    fn count_unread(&self, cx: &App) -> usize {
+        let focused = self.focused.read(cx);
+        if focused.view == View::Chat {
+            return 0;
+        }
+        let fleet = cx.fleet();
+        let Some(transcript) = fleet.transcript(self.thread) else {
+            return 0;
+        };
+        let new = transcript.items.iter().rev();
+        new.take_while(|item| Some(item.id) > focused.read_to)
+            .filter(|item| matches!(item.body, ItemBody::Text { .. }) && !item.streaming)
+            .count()
+    }
+
+    fn tabs(
+        &self,
+        narrow: bool,
+        working: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let now = self.focused.read(cx).view;
+        let note = |n: usize| {
+            let shown = (n > 0).then(|| n.to_string());
+            shown.map(|n| div().text_size(rems(0.8125)).opacity(0.75).child(n))
+        };
+        let words = |n: usize, what: &str| match n {
+            0 => String::new(),
+            n => format!(", {n} {what}"),
+        };
+        let tab = |at: usize, id, icon, label: &'static str, view, note, more: String| {
+            let on = now == view;
+            let icon = Icon::new(icon).size(px(16.));
+            tab(id, icon, label, !narrow, on, Look::Solid, cx)
+                .role(Role::Tab)
+                .aria_label(format!("{label}{more}"))
+                .track_focus(&self.tabs[at])
+                .children(note)
+                // Without words it has a tooltip already.
+                .when(!narrow, |this| {
+                    this.tooltip(move |window, cx| {
+                        let tip = match view {
+                            View::Chat => Tooltip::new("What was said").action(&ShowChat, None),
+                            View::Map => Tooltip::new("Who works for whom").action(&ShowMap, None),
+                            View::Page => {
+                                Tooltip::new("The page of this thread").action(&ShowPage, None)
+                            }
+                        };
+                        tip.build(window, cx)
+                    })
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.show(view, cx)))
+        };
+        let (new, busy) = (words(self.unread, "new"), words(working, "working"));
+        h_flex()
+            .id("views")
+            .test_support()
+            .role(Role::TabList)
+            .aria_label("How to look at this thread")
+            .flex_none()
+            .p(px(4.))
+            .gap(px(2.))
+            .glass_bar(cx)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let by = match event.keystroke.key.as_str() {
+                    _ if event.keystroke.modifiers.modified() => return,
+                    "left" => 2,
+                    "right" => 1,
+                    _ => return,
+                };
+                let views = [View::Chat, View::Map, View::Page];
+                let now = this.focused.read(cx).view;
+                let at = views.iter().position(|view| *view == now).unwrap_or(0);
+                let to = (at + by) % views.len();
+                this.show(views[to], cx);
+                this.tabs[to].focus(window, cx);
+                cx.stop_propagation();
+            }))
+            .child(tab(
+                0,
+                "view-chat",
+                IconName::MessageSquare,
+                "Chat",
+                View::Chat,
+                note(self.unread),
+                new,
+            ))
+            .child(tab(
+                1,
+                "view-map",
+                IconName::Waypoints,
+                "Map",
+                View::Map,
+                note(working),
+                busy,
+            ))
+            .child(tab(
+                2,
+                "view-page",
+                IconName::FileText,
+                "Page",
+                View::Page,
+                None,
+                String::new(),
+            ))
+    }
+
+    fn show(&self, view: View, cx: &mut Context<Self>) {
+        let thread = self.thread;
+        self.focused
+            .update(cx, |focused, cx| focused.show(view, thread, cx));
     }
 
     /// Let the user change the title in place.
@@ -122,13 +260,13 @@ impl Header {
             .px(px(6.))
             .map(|this| match is_touch(cx) {
                 true => this.h(FINGER).line_height(FINGER - px(2.)),
-                false => this.h(px(26.)).line_height(px(24.)),
+                false => this.h(px(28.)).line_height(px(26.)),
             })
             .truncate()
             .rounded(cx.theme().radius)
             .border_1()
             .border_color(transparent_black())
-            .text_size(px(15.))
+            .text_size(rems(if is_touch(cx) { 0.9375 } else { 1.125 }))
             .font_semibold()
             .cursor_text()
             .hover(|this| this.bg(cx.theme().list_hover))
@@ -167,12 +305,28 @@ pub fn place(checkout: &Checkout, folder: &str) -> AnyElement {
     let branch = checkout.branch.clone();
     let name = branch.unwrap_or_else(|| "Detached".into());
     let tooltip = format!("{what} {name} in {folder}");
-    div()
-        .id("place")
-        .flex_none()
-        .child(Chip::new(name).icon(icon))
+    quiet("place")
+        .gap(px(5.))
+        .child(Icon::new(icon).size(px(13.)).flex_none())
+        .child(name)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .into_any_element()
+}
+
+/// Something about the thread that is only there to be read.
+fn quiet(id: &'static str) -> Stateful<Div> {
+    h_flex().flex_none().text_size(rems(0.8)).id(id)
+}
+
+/// How its agents work together, and how far a review has come.
+fn mode(thread: &Thread) -> String {
+    let mode = &thread.orchestration;
+    match (mode, &thread.run) {
+        (Orchestration::ReviewLoop { max_rounds, .. }, Some(run)) => {
+            format!("{}, round {} of {max_rounds}", mode.label(), run.round)
+        }
+        _ => mode.label().to_string(),
+    }
 }
 
 /// A link opens in the browser. Its menu changes it.
@@ -190,8 +344,8 @@ fn link(at: usize, link: &Link, thread: ThreadId, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
         .h(height)
-        .rounded(px(5.))
-        .bg(theme.muted)
+        .rounded(px(7.))
+        .bg(cx.hush().wash)
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(
@@ -288,6 +442,20 @@ fn fades(chips: &ScrollHandle, background: Hsla) -> impl IntoElement + use<> {
 impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::rendered("header", cx);
+        if is_touch(cx) {
+            return self.contents(None, cx);
+        }
+        let view = cx.entity();
+        container_query(move |size, _, cx| {
+            view.update(cx, |this, cx| this.contents(Some(size.width), cx))
+        })
+        .into_any_element()
+    }
+}
+
+impl Header {
+    /// `width` is that of a window. A small screen has no other ways to look at a thread.
+    fn contents(&mut self, width: Option<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let id = self.thread;
         let (title, chips, running) = {
             let cx: &App = cx;
@@ -297,16 +465,14 @@ impl Render for Header {
             };
             let why = explain(&thread.orchestration);
             let mut chips = vec![
-                div()
-                    .id("mode")
-                    .flex_none()
-                    .child(Chip::new(thread.orchestration.label()))
+                quiet("mode")
+                    .child(mode(&thread))
                     .tooltip(move |window, cx| Tooltip::new(why).build(window, cx))
                     .into_any_element(),
             ];
             let lanes = matches!(thread.orchestration, Orchestration::Lanes { .. });
             // Each lane has its own, shown above it.
-            let agent = (!lanes).then(|| self.focused.read(cx).agent.unwrap_or(thread.lead));
+            let agent = (!lanes).then(|| self.focused.read(cx).recipient(thread.lead));
             if let Some(agent) = agent.and_then(|id| fleet.agent(id))
                 && let Some(checkout) = &agent.checkout
             {
@@ -317,71 +483,97 @@ impl Render for Header {
             let running = fleet.thread_agents(id).filter(is_active).count();
             (thread.title.clone(), chips, running)
         };
-        let alone = chips.len() < 3;
-        v_flex()
-            .w_full()
-            .when(!is_touch(cx), |this| this.h_full())
-            .justify_center()
-            .gap(px(3.))
-            .px_4()
+        let stop = (running > 0).then(|| {
+            let label = if running == 1 { "Stop" } else { "Stop all" };
+            let small = width.is_some_and(|width| width < NARROW);
+            Button::new("stop")
+                .ghost()
+                .small()
+                .for_fingers(cx)
+                .flex_none()
+                .rounded(px(16.))
+                .icon(IconName::CircleStop)
+                .accessibility_label(label)
+                .when(!small, |this| this.label(label))
+                .tooltip_with_action(
+                    "Interrupt every agent of this thread",
+                    &StopEverything,
+                    None,
+                )
+                .on_click(move |_, window, cx| stop_everything(id, window, cx))
+        });
+        let about = self.about(chips, cx);
+        let title = self.title(title, cx);
+        let Some(width) = width else {
+            let top = h_flex().min_h(px(28.)).gap_2().justify_between();
+            return v_flex()
+                .w_full()
+                .justify_center()
+                .gap(px(3.))
+                .px_4()
+                .child(top.child(title).children(stop))
+                .child(about)
+                .into_any_element();
+        };
+        let another = icon_button(
+            "another-thread",
+            IconName::Plus,
+            "New thread",
+            OpenNewThread,
+            cx,
+        );
+        h_flex()
+            .size_full()
+            .pl(px(28.))
+            .pr(px(20.))
+            .gap(px(10.))
             .child(
-                h_flex()
-                    .min_h(px(28.))
-                    .gap_2()
-                    .justify_between()
-                    .child(self.title(title, cx))
-                    .when(running > 0, |this| {
-                        let label = if running == 1 { "Stop" } else { "Stop all" };
-                        this.child(
-                            Button::new("stop")
-                                .outline()
-                                .small()
-                                .for_fingers(cx)
-                                .flex_none()
-                                .icon(IconName::CircleStop)
-                                .label(label)
-                                .tooltip_with_action(
-                                    "Interrupt every agent of this thread",
-                                    &StopEverything,
-                                    None,
-                                )
-                                .on_click(move |_, window, cx| stop_everything(id, window, cx)),
-                        )
-                    }),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(h_flex().min_w_0().child(title))
+                    .child(about),
             )
-            .child(
-                h_flex()
-                    .min_h(px(22.))
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .relative()
-                            .min_w_0()
-                            .child(
-                                h_flex()
-                                    .id("about")
-                                    .test_support()
-                                    .gap(px(6.))
-                                    .overflow_x_scroll()
-                                    .track_scroll(&self.chips)
-                                    .children(chips),
-                            )
-                            .child(fades(&self.chips, cx.theme().background)),
-                    )
-                    .child(
-                        Button::new("add-link")
-                            .ghost()
-                            .xsmall()
-                            .for_fingers(cx)
-                            .flex_none()
-                            .icon(IconName::Plus)
-                            .accessibility_label("Link an issue or pull request")
-                            // Say what it is for until there is an example beside it.
-                            .when(alone, |this| this.label("Link"))
-                            .tooltip_with_action("Link an issue or pull request", &AddLink, None)
-                            .on_click(move |_, window, cx| forms::link(id, None, window, cx)),
-                    ),
-            )
+            .children(stop)
+            .child(self.tabs(width < NARROW, running, cx))
+            .child(another)
             .into_any_element()
+    }
+
+    fn about(&self, chips: Vec<AnyElement>, cx: &App) -> Div {
+        let (id, alone) = (self.thread, chips.len() < 3);
+        h_flex()
+            .min_h(px(22.))
+            .min_w_0()
+            .gap(px(8.))
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                div()
+                    .relative()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .id("about")
+                            .test_support()
+                            .gap(px(12.))
+                            .overflow_x_scroll()
+                            .track_scroll(&self.chips)
+                            .children(chips),
+                    )
+                    .child(fades(&self.chips, cx.theme().background)),
+            )
+            .child(
+                Button::new("add-link")
+                    .ghost()
+                    .xsmall()
+                    .for_fingers(cx)
+                    .flex_none()
+                    .icon(IconName::Plus)
+                    .accessibility_label("Link an issue or pull request")
+                    // Say what it is for until there is an example beside it.
+                    .when(alone, |this| this.label("Link"))
+                    .tooltip_with_action("Link an issue or pull request", &AddLink, None)
+                    .on_click(move |_, window, cx| forms::link(id, None, window, cx)),
+            )
     }
 }

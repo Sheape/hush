@@ -1,13 +1,11 @@
 //! The app on made-up data, without a window on screen.
 //! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
 
-mod support;
-
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions,
     component::ActiveTheme as _,
     px, size,
-    test::{TestAppContextExt as _, TestWindowExt as _},
+    test::{TestAppContextExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 use hush_app::{
     demo,
@@ -24,7 +22,7 @@ async fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
     let opened = cx.update(|cx| {
         hush_app::init(Prefs::default(), cx);
         demo::install(cx);
-        let bounds = Bounds::new(Point::default(), size(px(1280.), px(800.)));
+        let bounds = Bounds::new(Point::default(), size(px(1280.), px(900.)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
@@ -148,7 +146,6 @@ fn renders_in(time: Duration, views: &[&'static str], cx: &mut TestAppContext) -
 
 #[gpui_kit::test]
 async fn updates_wake_only_what_shows_them(cx: &mut TestAppContext) {
-    support::far_from_the_minute(20);
     let window = open(cx).await;
     cx.update(demo::play);
 
@@ -162,16 +159,31 @@ async fn updates_wake_only_what_shows_them(cx: &mut TestAppContext) {
 
     // Ten agents write into the thread on screen, and machines still report.
     go("busy", window, cx);
-    let views = [
-        "transcript",
-        "sidebar",
-        "title_bar",
-        "side_panel",
-        "core_grid",
-    ];
+    let views = ["transcript", "sidebar", "title_bar", "core_grid"];
     let renders = renders_in(Duration::from_secs(4), &views, cx);
     assert!(renders[0] >= 40, "{renders:?}");
-    assert_eq!(renders[1..], [0; 4]);
+    assert_eq!(renders[1..], [0; 3]);
+
+    // The panel beside them says how many cores are idle, and draws only when that changes.
+    let idle = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.update_window(window, |_, window, _| {
+            let labels = window.elements().into_iter();
+            let labels = labels.filter_map(|e| e.label().map(|label| label.to_string()));
+            labels.filter(|l| l.contains("cores idle")).collect()
+        })
+        .unwrap()
+    };
+    let panel = |cx: &mut TestAppContext| cx.update(|cx| probe::renders("side_panel", cx));
+    let (before, mut said, mut changes) = (panel(cx), idle(cx), 0);
+    assert!(!said.is_empty());
+    for _ in 0..80 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        let now = idle(cx);
+        changes += usize::from(now != said);
+        said = now;
+    }
+    assert_eq!(panel(cx) - before, changes, "{said:?}");
 }
 
 #[gpui_kit::test]

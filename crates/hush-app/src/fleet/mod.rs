@@ -8,11 +8,13 @@
 //!   keep transcripts, samples and job output coming while their guard lives.
 
 mod local;
-mod read;
+mod merged_state;
+mod removal;
 mod secrets;
 
 pub use hush_net::client::{Changes, Status, Topic};
-pub use read::{Capacity, Fleet, Of};
+pub use merged_state::{Capacity, Fleet, Of};
+pub(crate) use removal::Removal;
 pub use secrets::{Keeper, Secrets};
 
 use crate::{
@@ -42,9 +44,6 @@ use tokio::runtime::Runtime;
 const PACE: Duration = Duration::from_millis(16);
 /// How long a daemon gets to hear that this device leaves it.
 const UNPAIR: Duration = Duration::from_secs(5);
-/// Said before [`Daemons::forget`] when the daemon will not hear of it.
-pub(crate) const NOT_TOLD: &str =
-    " It cannot be reached now, so also remove this device there with `hush devices`.";
 
 /// One daemon, for as long as the app runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

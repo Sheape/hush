@@ -6,10 +6,14 @@ mod fleet;
 mod harnesses;
 mod jobs;
 mod modes;
+mod page_media;
+mod page_tools;
 mod session;
 mod sync;
 mod tools;
 mod turns;
+mod watch;
+mod workspaces;
 
 use hush_core::{
     agent::{Agent, AgentOrigin, AgentStatus},
@@ -24,8 +28,7 @@ use hush_core::{
 use hush_fleet::cores::{Scope, Scopes};
 use hush_harness::{Command, Harness, HarnessError};
 use hush_protocol::*;
-use hush_store::Store;
-use modes::user as turns_user;
+use hush_store::{Recovery, Store};
 use session::Live;
 use std::{
     collections::{HashMap, HashSet},
@@ -38,6 +41,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
+use turns::Turn;
 
 /// Facts about the machine and installation the daemon runs in.
 #[derive(Debug, Clone)]
@@ -118,6 +122,7 @@ struct Client {
 pub struct Hub {
     store: Store,
     state: State,
+    seq: u64,
     run: DaemonRun,
     host: Host,
     harnesses: HashMap<HarnessKind, Arc<dyn Harness>>,
@@ -137,9 +142,11 @@ pub struct Hub {
     ending: HashMap<AgentId, JoinHandle<()>>,
     fleet: fleet::Fleet,
     jobs: jobs::Jobs,
+    media: page_media::Media,
     config: sync::Config,
     next_session: u64,
     checks: harnesses::Checks,
+    watches: watch::Watches,
     /// Held by every session's task, to wait for them when shutting down.
     sessions: mpsc::Sender<()>,
     all_ended: mpsc::Receiver<()>,
@@ -163,14 +170,29 @@ impl Hub {
         inbox: mpsc::UnboundedSender<Msg>,
         tasks: Handle,
     ) -> Result<Self, hush_store::Error> {
-        let (_, before) = store.snapshot()?;
-        store.recover()?;
+        let Recovery {
+            before: mut state,
+            changes,
+            seq,
+        } = store.recover()?;
+        let (watches, pause) = watch::Watches::restore(&state);
+        let abandoned: Vec<_> = state
+            .agents
+            .values()
+            .filter(|a| {
+                a.process.is_some() || (a.status.is_active() && a.origin == AgentOrigin::Delegated)
+            })
+            .cloned()
+            .collect();
+        for change in changes {
+            state.apply(change.event).expect("recovery has no deltas");
+        }
         let run = DaemonRun(uuid::Uuid::new_v4().simple().to_string());
-        let (_, state) = store.snapshot()?;
         let (sessions, all_ended) = mpsc::channel(1);
         let mut hub = Self {
             store,
             state,
+            seq,
             run,
             host,
             harnesses: harnesses.into_iter().map(|h| (h.kind(), h)).collect(),
@@ -186,14 +208,20 @@ impl Hub {
             ending: HashMap::new(),
             fleet: Default::default(),
             jobs: Default::default(),
+            media: Default::default(),
             config: Default::default(),
             next_session: 0,
             checks: Default::default(),
+            watches,
             sessions,
             all_ended,
             broken: None,
         };
-        hub.pick_up(before);
+        for thread in pause {
+            hub.halt_watch(thread);
+        }
+        hub.pick_up(abandoned);
+        hub.collect_page_media(true);
         hub.introduce();
         hub.state
             .projects
@@ -223,8 +251,8 @@ impl Hub {
     }
 
     /// Clean up after a daemon that did not shut down properly.
-    fn pick_up(&mut self, before: State) {
-        for agent in before.agents.into_values() {
+    fn pick_up(&mut self, abandoned: Vec<Agent>) {
+        for agent in abandoned {
             if let Some(p) = agent.process {
                 self.edit_agent(agent.id, |a| a.process = None);
                 let (scopes, scope) = (self.host.scopes.clone(), Scope::agent(agent.id));
@@ -295,7 +323,7 @@ impl Hub {
                 self.clients.insert(conn, client);
                 let _ = reply.send(sync);
             }
-            Msg::Disconnect { conn } => drop(self.clients.remove(&conn)),
+            Msg::Disconnect { conn } => self.disconnect(conn),
             Msg::Call {
                 conn,
                 caller,
@@ -312,7 +340,13 @@ impl Hub {
                 agent,
                 session,
                 event,
-            } => self.harness_event(agent, session, event),
+            } => {
+                let streaming = matches!(event, hush_harness::Event::Delta { .. });
+                self.harness_event(agent, session, event);
+                if streaming {
+                    return;
+                }
+            }
             Msg::Then(work) => work(self),
             Msg::Harnesses(found) => self.set_harnesses(found),
             Msg::Tick => self.tick(),
@@ -329,18 +363,16 @@ impl Hub {
             return Sync::None;
         }
         if let Some((_, seq)) = resume.filter(|(run, _)| *run == self.run) {
-            match self.store.events_since(seq) {
+            // Watches start afresh on this connection, each with its own page.
+            match self.store.metadata_since(seq) {
                 Ok(Some(events)) => return Sync::Missed { events },
                 Ok(None) => {}
                 Err(e) => self.fail(e),
             }
         }
-        match self.store.snapshot() {
-            Ok((seq, state)) => Sync::Snapshot { seq, state },
-            Err(e) => {
-                self.fail(e);
-                Sync::None
-            }
+        Sync::Snapshot {
+            seq: self.seq,
+            state: self.state.clone(),
         }
     }
 
@@ -353,28 +385,44 @@ impl Hub {
             Err(e) => return self.fail(e),
         };
         for sequenced in stored {
-            // Transcripts are not kept in memory, so there is nothing to diverge.
-            let _ = self.state.apply(sequenced.event.clone());
+            if let Event::ThreadDeleted { thread } = &sequenced.event {
+                self.drop_thread_media(*thread);
+            }
+            self.seq = sequenced.seq;
             let thread = sequenced.event.transcript_thread();
+            if thread.is_none() {
+                self.state
+                    .apply(sequenced.event.clone())
+                    .expect("metadata has no deltas");
+            }
             let push = match sequenced.event {
                 event @ Event::ItemDelta { .. } => Push::Delta { event },
                 _ => Push::Event(sequenced),
             };
-            self.push(push, thread);
+            self.push(push, thread, None);
         }
     }
 
     /// Send to every user connection, or only to those with `thread` open.
-    fn push(&mut self, push: Push, thread: Option<ThreadId>) {
-        self.clients.retain(|_, client| {
-            if client.caller != Caller::User || thread.is_some_and(|t| !client.threads.contains(&t))
-            {
-                return true;
-            }
-            // A client too slow to keep up is dropped. It reconnects and catches up
-            // from its last seq, which costs less than an unbounded queue.
-            client.pushes.try_send(push.clone()).is_ok()
+    fn push(&mut self, push: Push, thread: Option<ThreadId>, except: Option<ConnId>) {
+        let mut recipients = self.clients.iter().filter(|(conn, client)| {
+            Some(**conn) != except
+                && client.caller == Caller::User
+                && thread.is_none_or(|t| client.threads.contains(&t))
         });
+        let Some((&last, _)) = recipients.next() else {
+            return;
+        };
+        let mut slow = Vec::new();
+        for (&conn, client) in recipients {
+            if client.pushes.try_send(push.clone()).is_err() {
+                slow.push(conn);
+            }
+        }
+        for conn in slow {
+            self.disconnect(conn);
+        }
+        self.push_to(last, push);
     }
 
     /// Send to one client, dropping it as [`Self::push`] does.
@@ -382,8 +430,14 @@ impl Hub {
         if let Some(client) = self.clients.get(&conn)
             && client.pushes.try_send(push).is_err()
         {
-            self.clients.remove(&conn);
+            self.disconnect(conn);
         }
+    }
+
+    fn disconnect(&mut self, conn: ConnId) {
+        self.clients.remove(&conn);
+        self.jobs.disconnect(conn);
+        self.disconnect_uploads(conn);
     }
 
     fn fail(&mut self, error: impl std::fmt::Display) {
@@ -400,13 +454,11 @@ impl Hub {
         change(&mut agent);
         if agent != *before {
             // Its program ending on its own later, or being cleaned up, is no news to anyone.
-            let same = Agent {
-                process: before.process,
-                ..agent.clone()
-            } == *before;
-            if !same {
+            let process = std::mem::replace(&mut agent.process, before.process);
+            if agent != *before {
                 agent.updated_at = Timestamp::now();
             }
+            agent.process = process;
             self.commit(vec![Event::Agent { agent }]);
         }
     }
@@ -418,6 +470,7 @@ impl Hub {
         let mut thread = before.clone();
         change(&mut thread);
         if thread != *before {
+            self.watches.update(before, Some(&thread));
             thread.updated_at = Timestamp::now();
             self.commit(vec![Event::Thread { thread }]);
         }
@@ -429,7 +482,7 @@ impl Hub {
         self.add_item_to(agent, turn, body);
     }
 
-    fn add_item_to(&mut self, agent: AgentId, turn: Option<TurnId>, body: ItemBody) {
+    fn add_item_to(&mut self, agent: AgentId, turn: Option<Turn>, body: ItemBody) {
         let Some(thread) = self.state.agents.get(&agent).map(|a| a.thread) else {
             return;
         };
@@ -437,7 +490,9 @@ impl Hub {
             id: ItemId::new(),
             agent,
             thread,
-            turn,
+            turn: turn.map(|t| t.id),
+            reply_to: turn.and_then(|t| t.reply_to),
+            reactions: Vec::new(),
             at: Timestamp::now(),
             started_at: None,
             ended_at: None,
@@ -584,10 +639,12 @@ impl Hub {
     }
 
     fn tick(&mut self) {
+        self.expire_page_media();
         self.settle_waits();
         self.check_harnesses();
         self.check_samplers();
         let now = Timestamp::now();
+        self.due_watch(now);
         let idle: Vec<AgentId> = self
             .live
             .iter()

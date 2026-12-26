@@ -31,6 +31,7 @@ pub mod thread;
 pub mod toast;
 pub mod ui;
 pub mod usage;
+pub mod workspace;
 
 pub use assets::Assets;
 
@@ -40,11 +41,13 @@ use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate};
 /// and the tests share it, so all three see the same thing.
 pub fn init(prefs: prefs::Prefs, cx: &mut App) {
     gpui_kit::init(cx); // first: installs component globals and key bindings
+    ui::time::init(cx);
     prefs::init(prefs, cx);
     theme::init(cx);
     toast::init(cx);
     palette::init(cx);
     nav::init(cx);
+    workspace::init(cx);
     shell::init(cx);
 
     sidebar::init(cx);

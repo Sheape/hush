@@ -1,6 +1,6 @@
 //! Requests from clients.
 
-use super::{Answered, Caller, ConnId, Hub, PAGE, session::choice, turns_user};
+use super::{Answered, Caller, ConnId, Hub, PAGE, session::choice};
 use base64::Engine;
 use hush_core::{
     agent::*,
@@ -11,6 +11,7 @@ use hush_core::{
     request::{Answer, RequestBody},
     state::Transcript,
     time::Timestamp,
+    transcript::Item,
 };
 use hush_harness::Command;
 use hush_protocol::*;
@@ -25,14 +26,45 @@ fn invalid(message: impl Into<String>) -> Failure {
     Failure::new(ErrorCode::Invalid, message)
 }
 
-fn not_found(what: &str) -> Failure {
+pub(super) fn not_found(what: &str) -> Failure {
     Failure::new(
         ErrorCode::NotFound,
         format!("That {what} no longer exists."),
     )
 }
 
+fn page_result(result: hush_store::Result<page::Page>) -> Result<page::Page, Failure> {
+    use hush_store::Error;
+    match result {
+        Ok(page) => Ok(page),
+        Err(Error::UnknownThread(_)) => Err(not_found("thread")),
+        Err(Error::UnknownRevision) => Err(not_found("page revision")),
+        Err(Error::UnknownAttachment) => Err(not_found("page attachment")),
+        Err(Error::InvalidPageAgent) => Err(invalid("Choose an agent from this thread.")),
+        Err(Error::PageTooLarge) => Err(invalid("Shorten the page to 256 KiB or less.")),
+        Err(Error::OutdatedPage) => Err(Failure::new(
+            ErrorCode::Outdated,
+            "The page changed. Review the latest revision before saving.",
+        )),
+        Err(e) => Err(Failure::new(ErrorCode::Failed, e.to_string())),
+    }
+}
+
 impl Hub {
+    pub(super) fn save_page(
+        &mut self,
+        thread: ThreadId,
+        base: u64,
+        markdown: String,
+        agent: Option<AgentId>,
+        origin: Option<ConnId>,
+    ) -> Result<page::Page, Failure> {
+        let page = page_result(self.store.save_page(thread, base, markdown, agent))?;
+        self.collect_page_media(false);
+        self.push(Push::PageChanged { thread }, Some(thread), origin);
+        Ok(page)
+    }
+
     pub(super) fn call(&mut self, conn: ConnId, caller: Caller, request: Request, reply: Answered) {
         if let Some(later) = self.saving.get_mut(&conn) {
             // What a client asks for is done in the order it asked.
@@ -50,6 +82,10 @@ impl Hub {
                     name,
                     trusted,
                 } => return self.add_project(path, name, trusted, reply),
+                Request::CreateWorkspace { kind, name } => {
+                    return self.create_workspace(kind, name, reply);
+                }
+                Request::SetWorkspace { project, kind } => self.set_workspace(project, kind),
                 Request::UpdateProject {
                     project,
                     name,
@@ -83,6 +119,9 @@ impl Hub {
                     archived,
                     links,
                 } => self.update_thread(thread, title, archived, links),
+                Request::SetWatch { thread, spec } => self.set_watch(thread, spec),
+                Request::PauseWatch { thread, paused } => self.pause_watch(thread, paused),
+                Request::CheckWatch { thread } => self.check_watch(thread),
                 Request::DeleteThread { thread } => self.delete_thread(thread),
                 Request::OpenThread { thread } => self.open_thread(conn, thread),
                 Request::CloseThread { thread } => {
@@ -91,25 +130,77 @@ impl Hub {
                     }
                     Ok(Response::Done)
                 }
+                Request::CloseJobOutput { job } => {
+                    self.jobs.close_output(conn, job);
+                    Ok(Response::Done)
+                }
                 Request::OlderItems { thread, before } => self.page(thread, Some(before)),
+                Request::SetPageSharing { thread, enabled } => {
+                    self.set_page_sharing(thread, enabled)
+                }
+                Request::StartPageUpload { thread, name, len } => {
+                    self.start_upload(conn, thread, name, len)
+                }
+                Request::UploadPageChunk {
+                    thread,
+                    id,
+                    offset,
+                    data,
+                } => return self.upload_chunk(conn, thread, id, offset, data, reply),
+                Request::CancelPageUpload { thread, id } => self.cancel_upload(conn, thread, id),
+                Request::ReadPageAttachment { thread, id } => self
+                    .attachment(thread, id)
+                    .map(|attachment| Response::PageAttachment { attachment }),
+                Request::ReadPageChunk { thread, id, offset } => {
+                    return self.read_chunk(thread, id, offset, reply);
+                }
+                Request::ReadPage { thread, revision } => {
+                    page_result(self.store.read_page(thread, revision))
+                        .map(|page| Response::Page { page })
+                }
+                Request::SavePage {
+                    thread,
+                    base,
+                    markdown,
+                    agent,
+                } => self
+                    .save_page(thread, base, markdown, agent, Some(conn))
+                    .map(|page| Response::Page { page }),
                 Request::Search { text } => match self.store.search(&text, 50) {
                     Ok(hits) => Ok(Response::SearchHits { hits }),
                     Err(e) => Err(Failure::new(ErrorCode::Failed, e.to_string())),
                 },
+                Request::React {
+                    thread,
+                    item,
+                    reaction,
+                    active,
+                } => self.message_item(thread, item).map(|mut item| {
+                    if item.set_reaction(reaction, active) {
+                        self.commit(vec![Event::Item { item }]);
+                    }
+                    Response::Done
+                }),
+                Request::StartWorker {
+                    parent,
+                    worker,
+                    task,
+                } => self.start_worker(parent, worker, task),
                 Request::Send {
                     agent,
                     text,
                     images,
-                } => match self.check_message(agent, &text, images.len()) {
-                    Err(e) => Err(e),
-                    Ok(()) => {
-                        return self.with_images(conn, images, reply, move |hub, images, reply| {
-                            let _ = reply.send(hub.send(agent, text, images));
-                        });
-                    }
-                },
+                } => return self.send(conn, agent, None, text, images, reply),
+                Request::ReplyTo {
+                    agent,
+                    head,
+                    text,
+                    images,
+                } => return self.send(conn, agent, Some(head), text, images, reply),
                 Request::RemoveQueued { agent, message } => self.remove_queued(agent, message),
                 Request::Interrupt { agent } => self.not_native(agent).map(|()| {
+                    let thread = self.state.agents[&agent].thread;
+                    let _ = self.pause_watch(thread, true);
                     self.interrupt(agent);
                     Response::Done
                 }),
@@ -186,6 +277,7 @@ impl Hub {
         let project = Project {
             id: ProjectId::new(),
             name: name.or(folder).unwrap_or_else(|| path.clone()),
+            workspace: None,
             path,
             is_git,
             trusted,
@@ -215,7 +307,20 @@ impl Hub {
             .unwrap_or(project.name);
         project.trusted = trusted.unwrap_or(project.trusted);
         project.archived = archived.unwrap_or(project.archived);
+        let halt = !project.trusted || project.archived;
         self.commit(vec![Event::Project { project }]);
+        if halt {
+            let threads: Vec<_> = self
+                .state
+                .threads
+                .values()
+                .filter(|t| t.project == id && t.watch.is_some())
+                .map(|t| t.id)
+                .collect();
+            for thread in threads {
+                self.halt_watch(thread);
+            }
+        }
         Ok(Response::Done)
     }
 
@@ -275,6 +380,9 @@ impl Hub {
             t.archived = archived.unwrap_or(t.archived);
             t.links = links.flatten().unwrap_or(std::mem::take(&mut t.links));
         });
+        if archived == Some(true) {
+            self.halt_watch(id);
+        }
         Ok(Response::Done)
     }
 
@@ -340,7 +448,9 @@ impl Hub {
             lead: agents[0].id,
             orchestration: mode.clone(),
             run: None,
+            watch: None,
             links: vec![],
+            page_shared: false,
             created_at: now,
             updated_at: now,
             archived: false,
@@ -413,7 +523,7 @@ impl Hub {
         };
         members.retain(|m| self.is_active(*m));
         if members.is_empty() {
-            let message = turns_user(request, images);
+            let message = Message::user(request, images);
             return self.edit_agent(lead, |a| a.queued.push(message));
         }
         for id in members {
@@ -504,17 +614,17 @@ impl Hub {
                 let _ = tokio::fs::remove_dir_all(scratch).await;
             });
         }
+        self.watches.update(&self.state.threads[&id], None);
         self.unprompted.remove(&id);
         self.commit(vec![Event::ThreadDeleted { thread: id }]);
         Ok(Response::Done)
     }
 
     fn stop_thread(&mut self, id: ThreadId) {
+        let _ = self.pause_watch(id, true);
         self.edit_thread(id, |t| t.run = None);
         for agent in self.members(id) {
-            // A step it has not begun belongs to the run that is over. The user's words stay.
-            let step = |m: &Message| m.kind == MessageKind::Step && m.from.is_some();
-            self.edit_agent(agent, |a| a.queued.retain(|m| !step(m)));
+            self.edit_agent(agent, |a| a.queued.retain_mut(Message::keep_after_stop));
             self.interrupt(agent);
         }
     }
@@ -531,11 +641,11 @@ impl Hub {
 
     fn page(&mut self, thread: ThreadId, before: Option<ItemId>) -> Outcome {
         self.known_thread(thread)?;
-        let items = self
+        // A byte of streamed text can take six bytes in a JSON string.
+        let (items, complete) = self
             .store
-            .transcript(thread, before, PAGE)
+            .transcript_page(thread, before, PAGE, hush_net::MAX_FRAME / 8)
             .map_err(|e| Failure::new(ErrorCode::Failed, e.to_string()))?;
-        let complete = items.len() < PAGE;
         Ok(Response::Transcript {
             transcript: Transcript { items },
             complete,
@@ -553,7 +663,44 @@ impl Hub {
         Ok(())
     }
 
-    fn check_message(&self, id: AgentId, text: &str, images: usize) -> Result<(), Failure> {
+    fn message_item(&self, thread: ThreadId, id: ItemId) -> Result<Item, Failure> {
+        let item = self
+            .store
+            .item(thread, id)
+            .map_err(|e| Failure::new(ErrorCode::Failed, e.to_string()))?
+            .ok_or_else(|| not_found("message"))?;
+        if item.finished_message().is_none() {
+            return Err(invalid("Choose a finished message."));
+        }
+        Ok(item)
+    }
+
+    fn send(
+        &mut self,
+        conn: ConnId,
+        agent: AgentId,
+        head: Option<ItemId>,
+        text: String,
+        images: Vec<ImageUpload>,
+        reply: Answered,
+    ) {
+        if !images.is_empty()
+            && let Err(e) = self.check_send(agent, head, &text, images.len())
+        {
+            return drop(reply.send(Err(e)));
+        }
+        self.with_images(conn, images, reply, move |hub, images, reply| {
+            let _ = reply.send(hub.send_saved(agent, head, text, images));
+        });
+    }
+
+    pub(super) fn check_send(
+        &self,
+        id: AgentId,
+        head: Option<ItemId>,
+        text: &str,
+        images: usize,
+    ) -> Result<ThreadId, Failure> {
         self.not_native(id)?;
         if text.trim().is_empty() && images == 0 {
             return Err(invalid("Write a message first."));
@@ -561,23 +708,36 @@ impl Hub {
         let agent = self.agent(id)?;
         self.check_spec(&agent.spec)?;
         self.trusted(self.state.threads[&agent.thread].project)?;
-        Ok(())
+        let thread = agent.thread;
+        if let Some(head) = head
+            && self.message_item(thread, head)?.reply_to.is_some()
+        {
+            return Err(invalid("Reply to the original message."));
+        }
+        Ok(thread)
     }
 
-    fn send(&mut self, id: AgentId, text: String, images: Vec<String>) -> Outcome {
+    fn send_saved(
+        &mut self,
+        id: AgentId,
+        head: Option<ItemId>,
+        text: String,
+        images: Vec<String>,
+    ) -> Outcome {
         // Much can have changed while images were written.
-        self.check_message(id, &text, images.len())?;
-        let thread = self.agent(id)?.thread;
+        let thread = self.check_send(id, head, &text, images.len())?;
         let t = &self.state.threads[&thread];
         // Talking to the first agent of a finished pipeline or review loop runs it again.
         let steps = matches!(
             t.orchestration,
             Orchestration::Pipeline { .. } | Orchestration::ReviewLoop { .. }
         );
-        if steps && t.run.is_none() && id == t.lead {
+        if head.is_none() && steps && t.run.is_none() && id == t.lead {
             self.begin(thread, text, images);
         } else {
-            self.deliver(id, turns_user(text, images));
+            let mut message = Message::user(text, images);
+            message.reply_to = head;
+            self.deliver(id, message);
         }
         self.edit_thread(thread, |t| t.archived = false);
         Ok(Response::Done)
@@ -589,11 +749,11 @@ impl Hub {
             let why = "That message is no longer waiting, so it is too late to remove it.";
             return Err(Failure::new(ErrorCode::Conflict, why));
         };
-        if found.from.is_some() {
+        if found.user_text().is_none() {
             let why = "Only messages you wrote can be removed.";
             return Err(Failure::new(ErrorCode::Forbidden, why));
         }
-        let (thread, step) = (agent.thread, found.kind == MessageKind::Step);
+        let (thread, step) = (agent.thread, found.starts_run());
         self.edit_agent(id, |a| a.queued.retain(|m| m.id != message));
         if step {
             // It was the start of a pipeline or review loop, which now has nothing to do.

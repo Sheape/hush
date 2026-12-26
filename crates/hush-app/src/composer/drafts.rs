@@ -12,9 +12,21 @@ const PAUSE: Duration = Duration::from_millis(500);
 /// Older drafts are dropped. Keys are thread ids, which sort by age.
 const KEPT: usize = 50;
 
+/// Something the message is about, shown above it until it is sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Quote {
+    /// Where it is from, such as the name of a page.
+    pub source: SharedString,
+    pub text: SharedString,
+    /// What the agent reads instead, before the user's own words.
+    pub prompt: String,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Draft {
     pub text: String,
+    /// Like the images not saved, only kept while the app runs.
+    pub quotes: Vec<Quote>,
     /// Not saved, only kept while the app runs.
     pub images: Vec<Picture>,
     /// Why it came back instead of being sent.
@@ -23,7 +35,15 @@ pub struct Draft {
 
 impl Draft {
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.images.is_empty()
+        self.text.trim().is_empty() && self.images.is_empty() && self.quotes.is_empty()
+    }
+
+    /// The whole message, as the agent reads it.
+    pub fn to_send(&self) -> String {
+        let quotes = self.quotes.iter().map(|quote| quote.prompt.trim());
+        let parts = quotes.chain([self.text.trim()]);
+        let parts: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
+        parts.join("\n\n")
     }
 }
 
@@ -83,8 +103,10 @@ pub fn give_back(key: &str, sent: Draft, cx: &mut App) {
             text = format!("{text}\n\n{}", since.text);
         }
         let images = sent.images.into_iter().chain(since.images).collect();
+        let quotes = sent.quotes.into_iter().chain(since.quotes).collect();
         let draft = Draft {
             text,
+            quotes,
             images,
             problem: sent.problem,
         };

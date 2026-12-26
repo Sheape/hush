@@ -3,7 +3,7 @@
 
 use super::{
     Focused, family, header, strip,
-    transcript::{Elsewhere, GoTo, Transcript},
+    transcript::{GoTo, Transcript},
 };
 use crate::{
     fleet::{self, FleetExt as _, Topic},
@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use hush_core::ids::{AgentId, ItemId, ThreadId};
+use hush_core::ids::{AgentId, ThreadId};
 use std::{collections::HashMap, ops::Range};
 
 /// Below this, code and commands are hard to follow.
@@ -28,7 +28,7 @@ pub struct Lanes {
     thread: ThreadId,
     focused: Entity<Focused>,
     /// By the agent they show: a lane, or a subagent the user looks at.
-    transcripts: HashMap<AgentId, (Entity<Transcript>, [Subscription; 2])>,
+    transcripts: HashMap<AgentId, (Entity<Transcript>, Subscription)>,
     /// The leftmost lane in view.
     first: usize,
     /// How many fit, from the last frame.
@@ -69,10 +69,7 @@ impl Lanes {
             columns: 1,
             _subscriptions: [
                 fleet::repaint_on([Topic::Threads, Topic::Agents, Topic::Status], cx),
-                cx.observe(&focused, |this, _, cx| {
-                    this.bring_into_view(cx);
-                    cx.notify();
-                }),
+                cx.observe(&focused, |_, _, cx| cx.notify()),
             ],
             focused,
         }
@@ -91,11 +88,8 @@ impl Lanes {
         lanes
     }
 
-    fn bring_into_view(&mut self, cx: &App) {
-        let Some(agent) = self.focused.read(cx).agent else {
-            return;
-        };
-        let lanes = self.lanes(cx);
+    fn bring_into_view(&mut self, lanes: &[Lane], focused: Option<AgentId>) {
+        let Some(agent) = focused else { return };
         let at = lanes.iter().position(|lane| lane.agents.contains(&agent));
         if let Some(at) = at {
             let shown = window_of(self.first, self.columns, lanes.len());
@@ -121,48 +115,28 @@ impl Lanes {
             .collect()
     }
 
-    /// Any lane can look: it says whose item it is once that is loaded. One in view loads
-    /// older pages, and before the first drawing none is.
-    pub fn look_for(&mut self, item: ItemId, cx: &mut Context<Self>) {
-        let first = self.lanes(cx).first().map(Lane::agent);
-        let in_view = self.transcripts(cx).into_iter().next();
-        let Some(transcript) = in_view.or_else(|| Some(self.transcript(first?, cx))) else {
-            return;
-        };
-        transcript.update(cx, |transcript, cx| transcript.look_for(item, cx));
-    }
-
     fn transcript(&mut self, agent: AgentId, cx: &mut Context<Self>) -> Entity<Transcript> {
         let thread = self.thread;
         let (transcript, _) = self.transcripts.entry(agent).or_insert_with(|| {
-            let transcript = cx.new(|cx| Transcript::lane(thread, agent, cx));
+            let transcript =
+                cx.new(|cx| Transcript::new(thread, self.focused.clone(), Some(agent), cx));
             let go = cx.subscribe(&transcript, |this, _, GoTo(agent), cx| {
                 let agent = Some(*agent);
                 this.focused
                     .update(cx, |focused, cx| focused.select(agent, cx));
             });
-            let found = cx.subscribe(&transcript, |this, _, found: &Elsewhere, cx| {
-                let agent = Some(found.agent);
-                this.focused
-                    .update(cx, |focused, cx| focused.select(agent, cx));
-                let transcript = this.transcript(found.agent, cx);
-                transcript.update(cx, |t, cx| t.look_for(found.item, cx));
-            });
-            (transcript, [go, found])
+            (transcript, go)
         });
         transcript.clone()
     }
 
     fn layout(&mut self, width: Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let lanes = self.lanes(cx);
-        let columns = (f32::from(width) / COLUMN) as usize;
-        if columns != self.columns {
-            self.columns = columns;
-            self.bring_into_view(cx);
-        }
-        let shown = window_of(self.first, columns, lanes.len());
-        self.first = shown.start;
+        self.columns = (f32::from(width) / COLUMN) as usize;
         let focused = self.focused.read(cx).agent;
+        self.bring_into_view(&lanes, focused);
+        let shown = window_of(self.first, self.columns, lanes.len());
+        self.first = shown.start;
         let hidden = || {
             let hidden = lanes.iter().enumerate();
             hidden.filter(|(at, _)| !shown.contains(at))

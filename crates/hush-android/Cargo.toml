@@ -14,7 +14,7 @@ workspace = true
 shots = ["hush-app/shots", "gpui-kit/test-support"]
 
 [dependencies]
-gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "syntect"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["component", "assets", "syntect"] }
 hush-app = { path = "../hush-app" }
 hush-core.workspace = true
 hush-net.workspace = true
@@ -24,6 +24,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "ti
 tracing.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+# On a computer hush-app chooses the engine.
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre"] }
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 android_logger = "0.15"
 futures-util = { workspace = true, features = ["std"] }

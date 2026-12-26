@@ -5,7 +5,7 @@ use crate::{
     orchestration::Task, project::*, request::Request, sync, transcript::Item, usage::*,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -50,12 +50,16 @@ impl State {
                 self.transcripts.remove(&thread);
                 self.requests.retain(|_, r| r.thread != thread);
                 self.tasks.retain(|_, t| t.thread != thread);
-                let agents = std::mem::take(&mut self.agents);
-                let (gone, kept) = agents.into_iter().partition(|(_, a)| a.thread == thread);
-                self.agents = kept;
-                let gone: BTreeMap<AgentId, Agent> = gone;
-                self.usage.retain(|a, _| !gone.contains_key(a));
-                self.leases.retain(|_, l| !gone.contains_key(&l.agent));
+                let mut gone = BTreeSet::new();
+                self.agents.retain(|id, agent| {
+                    if agent.thread != thread {
+                        return true;
+                    }
+                    self.usage.remove(id);
+                    gone.insert(*id);
+                    false
+                });
+                self.leases.retain(|_, lease| !gone.contains(&lease.agent));
             }
             Event::Agent { agent } => drop(self.agents.insert(agent.id, agent)),
             Event::RequestOpened { request } => drop(self.requests.insert(request.id, request)),

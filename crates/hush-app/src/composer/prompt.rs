@@ -2,7 +2,7 @@
 //! and the page for a new thread share it.
 
 use super::{
-    drafts::{self, Draft, Returned},
+    drafts::{self, Draft, Quote, Returned},
     images::{self, Picture},
 };
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{InputEvent, Textarea, TextareaState},
@@ -36,6 +36,7 @@ pub struct Prompt {
     /// The draft it edits.
     key: String,
     input: Entity<TextareaState>,
+    quotes: Vec<Quote>,
     images: Vec<Picture>,
     problem: Option<SharedString>,
     placeholder: SharedString,
@@ -84,6 +85,7 @@ impl Prompt {
         Self {
             key,
             input,
+            quotes: draft.quotes,
             images: draft.images,
             problem: draft.problem,
             placeholder: SharedString::default(),
@@ -95,6 +97,7 @@ impl Prompt {
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = drafts::get(&self.key, cx);
+        self.quotes = draft.quotes;
         self.images = draft.images;
         self.problem = draft.problem;
         let end = draft.text.len();
@@ -115,6 +118,7 @@ impl Prompt {
     fn draft(&self, cx: &App) -> Draft {
         Draft {
             text: self.input.read(cx).value().to_string(),
+            quotes: self.quotes.clone(),
             images: self.images.clone(),
             problem: None,
         }
@@ -132,8 +136,20 @@ impl Prompt {
         !self.input.read(cx).value().trim().is_empty()
     }
 
+    /// A quote alone asks for nothing.
     pub fn is_empty(&self, cx: &App) -> bool {
         !self.has_images() && !self.has_words(cx)
+    }
+
+    pub fn has_quotes(&self) -> bool {
+        !self.quotes.is_empty()
+    }
+
+    pub fn quote(&mut self, quote: Quote, cx: &mut Context<Self>) {
+        if !self.quotes.contains(&quote) {
+            self.quotes.push(quote);
+            self.edited(cx);
+        }
     }
 
     /// The message as it stands. `None` while there is nothing to send, or not yet.
@@ -145,10 +161,11 @@ impl Prompt {
             );
             return None;
         }
-        Some(self.draft(cx)).filter(|draft| !draft.is_empty())
+        (!self.is_empty(cx)).then(|| self.draft(cx))
     }
 
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quotes.clear();
         self.images.clear();
         self.problem = None;
         self.input
@@ -249,6 +266,65 @@ impl Prompt {
         found
     }
 
+    fn quotes(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (accent, quiet) = (cx.theme().primary, cx.theme().muted_foreground);
+        let wash = cx.hush().wash;
+        let quotes = self.quotes.iter().enumerate().map(|(ix, quote)| {
+            h_flex()
+                .id(("quote", ix))
+                .test_support()
+                .items_start()
+                .gap_2()
+                .py(px(6.))
+                .pl_3()
+                .pr(px(6.))
+                .rounded(px(12.))
+                .bg(wash)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(accent)
+                                .truncate()
+                                .child(quote.source.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(quiet)
+                                .line_clamp(2)
+                                .child(quote.text.clone()),
+                        ),
+                )
+                .child(
+                    Button::new(("remove-quote", ix))
+                        .xsmall()
+                        .for_fingers(cx)
+                        .ghost()
+                        .icon(IconName::Close)
+                        .accessibility_label(format!("Remove the quote from {}", quote.source))
+                        .tooltip("Remove the quote")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if ix < this.quotes.len() {
+                                this.quotes.remove(ix);
+                            }
+                            this.edited(cx);
+                        })),
+                )
+        });
+        v_flex()
+            .id("quotes")
+            .max_h(px(150.))
+            .overflow_y_scroll()
+            .gap_1()
+            .px_2()
+            .pt_2()
+            .children(quotes)
+    }
+
     fn thumbnails(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (muted, line) = (cx.theme().muted, cx.hush().hairline);
         let solid = cx.theme().background;
@@ -329,12 +405,14 @@ impl Render for Prompt {
         let this = cx.weak_entity();
         v_flex()
             .w_full()
+            .when(self.has_quotes(), |this| this.child(self.quotes(cx)))
             .when(self.has_images() || self.unread > 0, |this| {
                 this.child(self.thumbnails(cx))
             })
             .child(
                 Textarea::new(&self.input)
                     .appearance(false)
+                    .text_size(rems(15.5 / 14.))
                     .aria_label(self.placeholder.clone())
                     .on_paste(move |item, _, cx| {
                         this.update(cx, |this, cx| this.paste(item, cx))

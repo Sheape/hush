@@ -120,6 +120,7 @@ pub enum Topic {
     Sync,
     Samples,
     Transcript(ThreadId),
+    Page(ThreadId),
     Log(JobId),
 }
 

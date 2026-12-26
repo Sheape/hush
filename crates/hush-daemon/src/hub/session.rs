@@ -1,6 +1,6 @@
 //! Harness sessions: opening them, and recording what they report.
 
-use super::{Hub, Msg, caught};
+use super::{Hub, Msg, Turn, caught};
 use hush_core::{
     agent::*, event::Event, fleet::CoreSet, ids::*, prices, request::Request, time::Timestamp,
     transcript::*, usage::UsageRecord,
@@ -29,7 +29,7 @@ pub(super) struct Live {
     pending: Option<Command>,
     /// What it was started with or last told to use.
     told: ModelChoice,
-    pub turn: Option<TurnId>,
+    pub turn: Option<Turn>,
     /// Stop was pressed, so the end of this turn must not start another.
     pub stopping: bool,
     items: HashMap<String, Slot>,
@@ -52,6 +52,9 @@ pub(super) struct Live {
 pub(super) struct Slot {
     id: ItemId,
     agent: AgentId,
+    turn: Option<Turn>,
+    /// If a harness revises a finished message, keep any reactions it received.
+    was_finished: bool,
     /// Bytes of streaming text so far.
     len: u64,
     at: Timestamp,
@@ -116,7 +119,7 @@ const DELTA_EVERY: Duration = Duration::from_millis(33);
 
 impl Hub {
     /// Send a prompt to the agent's harness, opening a session first if needed.
-    pub(super) fn prompt(&mut self, id: AgentId, turn: TurnId, text: String, images: Vec<PathBuf>) {
+    pub(super) fn prompt(&mut self, id: AgentId, turn: Turn, text: String, images: Vec<PathBuf>) {
         let command = Command::Prompt { text, images };
         if let Some(live) = self.live.get_mut(&id) {
             live.turn = Some(turn);
@@ -137,7 +140,7 @@ impl Hub {
         self.open(id, turn, command);
     }
 
-    pub(super) fn open(&mut self, id: AgentId, turn: TurnId, first: Command) {
+    pub(super) fn open(&mut self, id: AgentId, turn: Turn, first: Command) {
         let kind = self.state.agents.get(&id).map(|a| a.spec.harness);
         if let Some(kind) = kind.filter(|k| self.config.updating.contains(k)) {
             let (level, label) = (NoticeLevel::Info, kind.label());
@@ -178,7 +181,7 @@ impl Hub {
             id,
             Live {
                 session,
-                usage_prefix: turn.to_string(),
+                usage_prefix: turn.id.to_string(),
                 commands: None,
                 pending: Some(first),
                 told,
@@ -423,7 +426,11 @@ impl Hub {
             }
             E::TurnStarted => {
                 if live.turn.is_none() {
-                    live.turn = Some(TurnId::new());
+                    live.turn = Some(Turn {
+                        id: TurnId::new(),
+                        reply_to: None,
+                        watch: false,
+                    });
                     live.last_text = None;
                 }
                 self.edit_agent(id, |a| {
@@ -445,6 +452,8 @@ impl Hub {
                 let slot = live.items.entry(key.clone()).or_insert(Slot {
                     id: ItemId::new(),
                     agent: owner,
+                    turn: live.turn,
+                    was_finished: false,
                     len: 0,
                     at: now,
                     since: Instant::now(),
@@ -454,6 +463,9 @@ impl Hub {
                     ended_at: None,
                     open: false,
                 });
+                let revising = slot.was_finished;
+                slot.was_finished |=
+                    !streaming && matches!(body, ItemBody::Prompt { .. } | ItemBody::Text { .. });
                 slot.open = streaming;
                 if let ItemBody::Tool(call) = &body {
                     match call.status {
@@ -471,15 +483,25 @@ impl Hub {
                     ItemBody::Tool(t) if t.status == ToolStatus::Running => Some(t.title.clone()),
                     _ => None,
                 };
-                let turn = live.turn;
                 let Some(thread) = self.state.agents.get(&owner).map(|a| a.thread) else {
                     return;
+                };
+                let reactions = if revising {
+                    match self.store.item(thread, slot.id) {
+                        Ok(Some(item)) => item.reactions,
+                        Ok(None) => return,
+                        Err(e) => return self.fail(e),
+                    }
+                } else {
+                    Vec::new()
                 };
                 let item = Item {
                     id: slot.id,
                     agent: owner,
                     thread,
-                    turn,
+                    turn: slot.turn.map(|t| t.id),
+                    reply_to: slot.turn.and_then(|t| t.reply_to),
+                    reactions,
                     at: slot.at,
                     started_at: slot.started_at,
                     ended_at: slot.ended_at,
@@ -521,6 +543,7 @@ impl Hub {
                 status,
             } => {
                 let parent = owner(live, &parent);
+                let turn = live.turn;
                 match live.subagents.get(&key).copied() {
                     Some(sub) => self.edit_agent(sub, |a| {
                         a.status = status;
@@ -537,7 +560,7 @@ impl Hub {
                         if let Some(live) = self.live.get_mut(&id) {
                             live.subagents.insert(key, sub);
                         }
-                        self.add_item(parent, ItemBody::AgentStarted { agent: sub });
+                        self.add_item_to(parent, turn, ItemBody::AgentStarted { agent: sub });
                     }
                 }
             }
@@ -581,7 +604,7 @@ impl Hub {
             } => {
                 let owner = owner(live, &agent);
                 let key = format!("{}/{key}", live.usage_prefix);
-                let turn = live.turn;
+                let turn = live.turn.map(|t| t.id);
                 let Some(a) = self.state.agents.get(&owner) else {
                     return;
                 };

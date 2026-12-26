@@ -6,17 +6,6 @@ use hush_core::{
     agent::*, ids::*, orchestration::Orchestration, project::ModeRun, transcript::NoticeLevel,
 };
 
-/// A message from the user.
-pub(super) fn user(text: impl Into<String>, images: Vec<String>) -> Message {
-    Message {
-        id: MessageId::new(),
-        from: None,
-        text: text.into(),
-        images,
-        kind: MessageKind::Said,
-    }
-}
-
 impl Hub {
     /// The agents the mode itself created, in order.
     pub(super) fn members(&self, thread: ThreadId) -> Vec<AgentId> {
@@ -40,19 +29,16 @@ impl Hub {
         let members = self.members(thread);
         match mode {
             Orchestration::Solo { .. } | Orchestration::Orchestrator { .. } => {
-                self.deliver(members[0], user(request, images));
+                self.deliver(members[0], Message::user(request, images));
             }
             Orchestration::Lanes { .. } | Orchestration::Team { .. } => {
                 for id in members {
-                    self.deliver(id, user(request.clone(), images.clone()));
+                    self.deliver(id, Message::user(request.clone(), images.clone()));
                 }
             }
             Orchestration::Pipeline { stages } => {
-                let text = stage_prompt(&stages[0].instructions, &request, None);
-                let first = Message {
-                    kind: MessageKind::Step,
-                    ..user(text, images)
-                };
+                let prompt = stage_prompt(&stages[0].instructions, &request, None);
+                let first = Message::first_step(request.clone(), images, Some(prompt));
                 self.set_run(
                     thread,
                     Some(ModeRun {
@@ -64,16 +50,13 @@ impl Hub {
                 self.deliver(members[0], first);
             }
             Orchestration::ReviewLoop { .. } => {
+                let first = Message::first_step(request.clone(), images, None);
                 let run = ModeRun {
-                    request: request.clone(),
+                    request,
                     stage: 0,
                     round: 1,
                 };
                 self.set_run(thread, Some(run));
-                let first = Message {
-                    kind: MessageKind::Step,
-                    ..user(request, images)
-                };
                 self.deliver(members[0], first);
             }
         }
@@ -182,16 +165,7 @@ impl Hub {
     }
 
     fn pass_on(&mut self, from: AgentId, to: AgentId, text: String) {
-        self.deliver(
-            to,
-            Message {
-                id: MessageId::new(),
-                from: Some(from),
-                text,
-                images: vec![],
-                kind: MessageKind::Step,
-            },
-        );
+        self.deliver(to, Message::from_agent(from, MessageKind::Step, text));
     }
 }
 

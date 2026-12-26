@@ -8,8 +8,8 @@
 //! - `entities` holds, for each project, thread, agent and so on, the event that
 //!   last set it. A snapshot is those events folded with [`State::apply`], the same
 //!   function clients use, so the two cannot disagree.
-//! - `log` holds recent events for [`Store::events_since`], bounded to
-//!   [`LOG_KEEP`] rows.
+//! - `log` holds recent events for [`Store::metadata_since`] and [`Store::events_since`],
+//!   bounded to [`LOG_KEEP`] rows.
 //! - `items` and `chunks` hold transcripts, `search` their full-text index.
 //! - `usage` holds one row per usage record, kept even when its thread is deleted.
 //!   Totals are always summed from it.
@@ -47,9 +47,13 @@
 //! shell: stop the daemon, or copy the file and its `-wal`, to look inside.
 
 mod commit;
+mod page;
+mod page_media;
 mod read;
 mod schema;
 mod usage;
+
+pub use commit::Recovery;
 
 use hush_core::ids::{ItemId, ThreadId};
 #[cfg(doc)]
@@ -62,8 +66,8 @@ use std::{
 
 /// Events kept for clients to catch up from.
 pub const LOG_KEEP: u64 = 5_000;
-/// A client that missed changes to more items than this gets a snapshot instead,
-/// which is cheaper because it carries no transcripts.
+/// [`Store::events_since`] gives up after this many items. Connections that reopen
+/// their threads use [`Store::metadata_since`] and skip items altogether.
 pub const CATCH_UP_ITEMS: usize = 1_000;
 
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +80,16 @@ pub enum Error {
     TooNew { found: usize, supported: usize },
     #[error("thread {0} does not exist")]
     UnknownThread(ThreadId),
+    #[error("that page revision no longer exists")]
+    UnknownRevision,
+    #[error("that attachment is not available in this thread")]
+    UnknownAttachment,
+    #[error("the page has changed since it was opened")]
+    OutdatedPage,
+    #[error("the page exceeds 256 KiB")]
+    PageTooLarge,
+    #[error("the agent does not belong to this thread")]
+    InvalidPageAgent,
     /// The item is missing, is of a kind without streaming text, or its stored text
     /// is shorter than the delta's offset.
     #[error("streamed text does not fit item {0}")]

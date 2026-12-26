@@ -94,6 +94,8 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
             at: Timestamp::now(),
             started_at: None,
             ended_at: None,
+            reactions: Vec::new(),
+            reply_to: None,
             streaming,
             body,
         };
@@ -156,6 +158,8 @@ fn advance(view: &mut View, step: u64, scripts: &mut HashMap<AgentId, Script>) -
                 at: Timestamp::now(),
                 started_at: None,
                 ended_at: None,
+                reactions: Vec::new(),
+                reply_to: None,
                 streaming: true,
                 body: ItemBody::Tool(call),
             };

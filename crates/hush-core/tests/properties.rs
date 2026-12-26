@@ -1,7 +1,7 @@
 //! Properties the rest of hush relies on.
 
 use hush_core::{
-    agent::Persona,
+    agent::{Message, Persona},
     event::Event,
     fleet::CoreSet,
     ids::*,
@@ -22,6 +22,8 @@ fn text_item(id: ItemId, thread: ThreadId, text: &str) -> Item {
         at: Timestamp(0),
         started_at: None,
         ended_at: None,
+        reactions: Vec::new(),
+        reply_to: None,
         streaming: true,
         body: ItemBody::Text { text: text.into() },
     }
@@ -155,4 +157,20 @@ fn a_request_stored_by_an_older_hush_still_loads() {
         serde_json::from_str::<hush_core::request::RequestBody>(old).unwrap(),
         expected
     );
+}
+
+#[test]
+fn queued_messages_survive_a_change_of_prompt_format() {
+    let old = r#"[{"from":null,"text":"one"},{"from":null,"text":"two","kind":"step"}]"#;
+    let mut queue: Vec<Message> = serde_json::from_str(old).unwrap();
+    queue.push(Message::first_step(
+        "three".into(),
+        vec![],
+        Some("A different format".into()),
+    ));
+    let saved = serde_json::to_string(&queue).unwrap();
+    let read: Vec<Message> = serde_json::from_str(&saved).unwrap();
+    assert_eq!(read, queue);
+    let drafts: Vec<_> = read.iter().filter_map(Message::user_text).collect();
+    assert_eq!(drafts, ["one", "two", "three"]);
 }

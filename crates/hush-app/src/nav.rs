@@ -1,6 +1,6 @@
 //! What the main pane shows, with a history.
 
-use crate::{bind, palette, palette::Command, prefs, ui::is_touch};
+use crate::{bind, fleet::FleetExt as _, palette, palette::Command, prefs, ui::is_touch};
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use hush_core::ids::{AgentId, ItemId, ProjectId, ThreadId};
@@ -11,6 +11,10 @@ actions!(
     [
         GoBack,
         GoForward,
+        OpenAssistant,
+        OpenInbox,
+        OpenWatchlists,
+        OpenExperiments,
         OpenNewThread,
         OpenFleet,
         OpenUsage,
@@ -22,6 +26,10 @@ actions!(
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
+    Assistant,
+    Inbox,
+    Watchlists,
+    Experiments,
     Thread(ThreadId),
     /// Optionally for a project chosen already.
     #[default]
@@ -37,6 +45,33 @@ pub enum Route {
     Settings,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Assistant,
+    Projects,
+}
+
+pub fn scope(cx: &App) -> Scope {
+    match current(cx) {
+        Route::Assistant | Route::Inbox | Route::Watchlists | Route::Experiments => {
+            Scope::Assistant
+        }
+        Route::Thread(id) => {
+            let fleet = cx.fleet();
+            let personal = fleet
+                .thread(id)
+                .and_then(|t| fleet.project(t.project))
+                .is_some_and(|p| p.workspace.is_some());
+            if personal {
+                Scope::Assistant
+            } else {
+                Scope::Projects
+            }
+        }
+        _ => Scope::Projects,
+    }
+}
+
 const HISTORY: usize = 100;
 
 #[derive(Default)]
@@ -45,6 +80,12 @@ pub struct Navigator {
     back: Vec<Route>,
     forward: Vec<Route>,
     spot: Option<(ThreadId, Spot)>,
+    watch: Option<WatchTarget>,
+}
+
+pub(crate) enum WatchTarget {
+    New,
+    Detail(ThreadId),
 }
 
 /// What to show in a thread one goes to.
@@ -68,6 +109,10 @@ pub(crate) fn init(cx: &mut App) {
 
     cx.on_action(|_: &GoBack, cx| back(cx));
     cx.on_action(|_: &GoForward, cx| forward(cx));
+    cx.on_action(|_: &OpenAssistant, cx| go(Route::Assistant, cx));
+    cx.on_action(|_: &OpenInbox, cx| go(Route::Inbox, cx));
+    cx.on_action(|_: &OpenWatchlists, cx| go(Route::Watchlists, cx));
+    cx.on_action(|_: &OpenExperiments, cx| go(Route::Experiments, cx));
     cx.on_action(|_: &OpenNewThread, cx| go(Route::NewThread, cx));
     cx.on_action(|_: &OpenFleet, cx| go(Route::Fleet, cx));
     cx.on_action(|_: &OpenUsage, cx| go(Route::Usage, cx));
@@ -75,6 +120,8 @@ pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| go(Route::Settings, cx));
     bind("secondary-[", GoBack, None, cx);
     bind("secondary-]", GoForward, None, cx);
+    bind("secondary-shift-a", OpenAssistant, None, cx);
+    bind("secondary-shift-i", OpenInbox, None, cx);
     bind("secondary-n", OpenNewThread, None, cx);
     bind("secondary-shift-f", OpenFleet, None, cx);
     bind("secondary-u", OpenUsage, None, cx);
@@ -82,6 +129,13 @@ pub(crate) fn init(cx: &mut App) {
     bind("secondary-,", OpenSettings, None, cx);
     palette::register(cx, |_| {
         vec![
+            Command::action("Assistant", IconName::MessageSquare, OpenAssistant)
+                .keywords(["chat", "conversation"]),
+            Command::action("Inbox", IconName::Bell, OpenInbox).keywords(["updates", "requests"]),
+            Command::action("Watchlists", IconName::Droplet, OpenWatchlists)
+                .keywords(["checks", "reports"]),
+            Command::action("Experiments", IconName::FlaskConical, OpenExperiments)
+                .keywords(["workbench"]),
             Command::action("New thread", IconName::SquarePen, OpenNewThread),
             Command::action("Fleet", IconName::Cpu, OpenFleet).keywords(["machines", "cores"]),
             Command::action("Usage", IconName::Gauge, OpenUsage)
@@ -141,17 +195,24 @@ pub fn go_to(thread: ThreadId, spot: Spot, cx: &mut App) {
     go(Route::Thread(thread), cx);
 }
 
-/// What to show in `thread`, once, if it is of the kind that `mine` picks.
-pub fn take_spot<T>(
-    thread: ThreadId,
-    mine: impl FnOnce(Spot) -> Option<T>,
-    cx: &mut App,
-) -> Option<T> {
+pub fn open_watch(thread: Option<ThreadId>, cx: &mut App) {
+    navigator(cx).update(cx, |navigator, cx| {
+        navigator.watch = Some(thread.map_or(WatchTarget::New, WatchTarget::Detail));
+        cx.notify();
+    });
+    go(Route::Watchlists, cx);
+}
+
+pub(crate) fn take_watch(cx: &mut App) -> Option<WatchTarget> {
+    navigator(cx).update(cx, |navigator, _| navigator.watch.take())
+}
+
+/// What to show in `thread`, once.
+pub(crate) fn take_spot(thread: ThreadId, cx: &mut App) -> Option<Spot> {
     navigator(cx).update(cx, |navigator, _| {
         let (_, spot) = navigator.spot.filter(|(wanted, _)| *wanted == thread)?;
-        let mine = mine(spot)?;
         navigator.spot = None;
-        Some(mine)
+        Some(spot)
     })
 }
 

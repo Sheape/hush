@@ -4,7 +4,7 @@
 //!
 //! Pages are `demo::ROUTES`, `sheet` (the shared components) and `palette`.
 
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
 use hush_app::{demo, nav, palette, shell::Shell, shot::Stage, theme::Appearance};
 use std::{path::PathBuf, process::exit};
 
@@ -29,11 +29,21 @@ fn main() {
         Stage::open(size, appearance, |_, cx| cx.new(|_| sheet::Sheet))
     } else {
         Stage::open(size, appearance, |window, cx| {
+            demo::showcase(cx);
             cx.new(|cx| Shell::new(window, cx))
         })
     };
     match page.as_str() {
         "sheet" => {}
+        "page" | "map" => {
+            stage.act(|_, cx| nav::go(demo::route("thread", cx).expect("a demo thread"), cx));
+            let tab = if page == "page" {
+                "view-page"
+            } else {
+                "view-map"
+            };
+            stage.act(|window, cx| window.click(tab, cx));
+        }
         "palette" => stage.act(|window, cx| {
             let route = demo::route("thread", cx).expect("a demo page");
             nav::go(route, cx);
@@ -54,7 +64,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: shots <page> <w>x<h> [light] out.png\npages: {}, palette, sheet",
+        "usage: shots <page> <w>x<h> [light] out.png\npages: {}, map, page, palette, sheet",
         demo::ROUTES.join(", ")
     );
     exit(2)

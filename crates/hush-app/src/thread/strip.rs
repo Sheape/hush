@@ -166,7 +166,7 @@ fn pill(id: impl Into<ElementId>, on: bool, cx: &App) -> ObservedElement<Statefu
 }
 
 /// What a mode calls the state of an agent that has not started yet.
-fn words(agent: &Of<Agent>, thread: Option<&Thread>) -> &'static str {
+pub fn words(agent: &Of<Agent>, thread: Option<&Thread>) -> &'static str {
     let (_, words, _) = state(agent);
     let Some(thread) = thread.filter(|_| agent.status == AgentStatus::Idle) else {
         return words;
@@ -182,6 +182,12 @@ fn words(agent: &Of<Agent>, thread: Option<&Thread>) -> &'static str {
         }
         _ => words,
     }
+}
+
+/// What it is at, or why it does not go on.
+pub fn doing(agent: &Of<Agent>) -> Option<String> {
+    let activity = agent.activity.as_ref().filter(|_| is_active(agent));
+    agent.problem.as_ref().or(activity).cloned()
 }
 
 /// An agent by face, name and state. A click shows only what concerns it; another
@@ -287,7 +293,7 @@ pub fn face(agent: &Of<Agent>, focused: &Entity<Focused>, cx: &App) -> AnyElemen
         .into_any_element()
 }
 
-fn menu(
+pub fn menu(
     agent: &Of<Agent>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (id, daemon) = (agent.id, agent.daemon);

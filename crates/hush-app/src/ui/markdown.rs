@@ -17,6 +17,7 @@ use hush_core::project::Link;
 #[derive(IntoElement)]
 pub struct Markdown {
     view: TextView,
+    tinted: bool,
 }
 
 impl Markdown {
@@ -31,7 +32,31 @@ impl Markdown {
         Self::from_view(TextView::new(state).stream_fade(true))
     }
 
+    /// Take the text colour of what it stands on. A style of its own would keep it from that.
+    pub fn tinted(mut self) -> Self {
+        self.tinted = true;
+        self
+    }
+
     fn from_view(view: TextView) -> Self {
+        let view = view
+            .selectable(true)
+            // An empty image: agents' text must not make the app fetch anything.
+            .image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)))
+            .on_link_click(|url, _, _, cx| open_link(url, cx))
+            .link_tooltip(|url, window, cx| Tooltip::new(url.clone()).build(window, cx))
+            .code_block_actions(|block, _, cx| {
+                copy_button("copy", Size::XSmall, cx).value(block.code())
+            });
+        Self {
+            view,
+            tinted: false,
+        }
+    }
+}
+
+impl RenderOnce for Markdown {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let small_headings = TextViewStyle::default().heading_font_size(|level, _| {
             px(if level == 1 {
                 17.
@@ -41,27 +66,15 @@ impl Markdown {
                 13.5
             })
         });
-        let view = view
-            .style(small_headings)
-            .selectable(true)
-            // An empty image: agents' text must not make the app fetch anything.
-            .image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)))
-            .on_link_click(|url, _, _, cx| open_link(url, cx))
-            .link_tooltip(|url, window, cx| Tooltip::new(url.clone()).build(window, cx))
-            .code_block_actions(|block, _, cx| {
-                copy_button("copy", Size::XSmall, cx).value(block.code())
-            });
-        Self { view }
-    }
-}
-
-impl RenderOnce for Markdown {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let view = match self.tinted {
+            true => self.view,
+            false => self.view.style(small_headings),
+        };
         div()
             .w_full()
             .min_w_0()
             .line_height(relative(1.55))
-            .child(self.view)
+            .child(view)
     }
 }
 

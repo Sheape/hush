@@ -402,6 +402,7 @@ pub struct Seen {
     pub samples: Vec<MachineSample>,
     /// Output of jobs, as it was pushed.
     pub output: Vec<(JobId, u64, String)>,
+    pub page_changes: Vec<ThreadId>,
 }
 
 pub struct World {
@@ -576,10 +577,18 @@ impl World {
 
     /// Ask without waiting for the answer, so that the next request follows at once.
     pub fn ask(&self, request: Request) -> oneshot::Receiver<Result<Response, Failure>> {
+        self.ask_on(CONN, request)
+    }
+
+    pub fn ask_on(
+        &self,
+        conn: u64,
+        request: Request,
+    ) -> oneshot::Receiver<Result<Response, Failure>> {
         let (reply, answer) = oneshot::channel();
         let caller = Caller::User;
         let call = Msg::Call {
-            conn: CONN,
+            conn,
             caller,
             request,
             reply,
@@ -700,6 +709,13 @@ impl World {
         (connect(&self.inbox, conn, resume, pushes).await, incoming)
     }
 
+    pub async fn observer(&self) -> (u64, mpsc::Receiver<Push>) {
+        let conn = self.next_conn.fetch_add(1, Ordering::SeqCst);
+        let (pushes, incoming) = mpsc::channel(128);
+        connect(&self.inbox, conn, None, pushes).await;
+        (conn, incoming)
+    }
+
     /// The replica must equal what a client connecting now receives.
     pub async fn check_replica(&self) {
         loop {
@@ -757,6 +773,7 @@ impl Seen {
                 event
             }
             Push::Delta { event } => event,
+            Push::PageChanged { thread } => return self.page_changes.push(thread),
             Push::JobOutput { offset, text, .. } if text.is_empty() => return self.mark = offset,
             Push::JobOutput { job, offset, text } => {
                 return self.output.push((job, offset, text));
@@ -855,6 +872,7 @@ pub fn orchestrator(limits: SpawnLimits) -> Orchestration {
 
 /// A git repository with one commit.
 pub fn repository(dir: &Path) -> PathBuf {
+    fake_ssh::assert_fixture(dir);
     let repo = dir.join("repo");
     std::fs::create_dir(&repo).unwrap();
     std::fs::write(repo.join("file.txt"), "hello\n").unwrap();
@@ -872,7 +890,7 @@ pub fn repository(dir: &Path) -> PathBuf {
             "first",
         ],
     ] {
-        let status = std::process::Command::new("git")
+        let status = fake_ssh::command("git")
             .args(args)
             .current_dir(&repo)
             .status();
@@ -886,17 +904,14 @@ pub struct SlowCheckout(PathBuf);
 
 impl SlowCheckout {
     pub fn new(repo: &Path) -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let dir = repo.join(".git/hooks");
-        std::fs::create_dir_all(&dir).unwrap();
         let hook = dir.join("post-checkout");
         let wait = "#!/bin/sh\nhere=$(dirname \"$0\")\ntouch \"$here/begun\"\n\
                     until [ -e \"$here/go\" ]; do sleep 0.05; done\n";
-        std::fs::write(&hook, wait).unwrap();
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake_ssh::script_file(&hook, wait);
         // The user's own configuration may name another folder for hooks.
         let config = ["config", "core.hooksPath"].map(std::ffi::OsStr::new);
-        let git = std::process::Command::new("git")
+        let git = fake_ssh::command("git")
             .args(config)
             .arg(&dir)
             .current_dir(repo)

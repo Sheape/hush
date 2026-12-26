@@ -23,3 +23,4 @@ pub mod terms;
 pub mod time;
 pub mod transcript;
 pub mod usage;
+pub mod watch;

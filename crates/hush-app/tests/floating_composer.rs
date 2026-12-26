@@ -1,0 +1,381 @@
+//! The composer where it stands: over a page, with quotes, and beside a side conversation.
+
+use futures_util::FutureExt as _;
+use gpui_kit::{prelude::*, test::TestWindowExt as _, *};
+use hush_app::{
+    composer::{Composer, Quote, RoomChanged, drafts},
+    demo,
+    fleet::{DaemonId, FleetExt as _},
+    nav::{self, Route},
+    prefs::Prefs,
+    thread::Focused,
+};
+use hush_core::{agent::Agent, event::Event, harness::HarnessKind, ids::*};
+use hush_protocol::Request as Ask;
+use std::prelude::v1::test; // not GPUI's
+
+const PAGE: Size<Pixels> = size(px(1000.), px(900.));
+
+/// A page with a composer over it. Both hear clicks.
+struct Page {
+    composer: Entity<Composer>,
+    floats: bool,
+    covered: bool,
+    clicks: usize,
+    cover_clicks: usize,
+    room: Pixels,
+}
+
+impl Page {
+    fn new(composer: Entity<Composer>, floats: bool, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(&composer, |this, composer, _: &RoomChanged, cx| {
+            this.room = composer.read(cx).room();
+        })
+        .detach();
+        Self {
+            composer,
+            floats,
+            covered: false,
+            clicks: 0,
+            cover_clicks: 0,
+            room: px(0.),
+        }
+    }
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let words = div()
+            .id("words")
+            .absolute()
+            .inset_0()
+            .on_click(cx.listener(|this, _, _, _| this.clicks += 1));
+        let cover = div()
+            .id("cover")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_click(cx.listener(|this, _, _, _| this.cover_clicks += 1));
+        div()
+            .size_full()
+            .relative()
+            .when(self.floats, |this| this.child(words))
+            .child(self.composer.clone())
+            .when(self.covered, |this| this.child(deferred(cover)))
+    }
+}
+
+struct Desk {
+    cx: TestAppContext,
+    window: AnyWindowHandle,
+    page: Option<Entity<Page>>,
+    thread: ThreadId,
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.cx.quit();
+    }
+}
+
+impl Desk {
+    fn new() -> Self {
+        let cx = TestAppContext::single();
+        let (opened, thread) = cx.update(|cx| {
+            hush_app::init(Prefs::default(), cx);
+            demo::install(cx);
+            let route = demo::route("solo", cx).expect("a demo thread");
+            let Route::Thread(thread) = route else {
+                panic!("{route:?} is not a thread")
+            };
+            nav::go(route, cx);
+            let bounds = Bounds::new(Point::default(), PAGE);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            let opened = gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Empty));
+            (opened, thread)
+        });
+        cx.run_until_parked();
+        let opened = opened.now_or_never().expect("no waiting for a window");
+        let mut desk = Self {
+            window: opened.expect("the window opens").0,
+            cx,
+            page: None,
+            thread,
+        };
+        desk.open_composer();
+        desk
+    }
+
+    fn show(
+        &mut self,
+        floats: bool,
+        make: impl FnOnce(&mut Window, &mut Context<Composer>) -> Composer,
+    ) {
+        let page = self.act(|window, cx| {
+            let composer = cx.new(|cx| make(window, cx));
+            let page = cx.new(|cx| Page::new(composer, floats, cx));
+            let root = page.clone();
+            window.replace_root(cx, move |window, cx| component::Root::new(root, window, cx));
+            page
+        });
+        self.page = Some(page);
+        self.draw();
+    }
+
+    fn open_composer(&mut self) {
+        let thread = self.thread;
+        self.show(true, |window, cx| {
+            let focused = cx.new(|_| Focused::default());
+            Composer::new(thread, focused, window, cx)
+        });
+        demo::heard();
+    }
+
+    fn open_reply(&mut self, head: ItemId) {
+        let (thread, lead) = (self.thread, self.lead());
+        self.show(false, |window, cx| {
+            Composer::reply(thread, head, lead, window, cx)
+        });
+        self.composer(|composer, window, cx| composer.write(window, cx));
+    }
+
+    fn act<R>(&mut self, act: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        let done = self
+            .cx
+            .update_window(self.window, |_, window, cx| act(window, cx));
+        self.draw();
+        done.expect("the window is open")
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..2 {
+            self.cx.run_until_parked();
+            self.cx
+                .update_window(self.window, |_, window, cx| window.render_frame(cx))
+                .expect("the window is open");
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn page<R>(&mut self, act: impl FnOnce(&mut Page, &mut Context<Page>) -> R) -> R {
+        let page = self.page.clone().expect("a page");
+        self.act(|_, cx| {
+            page.update(cx, |page, cx| {
+                cx.notify();
+                act(page, cx)
+            })
+        })
+    }
+
+    fn composer<R>(
+        &mut self,
+        act: impl FnOnce(&mut Composer, &mut Window, &mut Context<Composer>) -> R,
+    ) -> R {
+        let composer = self.page(|page, _| page.composer.clone());
+        self.act(|window, cx| composer.update(cx, |composer, cx| act(composer, window, cx)))
+    }
+
+    fn quote(&mut self, quote: Quote) {
+        self.composer(|composer, window, cx| composer.quote(quote, window, cx));
+    }
+
+    fn write(&mut self, text: &str) {
+        self.act(|window, cx| window.input(text, cx));
+    }
+
+    fn press(&mut self, key: &str) {
+        self.act(|window, cx| window.press(key, cx));
+    }
+
+    fn click(&mut self, id: impl Into<ElementId>) {
+        self.act(|window, cx| window.click(id, cx));
+    }
+
+    fn click_at(&mut self, position: Point<Pixels>) {
+        let button = MouseButton::Left;
+        self.act(|window, cx| {
+            let down = MouseDownEvent {
+                position,
+                button,
+                click_count: 1,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseDown(down), cx);
+            let up = MouseUpEvent {
+                position,
+                button,
+                click_count: 1,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseUp(up), cx);
+        });
+    }
+
+    fn shows(&mut self, id: impl Into<ElementId>) -> bool {
+        self.act(|window, _| window.try_find(id).is_some())
+    }
+
+    fn field(&mut self) -> Bounds<Pixels> {
+        self.act(|window, _| window.find("composer").bounds())
+    }
+
+    fn lead(&mut self) -> AgentId {
+        let thread = self.thread;
+        self.cx.update(|cx| cx.fleet().thread(thread).unwrap().lead)
+    }
+
+    /// Nothing can be sent to the lead any more: this harness is signed out in the demo.
+    fn break_lead(&mut self) {
+        let lead = self.lead();
+        self.cx.update(|cx| {
+            let mut agent: Agent = cx.fleet().agent(lead).unwrap().it.clone();
+            agent.spec.harness = HarnessKind::Pi;
+            demo::happen(DaemonId::LOCAL, Event::Agent { agent }, cx);
+        });
+        self.draw();
+    }
+
+    fn draft(&mut self, key: impl ToString) -> drafts::Draft {
+        let key = key.to_string();
+        self.cx.update(|cx| drafts::get(&key, cx))
+    }
+}
+
+fn page_quote() -> Quote {
+    Quote {
+        source: "Release plan".into(),
+        text: "Ship on Friday".into(),
+        prompt: "About the page \"Release plan\", the line \"Ship on Friday\":".into(),
+    }
+}
+
+fn sent() -> Vec<String> {
+    let heard = demo::heard().into_iter();
+    heard
+        .filter_map(|ask| match ask {
+            Ask::Send { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn it_floats_over_the_page_and_says_how_much_it_covers() {
+    let mut desk = Desk::new();
+    let before = desk.field();
+    assert_eq!(before.size.width, px(704.));
+    assert_eq!(before.center().x, PAGE.width / 2.);
+    assert_eq!(PAGE.height - before.bottom(), px(22.));
+
+    for _ in 0..4 {
+        desk.write("a line");
+        desk.press("shift-enter");
+    }
+    let after = desk.field();
+    assert!(after.top() < before.top(), "it grows upwards");
+    assert_eq!(after.bottom(), before.bottom());
+    let room = desk.page(|page, _| page.room);
+    assert!(PAGE.height - room < after.top(), "{room} leave no gap");
+    assert!(
+        PAGE.height - room > after.top() - px(40.),
+        "{room} waste space"
+    );
+}
+
+#[test]
+fn a_click_reaches_only_what_is_in_front() {
+    let mut desk = Desk::new();
+    let field = desk.field();
+    let inside = field.origin + point(px(300.), px(6.));
+    desk.click_at(inside);
+    assert_eq!(desk.page(|page, _| page.clicks), 0);
+    desk.click_at(point(field.left() - px(20.), field.center().y));
+    desk.click_at(point(field.center().x, field.bottom() + px(10.)));
+    assert_eq!(desk.page(|page, _| page.clicks), 2, "beside and below it");
+
+    desk.page(|page, _| page.covered = true);
+    desk.click_at(inside);
+    assert_eq!(
+        desk.page(|page, _| (page.clicks, page.cover_clicks)),
+        (2, 1)
+    );
+}
+
+#[test]
+fn a_quote_waits_in_its_thread_and_leads_the_message() {
+    let mut desk = Desk::new();
+    desk.quote(page_quote());
+    assert!(desk.shows(("quote", 0_usize)));
+    desk.press("enter");
+    assert!(sent().is_empty(), "a quote alone asks for nothing");
+    desk.open_composer(); // as after a visit to another page
+    assert!(desk.shows(("quote", 0_usize)));
+    desk.composer(|composer, window, cx| composer.write(window, cx));
+    desk.write("Make it Monday");
+    desk.press("enter");
+    let expected = format!("{}\n\nMake it Monday", page_quote().prompt);
+    assert_eq!(sent(), [expected]);
+    assert!(!desk.shows(("quote", 0_usize)));
+    desk.write("Thanks");
+    desk.press("enter");
+    assert_eq!(sent(), ["Thanks"]);
+}
+
+#[test]
+fn a_removed_quote_is_not_sent() {
+    let mut desk = Desk::new();
+    desk.quote(page_quote());
+    desk.write("Hello");
+    desk.click(("remove-quote", 0_usize));
+    desk.press("secondary-l");
+    desk.press("enter");
+    assert_eq!(sent(), ["Hello"]);
+}
+
+#[test]
+fn a_quote_comes_back_with_the_message_that_was_not_sent() {
+    let mut desk = Desk::new();
+    desk.break_lead();
+    desk.quote(page_quote());
+    desk.write("Make it Monday");
+    desk.press("enter");
+    assert_eq!(sent().len(), 1);
+    let draft = desk.draft(desk.thread);
+    assert_eq!(draft.text, "Make it Monday");
+    assert_eq!(draft.quotes, [page_quote()]);
+    assert!(desk.shows(("quote", 0_usize)) && desk.shows("prompt-problem"));
+}
+
+#[test]
+fn a_reply_goes_to_its_conversation_and_has_its_own_draft() {
+    let mut desk = Desk::new();
+    desk.write("for everyone");
+    let head = ItemId::new();
+    let key = format!("{}/{head}", desk.thread);
+    desk.open_reply(head);
+    assert!(desk.field().top() < px(1.), "it stands in the flow");
+    desk.write("only here");
+    assert_eq!(desk.draft(desk.thread).text, "for everyone");
+    assert_eq!(desk.draft(&key).text, "only here");
+    demo::heard();
+    desk.press("enter");
+    let lead = desk.lead();
+    let heard = demo::heard();
+    let [
+        Ask::ReplyTo {
+            agent,
+            head: to,
+            text,
+            images,
+        },
+    ] = &heard[..]
+    else {
+        panic!("{heard:?}")
+    };
+    assert_eq!((*agent, *to, text.as_str()), (lead, head, "only here"));
+    assert!(images.is_empty());
+    assert_eq!(desk.draft(desk.thread).text, "for everyone");
+}

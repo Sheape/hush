@@ -12,7 +12,8 @@ use crate::{
     theme::ActiveHush as _,
     toast,
     ui::{
-        Chip, Empty, HarnessGlyph, MascotKind, Mood, SectionHeader, fmt, hairline, is_touch, margin,
+        Chip, Empty, HarnessGlyph, MascotKind, Mood, SectionHeader, fmt, hairline, is_touch,
+        margin, time,
     },
 };
 use gpui_kit::{
@@ -24,20 +25,19 @@ use gpui_kit::{
 use hush_core::{harness::HarnessKind, ids::MachineId, time::Timestamp};
 use hush_protocol::Request;
 use jiff::tz::TimeZone;
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 /// The least width of a window's card.
 const CARD: f32 = 288.;
 
 pub struct LimitsTab {
     choice: Choice,
-    active: bool,
     /// Cards beside each other, from the width of the last frame.
     columns: u16,
     asking: Option<Task<()>>,
     _subscriptions: [Subscription; 2],
     /// Time goes on between readings.
-    _minute: Task<()>,
+    minute: Option<time::Tick>,
 }
 
 impl LimitsTab {
@@ -45,7 +45,6 @@ impl LimitsTab {
         let topics = [Topic::Limits, Topic::Machines, Topic::Status];
         Self {
             choice: Choice::load(cx),
-            active: false,
             columns: 2,
             asking: None,
             _subscriptions: [
@@ -58,30 +57,18 @@ impl LimitsTab {
                     }
                 }),
             ],
-            _minute: cx.spawn(async move |this, cx| {
-                loop {
-                    let into = Timestamp::now().0.rem_euclid(60_000) as u64;
-                    let wait = Duration::from_millis(60_000 - into);
-                    cx.background_executor().timer(wait).await;
-                    let told = this.update(cx, |this, cx| {
-                        if this.active {
-                            cx.notify();
-                        }
-                    });
-                    if told.is_err() {
-                        break;
-                    }
-                }
-            }),
+            minute: None,
         }
     }
 
     /// Whether it is on screen.
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
-        if active && !self.active {
+        if active && self.minute.is_none() {
+            self.minute = Some(time::every_minute(cx));
             cx.notify();
+        } else if !active {
+            self.minute = None;
         }
-        self.active = active;
     }
 
     pub fn is_asking(&self) -> bool {
@@ -321,7 +308,7 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 impl Render for LimitsTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::rendered("limits", cx);
-        let now = Timestamp::now();
+        let now = time::now(cx);
         let this = cx.entity().downgrade();
         let fleet = cx.fleet();
         let wanted = self.choice.filter();

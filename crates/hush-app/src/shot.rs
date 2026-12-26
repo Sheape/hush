@@ -90,6 +90,11 @@ impl Stage {
 
     /// Let the fake clock run and draw what changed, as a real window would.
     pub fn run(&mut self, by: Duration) {
+        self.cx
+            .update_window(self.window, |_, window, _| {
+                gpui_kit::base::test_support::begin_frame(window);
+            })
+            .expect("window is open");
         self.cx.advance_clock(by);
         self.cx.run_until_parked();
     }

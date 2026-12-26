@@ -579,13 +579,12 @@ impl Task {
             return;
         }
         self.interests.remove(&interest);
-        let stop = match interest {
-            Interest::Thread(thread) => Some(Request::CloseThread { thread }),
-            Interest::Fleet => Some(Request::WatchFleet { on: false }),
-            Interest::Job(_) => None,
-        };
-        if let (Some(stop), true) = (stop, self.out.is_some()) {
-            // A failure means the daemon had nothing to stop.
+        if self.out.is_some() {
+            let stop = match interest {
+                Interest::Thread(thread) => Request::CloseThread { thread },
+                Interest::Fleet => Request::WatchFleet { on: false },
+                Interest::Job(job) => Request::CloseJobOutput { job },
+            };
             let _ = self.request(stop, own_deadline(), Purpose::Nothing);
         }
         let _garbage = self
@@ -732,6 +731,11 @@ impl Task {
     fn push(&mut self, view: &mut View, push: Push, effects: &mut Effects) {
         match push {
             Push::Event(event) => self.event(view, event, effects),
+            Push::PageChanged { thread } => {
+                if self.interests.contains_key(&Interest::Thread(thread)) {
+                    effects.topics.insert(Topic::Page(thread));
+                }
+            }
             Push::Delta { event } => self.apply(view, event, effects),
             Push::Sample { sample } => {
                 if self.interests.contains_key(&Interest::Fleet) {

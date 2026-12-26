@@ -8,18 +8,16 @@ use super::{
 use crate::{
     fleet::{Fleet, FleetExt as _, Of},
     theme::ActiveHush as _,
-    thread::{is_active, state},
+    thread::{page, people, state, strip},
     toast,
-    ui::{AgentAvatar, Ago, AvatarSize, Chip, ForFingers as _, Markdown, fmt, is_touch},
+    ui::{AgentAvatar, Ago, AvatarSize, Chip, ForFingers as _, Markdown, fmt},
 };
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
-        h_flex,
-        menu::{ContextMenuExt as _, PopupMenuItem},
-        v_flex,
+        h_flex, v_flex,
     },
     prelude::*,
     *,
@@ -31,18 +29,21 @@ use hush_core::{
 };
 
 /// Lines are comfortable to read up to here.
-const WIDEST: f32 = 860.;
+const WIDEST: f32 = 820.;
+const TEXT: Rems = rems(42.5);
+/// The size of what was said.
+const SAID: Rems = rems(0.90625);
 /// Characters shown of a long prompt until it is unfolded.
 const EXCERPT: usize = 700;
 const EXCERPT_LINES: usize = 10;
 
 /// What rows need to know, borrowed for one of them.
-struct Paint<'a> {
-    this: &'a Transcript,
-    view: &'a Entity<Transcript>,
-    fleet: Fleet<'a>,
+pub(super) struct Paint<'a> {
+    pub this: &'a Transcript,
+    pub view: &'a Entity<Transcript>,
+    pub fleet: Fleet<'a>,
     at: usize,
-    cx: &'a App,
+    pub cx: &'a App,
 }
 
 pub fn row(view: &Entity<Transcript>, at: usize, cx: &App) -> AnyElement {
@@ -54,6 +55,9 @@ pub fn row(view: &Entity<Transcript>, at: usize, cx: &App) -> AnyElement {
         at,
         cx,
     };
+    if at == this.rows.len() {
+        return paint.end();
+    }
     let items = paint.fleet.transcript(this.thread).map(|t| &t.items[..]);
     let Some((row, item)) = this
         .rows
@@ -67,7 +71,7 @@ pub fn row(view: &Entity<Transcript>, at: usize, cx: &App) -> AnyElement {
         .flex()
         .justify_center()
         // Where there are no faces, the arrows of tool rows stand in the margin.
-        .px(px(if this.plain { 24. } else { 16. }))
+        .px(px(this.margin()))
         .pt(px(f32::from(row.gap)))
         .child(
             div()
@@ -123,29 +127,56 @@ impl Paint<'_> {
                 this.child(self.byline(item, author, message.then_some(item.agent)))
             })
             .child(body);
+        let face = author.filter(|_| row.opens).map(|a| {
+            div()
+                .id(("face", self.at))
+                .cursor_pointer()
+                .child(AgentAvatar::new(&a).size(self.face()))
+                .on_click(self.go_to(a.id))
+                .into_any_element()
+        });
+        self.beside(face, column)
+    }
+
+    fn face(&self) -> AvatarSize {
+        match self.this.head {
+            Some(_) => AvatarSize::Medium,
+            None => AvatarSize::Large,
+        }
+    }
+
+    /// What someone said, with their face at the left.
+    fn beside(&self, face: Option<AnyElement>, column: Div) -> AnyElement {
         if self.this.plain {
             return column.into_any_element();
         }
+        // The arrows of tool rows stand in it.
+        let gap = if self.this.head.is_some() { 16. } else { 22. };
         div()
             .flex()
             .w_full()
             .min_w_0()
-            .gap_3()
-            .child(
-                div()
-                    .flex_none()
-                    .w(AvatarSize::Medium.px())
-                    .when(row.opens, |this| {
-                        this.children(author.map(|a| {
-                            div()
-                                .id(("face", self.at))
-                                .cursor_pointer()
-                                .child(AgentAvatar::new(&a))
-                                .on_click(self.go_to(a.id))
-                        }))
-                    }),
-            )
+            .gap(px(gap))
+            .child(div().flex_none().w(self.face().px()).children(face))
             .child(column)
+            .into_any_element()
+    }
+
+    /// Below the last row: who is busy, and room for the composer.
+    fn end(&self) -> AnyElement {
+        let busy = self.this.busy(&self.fleet);
+        let bar = h_flex().h(px(super::END)).px(px(self.this.margin()));
+        div()
+            .w_full()
+            .pb(self.this.room(self.cx))
+            .child(
+                bar.justify_center().child(
+                    h_flex()
+                        .w_full()
+                        .max_w(px(WIDEST))
+                        .children(busy.map(|busy| busy.line(self.cx))),
+                ),
+            )
             .into_any_element()
     }
 
@@ -159,7 +190,7 @@ impl Paint<'_> {
         move |_, _, cx| view.update(cx, |this, cx| this.toggle(at, cx))
     }
 
-    fn id(&self, part: &'static str, item: &Item) -> ElementId {
+    pub fn id(&self, part: &'static str, item: &Item) -> ElementId {
         (ElementId::from(part), item.id.to_string()).into()
     }
 
@@ -180,15 +211,15 @@ impl Paint<'_> {
             Some(to) => format!("{} to {}", name(author), name(to)),
             None => name(author),
         };
-        h_flex()
-            .id(self.id("byline", item))
+        let quiet = self.cx.theme().muted_foreground;
+        // Beside a reply there is no room for it.
+        let spec = match self.this.head {
+            None => author.filter(|_| to.is_none()),
+            Some(_) => None,
+        };
+        self.heading(item, label)
             .test_support()
-            .role(Role::Heading)
-            .aria_label(label)
-            .h(px(22.))
-            .min_w_0()
-            .gap(px(6.))
-            .child(div().flex_none().font_medium().child(name(author)))
+            .child(div().flex_none().font_semibold().child(name(author)))
             .children(to.map(|to| {
                 h_flex()
                     .min_w_0()
@@ -199,16 +230,35 @@ impl Paint<'_> {
                             .text_color(faint),
                     )
                     .children(to.map(|a| AgentAvatar::new(&a).size(AvatarSize::Small)))
-                    .child(div().truncate().font_medium().child(name(to)))
+                    .child(div().truncate().font_semibold().child(name(to)))
+            }))
+            .children(spec.map(|agent| {
+                // What does not fit wraps out of sight.
+                people::spec(&agent, &self.fleet, quiet)
+                    .flex_1()
+                    .h(rems(1.1))
+                    .overflow_hidden()
             }))
             .child(self.when(item))
+    }
+
+    fn heading(&self, item: &Item, label: String) -> Stateful<Div> {
+        h_flex()
+            .id(self.id("byline", item))
+            .role(Role::Heading)
+            .aria_label(label)
+            .h(px(24.))
+            .min_w_0()
+            .gap(px(9.))
+            .text_size(SAID)
     }
 
     fn when(&self, item: &Item) -> Div {
         div()
             .flex_none()
-            .text_xs()
-            .text_color(self.cx.hush().faint)
+            .ml_auto()
+            .text_size(rems(0.775))
+            .text_color(self.cx.theme().muted_foreground)
             .child(Ago::new(self.id("at", item), item.at))
     }
 
@@ -219,24 +269,78 @@ impl Paint<'_> {
         let to = (self.this.only.is_none() && lead != Some(item.agent))
             .then(|| self.fleet.agent(item.agent))
             .flatten();
-        let faint = self.cx.hush().faint;
-        let bubble = self.written(item, text, images).bg(self.cx.theme().muted);
-        v_flex()
-            .w_full()
+        let (hush, quiet) = (self.cx.hush(), self.cx.theme().muted_foreground);
+        let label = match &to {
+            Some(agent) => format!("You to {}", agent.persona.name),
+            None => "You".into(),
+        };
+        // What it tells the agent about answering is not for the user.
+        let about = page::asked(text);
+        let words = about.as_ref().map_or(text, |(_, asked)| *asked);
+        let bubble = self
+            .written(item, words, images)
+            .rounded_tl(px(11.))
+            .rounded_tr(px(15.))
+            .rounded_br(px(11.))
+            .rounded_bl(px(16.))
+            .bg(hush.paper)
+            .text_color(hush.paper_ink);
+        let column = v_flex()
+            .flex_1()
             .min_w_0()
-            .items_end()
-            .children(to.map(|agent| {
-                h_flex()
-                    .h(px(24.))
-                    .gap(px(6.))
-                    .text_xs()
-                    .text_color(faint)
-                    .child("To")
-                    .child(AgentAvatar::new(&agent).size(AvatarSize::Small))
-                    .child(agent.persona.name.clone())
-            }))
-            .child(self.copyable(item, div().max_w(relative(0.85)).child(bubble)))
-            .into_any_element()
+            .items_start()
+            .child(
+                self.heading(item, label)
+                    .test_support()
+                    .w_full()
+                    .child(div().flex_none().font_semibold().child("You"))
+                    .children(to.map(|agent| {
+                        h_flex()
+                            .min_w_0()
+                            .gap(px(6.))
+                            .text_size(rems(0.8125))
+                            .text_color(quiet)
+                            .child("to")
+                            .child(AgentAvatar::new(&agent).size(AvatarSize::Small))
+                            .child(div().truncate().child(agent.persona.name.clone()))
+                    }))
+                    .child(self.when(item)),
+            )
+            .child(
+                self.message(
+                    item,
+                    v_flex()
+                        .mt(px(3.))
+                        .max_w_full()
+                        .items_start()
+                        .gap(px(6.))
+                        .children(about.into_iter().flat_map(|(passages, _)| passages).map(
+                            |passage| {
+                                v_flex()
+                                    .max_w(TEXT)
+                                    .pl(px(11.))
+                                    .border_l_2()
+                                    .border_color(hush.second)
+                                    .text_size(rems(0.8125))
+                                    .text_color(quiet)
+                                    .child(format!("About {} of the page", passage.place()))
+                                    .child(div().line_clamp(3).child(passage.text))
+                            },
+                        ))
+                        .when(!words.is_empty() || !images.is_empty(), |this| {
+                            this.child(bubble)
+                        }),
+                ),
+            );
+        let side = self.face().px();
+        let you = h_flex()
+            .size(side)
+            .justify_center()
+            .rounded_full()
+            .bg(hush.paper)
+            .text_color(hush.paper_ink)
+            .child(Icon::new(IconName::Shell).size(side * 0.55));
+        self.beside(Some(you.into_any_element()), column)
     }
 
     /// The text of a prompt in a box, long ones cut.
@@ -246,11 +350,12 @@ impl Paint<'_> {
         let shown = cut.filter(|_| !full).unwrap_or(text);
         v_flex()
             .min_w_0()
-            .px_3()
-            .py_2()
+            .max_w(TEXT)
+            .px(px(14.))
+            .py(px(8.))
             .gap_2()
-            .rounded(self.cx.theme().radius_lg)
-            .child(Markdown::new(self.id("text", item), shown.to_string()))
+            .text_size(SAID)
+            .child(Markdown::new(self.id("text", item), shown.to_string()).tinted())
             .when(!images.is_empty(), |this| {
                 this.child(
                     h_flex()
@@ -278,78 +383,13 @@ impl Paint<'_> {
             })
     }
 
-    /// Adds a copy button at the corner and in the context menu.
-    fn copyable(&self, item: &Item, body: Div) -> AnyElement {
-        let group = SharedString::from(format!("copy-{}", item.id));
-        let (view, id) = (self.view.downgrade(), item.id);
-        let read = move |cx: &App| text_of(&view, id, cx).unwrap_or_default();
-        let menu = read.clone();
-        let touch = is_touch(self.cx);
-        body.relative()
-            .group(group.clone())
-            // Nothing hovers over a touch screen, so there it stands below.
-            .when(touch, |this| {
-                let read = read.clone();
-                let icon = Icon::new(IconName::Copy).text_color(self.cx.hush().faint);
-                this.child(
-                    Button::new(self.id("copy", item))
-                        .ghost()
-                        .xsmall()
-                        .for_fingers(self.cx)
-                        .ml(px(-16.))
-                        .my(px(-6.))
-                        .icon(icon)
-                        .accessibility_label("Copy message")
-                        .on_click(move |_, _, cx| copy(read(cx), cx)),
-                )
-            })
-            .when(!touch, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top(px(-8.))
-                        .right(px(-4.))
-                        .rounded(self.cx.theme().radius)
-                        .bg(self.cx.theme().popover)
-                        .opacity(0.)
-                        .group_hover(group, |this| this.opacity(1.))
-                        .child(
-                            Button::new(self.id("copy", item))
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Copy)
-                                .accessibility_label("Copy message")
-                                .tooltip("Copy message")
-                                // It cannot be seen while the pointer is elsewhere. The keys
-                                // have `PickMessage`.
-                                .tab_stop(false)
-                                .on_click(move |_, _, cx| copy(read(cx), cx)),
-                        ),
-                )
-            })
-            .id(self.id("message", item))
-            .test_support()
-            .context_menu(move |popup, _, _| {
-                let read = menu.clone();
-                popup.item(
-                    PopupMenuItem::new("Copy message")
-                        .icon(IconName::Copy)
-                        .on_click(move |_, _, cx| copy(read(cx), cx)),
-                )
-            })
-            .into_any_element()
-    }
-
     fn body(&self, row: &Row, item: &Item) -> AnyElement {
-        let (muted, faint) = (self.cx.theme().muted_foreground, self.cx.hush().faint);
+        let faint = self.cx.hush().faint;
         match &item.body {
             ItemBody::Prompt { text, images, .. } => {
-                let hairline = self.cx.hush().hairline;
                 let text = self.written(item, text, images);
-                let framed = div()
-                    .mt_1()
-                    .child(text.border_1().border_color(hairline).text_color(muted));
-                self.copyable(item, framed)
+                let text = text.rounded(px(14.)).bg(self.cx.hush().card);
+                self.message(item, div().mt(px(3.)).max_w_full().child(text))
             }
             ItemBody::Text { text } => {
                 let markdown = match self.this.texts.get(&item.id) {
@@ -364,7 +404,11 @@ impl Paint<'_> {
                     }
                     None => div().child(Markdown::new(self.id("text", item), text.clone())),
                 };
-                self.copyable(item, markdown)
+                let said = markdown
+                    .max_w(TEXT)
+                    .text_size(SAID)
+                    .line_height(relative(1.55));
+                self.message(item, said)
             }
             ItemBody::Reasoning { text } => self.reasoning(item, text),
             ItemBody::Tool(call) => {
@@ -504,11 +548,8 @@ impl Paint<'_> {
                 .into_any_element();
         };
         let (tone, words, _) = state(&agent);
-        let line = match (&agent.activity, &agent.problem) {
-            (_, Some(problem)) => problem.clone(),
-            (Some(activity), _) if is_active(&agent) => activity.clone(),
-            _ => String::new(),
-        };
+        let quiet = theme.muted_foreground;
+        let task = agent.task.clone().unwrap_or(agent.role.clone());
         h_flex()
             .id(("started", self.at))
             .test_support()
@@ -516,63 +557,62 @@ impl Paint<'_> {
             .role(Role::Button)
             .aria_label(format!("Show {}, {words}", agent.persona.name))
             .w_full()
-            .my(px(2.))
-            .px_3()
-            .py_2()
-            .gap_3()
-            .rounded(theme.radius_lg)
+            .max_w(rems(40.))
+            .my(px(4.))
+            .px(px(14.))
+            .py(px(11.))
+            .gap(px(13.))
+            .items_start()
+            .rounded(px(14.))
             .border_1()
-            .border_color(hush.hairline)
+            .border_color(transparent_black())
+            .bg(hush.card)
             .cursor_pointer()
-            .hover(|this| this.bg(theme.list_hover))
+            .hover(|this| this.bg(hush.card.blend(hush.wash)))
             .focus_visible(|this| this.border_color(theme.ring))
-            .child(AgentAvatar::new(&agent))
+            .child(AgentAvatar::new(&agent).size(self.face()).on(hush.card))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap(px(2.))
                     .child(
                         h_flex()
-                            .gap(px(6.))
+                            .gap(px(9.))
                             .min_w_0()
                             .child(
                                 div()
                                     .flex_none()
-                                    .font_medium()
+                                    .text_size(SAID)
+                                    .font_semibold()
                                     .child(agent.persona.name.clone()),
                             )
                             .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(theme.muted_foreground)
-                                    .child(agent.task.clone().unwrap_or(agent.role.clone())),
+                                people::spec(&agent, &self.fleet, quiet)
+                                    .flex_1()
+                                    .h(rems(1.1))
+                                    .overflow_hidden(),
                             ),
                     )
+                    .child(div().line_clamp(2).child(task))
                     .child(
                         h_flex()
-                            .gap(px(6.))
+                            .mt(px(3.))
+                            .gap(px(7.))
                             .min_w_0()
-                            .text_xs()
+                            .text_size(rems(0.8125))
+                            .child(people::turning_sign(&agent, None, self.cx))
                             .child(
                                 div()
                                     .flex_none()
+                                    .font_semibold()
                                     .text_color(tone.color(self.cx))
                                     .child(words),
                             )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(hush.faint)
-                                    .child(line),
-                            ),
+                            .children(strip::doing(&agent).map(|doing| {
+                                div().min_w_0().truncate().text_color(quiet).child(doing)
+                            })),
                     ),
-            )
-            .child(
-                Icon::new(IconName::ChevronRight)
-                    .size(px(14.))
-                    .text_color(hush.faint),
             )
             .on_click(self.go_to(id))
             .into_any_element()
@@ -583,17 +623,17 @@ impl Paint<'_> {
         let done = steps.iter().filter(|s| s.state == StepState::Done).count();
         v_flex()
             .my_1()
-            .px_3()
-            .py_2()
+            .max_w(rems(40.))
+            .px(px(14.))
+            .py(px(10.))
             .gap(px(2.))
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(hush.hairline)
+            .rounded(px(14.))
+            .bg(hush.card)
             .child(
                 h_flex()
                     .h(px(22.))
                     .gap_2()
-                    .child(div().font_medium().child("Plan"))
+                    .child(div().font_semibold().child("Plan"))
                     .child(
                         div()
                             .text_xs()
@@ -625,7 +665,7 @@ impl Paint<'_> {
     }
 }
 
-fn text_of(view: &WeakEntity<Transcript>, id: ItemId, cx: &App) -> Option<String> {
+pub(super) fn text_of(view: &WeakEntity<Transcript>, id: ItemId, cx: &App) -> Option<String> {
     view.upgrade()?.read(cx).text_of(id, cx)
 }
 

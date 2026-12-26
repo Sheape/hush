@@ -19,7 +19,7 @@ pub(super) struct Config {
     /// Harnesses on this machine that are being replaced right now.
     pub updating: BTreeSet<HarnessKind>,
     /// Turns whose session starts once that is over.
-    pub held: Vec<(AgentId, TurnId, Command)>,
+    pub held: Vec<(AgentId, super::Turn, Command)>,
 }
 
 struct Planned {

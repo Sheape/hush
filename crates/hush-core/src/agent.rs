@@ -179,6 +179,11 @@ pub struct Message {
     /// `None` when the user wrote it.
     pub from: Option<AgentId>,
     pub text: String,
+    /// The user's own words when the mode wrapped them in a prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authored: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ItemId>,
     /// Image files on the daemon's machine.
     #[serde(default)]
     pub images: Vec<String>,
@@ -197,6 +202,62 @@ pub enum MessageKind {
     Result,
     /// Handed over by the thread's mode, such as the next stage of a pipeline.
     Step,
+}
+
+impl Message {
+    pub fn user(text: impl Into<String>, images: Vec<String>) -> Self {
+        Self {
+            id: MessageId::new(),
+            from: None,
+            text: text.into(),
+            authored: None,
+            reply_to: None,
+            images,
+            kind: MessageKind::Said,
+        }
+    }
+
+    pub fn from_agent(from: AgentId, kind: MessageKind, text: String) -> Self {
+        Self {
+            id: MessageId::new(),
+            from: Some(from),
+            text,
+            authored: None,
+            reply_to: None,
+            images: vec![],
+            kind,
+        }
+    }
+
+    pub fn first_step(request: String, images: Vec<String>, prompt: Option<String>) -> Self {
+        let mut message = Self::user(request, images);
+        message.kind = MessageKind::Step;
+        if let Some(prompt) = prompt {
+            message.authored = Some(std::mem::replace(&mut message.text, prompt));
+        }
+        message
+    }
+
+    pub fn user_text(&self) -> Option<&str> {
+        self.from
+            .is_none()
+            .then_some(self.authored.as_deref().unwrap_or(&self.text))
+    }
+
+    pub fn starts_run(&self) -> bool {
+        self.kind == MessageKind::Step && self.from.is_none()
+    }
+
+    /// Stop discards handoffs but leaves the user's request as an ordinary message.
+    pub fn keep_after_stop(&mut self) -> bool {
+        if self.starts_run() {
+            self.kind = MessageKind::Said;
+            if let Some(text) = self.authored.take() {
+                self.text = text;
+            }
+        }
+        self.kind != MessageKind::Step
+    }
 }
 
 /// Where an agent works, as an indicator only: hush leaves git to the user.

@@ -4,21 +4,25 @@
 mod draw;
 mod pick;
 mod rows;
+mod social;
 mod tool;
 
 pub use draw::copy;
 pub use pick::init;
 
+use super::{Focused, View, people::Busy};
 use crate::{
-    fleet::{self, FleetExt as _, Topic, Watching},
+    fleet::{self, Fleet, FleetExt as _, Topic, Watching},
     nav::{self, Route},
     probe,
+    shell::chrome::{Glass as _, pressable},
     theme::ActiveHush as _,
-    ui::{Empty, ForFingers as _, MascotKind, Mood},
+    ui::{Empty, ForFingers as _, MascotKind, Mood, is_touch},
 };
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         message_scroller::{MessageScroller, MessageScrollerState},
@@ -33,6 +37,7 @@ use hush_core::{
 };
 use pick::Picked;
 use rows::{Change, Key, Row, Unfolded, What};
+use social::Replies;
 use std::{collections::HashMap, time::Duration};
 use tool::Details;
 
@@ -47,21 +52,26 @@ const MARKED: Duration = Duration::from_secs(3);
 /// Enough rows to fill any window.
 const FULL: usize = 60;
 
+/// The line below the last row, which says who is busy.
+const END: f32 = 46.;
+
 /// The reader asked to see one agent.
 pub struct GoTo(pub AgentId);
 
-/// The item looked for belongs to an agent that is not shown here.
-pub struct Elsewhere {
-    pub item: ItemId,
-    pub agent: AgentId,
-}
-
 pub struct Transcript {
     thread: ThreadId,
+    focused: Entity<Focused>,
     /// Show only what concerns this agent.
     only: Option<AgentId>,
+    participants: Vec<AgentId>,
     /// Leave out faces and names, for a lane that says above who it is.
     plain: bool,
+    /// Show only the side conversation below this message.
+    head: Option<ItemId>,
+    /// Side conversations stand among the rest, where nothing can stand beside it.
+    mixed: bool,
+    /// By the message they are below.
+    replies: HashMap<ItemId, Replies>,
     rows: Vec<Row>,
     unfolded: Unfolded,
     texts: HashMap<ItemId, Text>,
@@ -72,20 +82,19 @@ pub struct Transcript {
     older: Older,
     /// The oldest item when the last page was asked for.
     nothing_before: Option<ItemId>,
-    /// To be shown as soon as it is loaded, such as a search hit.
-    wanted: Option<ItemId>,
     /// What was found, marked for a moment.
     found: Option<(ItemId, Task<()>)>,
     /// Chosen with the keys, to be copied.
     picked: Option<Picked>,
+    /// Room kept for the composer when the end was last measured.
+    covered: Pixels,
     /// Changed while it was not on screen.
     stale: bool,
     _watch: Watching,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<GoTo> for Transcript {}
-impl EventEmitter<Elsewhere> for Transcript {}
 
 /// Text with a parser of its own: still being written, or long.
 struct Text {
@@ -105,15 +114,47 @@ enum Older {
 }
 
 impl Transcript {
-    pub fn new(thread: ThreadId, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        thread: ThreadId,
+        focused: Entity<Focused>,
+        lane: Option<AgentId>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(thread, focused, lane, None, cx)
+    }
+
+    /// The side conversation below `head`.
+    pub fn beside(
+        thread: ThreadId,
+        focused: Entity<Focused>,
+        head: ItemId,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(thread, focused, None, Some(head), cx)
+    }
+
+    fn build(
+        thread: ThreadId,
+        focused: Entity<Focused>,
+        lane: Option<AgentId>,
+        head: Option<ItemId>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let scroller = cx.new(|cx| {
             // Rows count as this tall until they are measured.
             MessageScrollerState::new(0, cx).with_uniform_item_height(px(60.))
         });
         let mut this = Self {
             thread,
-            only: None,
-            plain: false,
+            only: match head {
+                Some(_) => None,
+                None => lane.or(focused.read(cx).agent),
+            },
+            participants: Vec::new(),
+            plain: lane.is_some(),
+            head,
+            mixed: is_touch(cx),
+            replies: HashMap::new(),
             rows: Vec::new(),
             unfolded: Unfolded::default(),
             texts: HashMap::new(),
@@ -121,40 +162,106 @@ impl Transcript {
             clock: 0,
             older: Older::Idle,
             nothing_before: None,
-            wanted: None,
             found: None,
             picked: None,
+            covered: focused.read(cx).room,
             stale: false,
             _watch: cx.watch_thread(thread),
             _subscriptions: [
                 fleet::on_change([Topic::Transcript(thread)], cx, |this, _, cx| {
                     // Threads the user left keep running behind the one on screen.
-                    if nav::current(cx) == Route::Thread(this.thread) {
+                    let shown = this.focused.read(cx).view == View::Chat;
+                    if shown && nav::current(cx) == Route::Thread(this.thread) {
                         this.sync(cx);
                     } else {
                         this.stale = true;
                     }
                 }),
                 // Names, faces, what delegated agents are doing, and calls that wait.
-                fleet::repaint_on([Topic::Agents, Topic::Requests, Topic::Status], cx),
+                fleet::on_change(
+                    [Topic::Agents, Topic::Requests, Topic::Status],
+                    cx,
+                    |this, update, cx| {
+                        if update.changes.touches(Topic::Agents)
+                            || update.changes.touches(Topic::Status)
+                        {
+                            this.update_participants(cx);
+                        }
+                        cx.notify();
+                    },
+                ),
                 cx.observe(&scroller, |_, _, cx| cx.notify()),
+                cx.observe(&focused, |this, focused, cx| {
+                    if !this.plain && this.head.is_none() {
+                        let agent = focused.read(cx).agent;
+                        this.show_only(agent, cx);
+                    }
+                    if this.covered != focused.read(cx).room {
+                        this.covered = focused.read(cx).room;
+                        this.measure_end(cx);
+                    }
+                    cx.notify();
+                }),
             ],
+            focused,
             scroller,
         };
+        this.update_participants(cx);
         this.sync(cx);
         this
     }
 
-    /// One lane of several: only `agent`, whose name is shown above.
-    pub fn lane(thread: ThreadId, agent: AgentId, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::new(thread, cx);
-        this.plain = true;
-        this.show_only(Some(agent), cx);
-        this
+    fn margin(&self) -> f32 {
+        match (self.plain, self.head) {
+            (true, _) => 24.,
+            (_, Some(_)) => 14.,
+            _ => 32.,
+        }
+    }
+
+    /// Kept free below the last row, which the composer covers.
+    fn room(&self, cx: &App) -> Pixels {
+        match self.head {
+            Some(_) => px(0.), // its composer stands below it
+            None => self.focused.read(cx).room,
+        }
+    }
+
+    fn measure_end(&self, cx: &mut Context<Self>) {
+        let end = self.rows.len();
+        if end > 0 {
+            self.scroller.update(cx, |scroller, cx| {
+                scroller.remeasure_items(end..end + 1, cx)
+            });
+        }
+    }
+
+    fn update_participants(&mut self, cx: &App) {
+        if self.plain || self.head.is_some() {
+            return;
+        }
+        self.participants.clear();
+        self.participants
+            .extend(cx.fleet().thread_agents(self.thread).map(|a| a.id));
+    }
+
+    fn busy<'a>(&self, fleet: &'a Fleet) -> Option<Busy<'a>> {
+        let Some(head) = self.head else {
+            let ids = if self.only.is_some() {
+                self.only.as_slice()
+            } else {
+                &self.participants
+            };
+            return Busy::of(fleet, self.thread, ids);
+        };
+        let last = fleet.transcript(self.thread)?.items.last()?;
+        (last.reply_to == Some(head))
+            .then(|| Busy::of(fleet, self.thread, &[last.agent]))
+            .flatten()
     }
 
     /// Show one agent, or everyone. Stays at the same moment of the conversation.
-    pub fn show_only(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
+    fn show_only(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
         if self.only == agent {
             return;
         }
@@ -174,29 +281,29 @@ impl Transcript {
         }
     }
 
-    /// Scroll to an item and mark it, once it is loaded.
-    pub fn look_for(&mut self, item: ItemId, cx: &mut Context<Self>) {
-        self.wanted = Some(item);
-        self.seek(cx);
-        cx.notify(); // older pages are asked for when it draws
-    }
-
     fn seek(&mut self, cx: &mut Context<Self>) {
-        let Some(wanted) = self.wanted else { return };
-        let here = {
+        let Some(wanted) = self.focused.read(cx).item.filter(|_| self.head.is_none()) else {
+            return;
+        };
+        let (owner, head) = {
             let fleet = cx.fleet();
             let items = fleet.transcript(self.thread).map(|t| &t.items[..]);
             let Some(item) = items.and_then(|items| find(items, wanted)) else {
                 return;
             };
-            self.concerns(item).then_some(()).ok_or(item.agent)
+            (item.agent, item.reply_to.filter(|_| !self.mixed))
         };
-        self.wanted = None;
-        if let Err(agent) = here {
-            return cx.emit(Elsewhere {
-                item: wanted,
-                agent,
+        if let Some(head) = head {
+            return self.focused.update(cx, |focused, cx| {
+                focused.item = Some(head);
+                focused.talk_about(Some(head), cx);
             });
+        }
+        let here = self
+            .focused
+            .update(cx, |focus, cx| focus.resolve(self.only, owner, cx));
+        if !here {
+            return;
         }
         let row = |this: &Self| {
             let after = this.rows.partition_point(|row| row.key.item <= wanted);
@@ -236,7 +343,7 @@ impl Transcript {
         items
             .iter()
             .rev()
-            .filter(|item| self.only.is_none_or(|agent| rows::concerns(item, agent)))
+            .filter(|item| self.concerns(item))
             .find_map(|item| match &item.body {
                 ItemBody::Text { text } => Some(text.clone()),
                 _ => None,
@@ -252,9 +359,12 @@ impl Transcript {
             let items = fleet
                 .transcript(self.thread)
                 .map_or(&[][..], |t| &t.items[..]);
-            let shown = items.iter().filter(|item| self.concerns(item));
-            let new = rows::rows(shown, &self.unfolded);
+            self.replies.clear();
+            let separate = self.head.is_none() && !self.mixed;
             for item in items {
+                if separate && let Some(head) = item.reply_to {
+                    self.replies.entry(head).or_default().add(item);
+                }
                 let ItemBody::Text { text } = &item.body else {
                     continue;
                 };
@@ -269,6 +379,9 @@ impl Transcript {
                     });
                 }
             }
+            self.replies.retain(|_, replies| replies.count > 0);
+            let shown = items.iter().filter(|item| self.concerns(item));
+            let new = rows::rows(shown, &self.unfolded, &self.replies, self.rows.len());
             for (id, details) in &mut self.details {
                 if let Some(ItemBody::Tool(call)) = find(items, *id).map(|item| &item.body) {
                     details.update(call);
@@ -282,7 +395,9 @@ impl Transcript {
             self.feed(text, cx);
         }
         self.show(new, sent, cx);
-        self.seek(cx);
+        if self.focused.read(cx).item.is_some() {
+            cx.notify();
+        }
     }
 
     /// What copying an item gives: the words as written, or all a tool printed.
@@ -296,7 +411,11 @@ impl Transcript {
     }
 
     fn concerns(&self, item: &Item) -> bool {
-        self.only.is_none_or(|agent| rows::concerns(item, agent))
+        if self.head.is_some() {
+            return Some(item.id) == self.head || item.reply_to == self.head;
+        }
+        let here = self.mixed || item.reply_to.is_none();
+        here && self.only.is_none_or(|agent| rows::concerns(item, agent))
     }
 
     /// `sent`: the last item is the user's own.
@@ -309,7 +428,7 @@ impl Transcript {
         self.rows = new;
         // What the user just sent is worth seeing, wherever they were reading.
         let sent = sent && self.rows.last().map(|row| row.key) > last;
-        let count = self.rows.len();
+        let count = self.rows.len() + 1; // and the end
         self.scroller.update(cx, |scroller, cx| {
             if last.is_none() {
                 return scroller.reset(count, cx);
@@ -448,13 +567,18 @@ impl Transcript {
     /// Fetch the page before the oldest item once the reader gets near it.
     fn load_older(&mut self, cx: &mut Context<Self>) {
         let Older::Idle = self.older else { return };
+        // Replies are all newer than what they are below.
+        if self.head.is_some() {
+            return;
+        }
         let (known, complete) = {
             let fleet = cx.fleet();
             let known = fleet.transcript(self.thread).is_some();
             (known, fleet.transcript_is_complete(self.thread))
         };
         let top = self.scroller.read(cx).logical_scroll_top().item_ix;
-        let near = top < NEAR_START || self.rows.len() < FULL || self.wanted.is_some();
+        let near =
+            top < NEAR_START || self.rows.len() < FULL || self.focused.read(cx).item.is_some();
         if !known || complete || !near {
             return;
         }
@@ -520,6 +644,37 @@ impl Transcript {
         Some(bar.justify_center().child(pill).into_any_element())
     }
 
+    /// Says that not everyone is shown, and shows them again.
+    fn lens(&self, cx: &App) -> Option<AnyElement> {
+        let agent = self.only.filter(|_| !self.plain && !self.mixed)?;
+        let name = cx.fleet().agent(agent)?.persona.name.clone();
+        let focused = self.focused.clone();
+        Some(
+            h_flex()
+                .absolute()
+                .top_2()
+                .left_0()
+                .right_0()
+                .justify_center()
+                .child(
+                    pressable("only", format!("Only {name}. Show everyone"), cx)
+                        .h(px(28.))
+                        .pl(px(13.))
+                        .pr(px(9.))
+                        .gap(px(6.))
+                        .glass_bar(cx)
+                        .bg(cx.theme().popover)
+                        .text_size(rems(0.8125))
+                        .child(format!("Only {name}’s part"))
+                        .child(Icon::new(IconName::X).size(px(14.)))
+                        .on_click(move |_, _, cx| {
+                            focused.update(cx, |focused, cx| focused.select(None, cx))
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn empty(&self, cx: &App) -> AnyElement {
         let fleet = cx.fleet();
         if fleet.transcript(self.thread).is_none() {
@@ -562,10 +717,12 @@ impl Render for Transcript {
         if self.stale {
             self.sync(cx);
         }
+        self.seek(cx);
         self.load_older(cx);
         if self.rows.is_empty() {
             return self.empty(cx);
         }
+        let room = self.room(cx);
         // Rows are built during layout, after this view's own borrow has ended.
         let this = cx.entity();
         div()
@@ -581,11 +738,17 @@ impl Render for Transcript {
                 .size_full()
                 .with_jump_button_label("Back to the latest")
                 // Or a click would also open the row below it.
-                .with_jump_button_renderer(|button| button.block_mouse_except_scroll())
+                .with_jump_button_renderer(move |button| {
+                    button.block_mouse_except_scroll().mb(room)
+                })
                 .with_row_style(StyleRefinement::default().px_0().pb_0())
-                .with_list_style(StyleRefinement::default().pt_4().pb_5()),
+                .with_list_style(StyleRefinement::default().pt_4().pb_0()),
             )
-            .children(self.picking(cx).or_else(|| self.older(cx)))
+            .children(
+                self.picking(cx)
+                    .or_else(|| self.older(cx))
+                    .or_else(|| self.lens(cx)),
+            )
             .into_any_element()
     }
 }

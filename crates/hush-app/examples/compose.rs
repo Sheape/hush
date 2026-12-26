@@ -17,11 +17,11 @@ use hush_app::{
     theme::Appearance,
 };
 use hush_core::{
-    agent::{Agent, Message, MessageKind},
+    agent::{Agent, Message},
     event::Event,
     fleet::Machine,
     harness::HarnessKind,
-    ids::{MessageId, RequestId},
+    ids::RequestId,
     project::Project,
     request::*,
     time::Timestamp,
@@ -100,13 +100,7 @@ fn change_lead(stage: &mut Stage, change: impl FnOnce(&mut Agent)) {
 }
 
 fn waiting(text: &str) -> Message {
-    Message {
-        id: MessageId::new(),
-        from: None,
-        text: text.into(),
-        images: Vec::new(),
-        kind: MessageKind::Said,
-    }
+    Message::user(text, Vec::new())
 }
 
 /// No machine of this daemon has these harnesses.

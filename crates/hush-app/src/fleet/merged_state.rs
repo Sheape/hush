@@ -164,15 +164,19 @@ impl<'a> Fleet<'a> {
         }
         found.map(|(machine, _)| machine)
     }
+    pub(super) fn view(&self, daemon: DaemonId) -> Option<&View> {
+        let part = self.parts.iter().find(|p| p.daemon == daemon)?;
+        Some(&part.view)
+    }
     /// The machines as one daemon knows them, also those another knows better.
     pub fn known_to(&self, daemon: DaemonId) -> impl Iterator<Item = &Machine> {
-        let parts = self.parts.iter().filter(move |p| p.daemon == daemon);
-        parts.flat_map(|part| part.view.state.machines.values())
+        self.view(daemon)
+            .into_iter()
+            .flat_map(|view| view.state.machines.values())
     }
     /// The machine a daemon runs on.
     pub fn machine_of(&self, daemon: DaemonId) -> Option<Of<'_, Machine>> {
-        let part = self.parts.iter().find(|p| p.daemon == daemon)?;
-        self.machine(part.view.daemon.as_ref()?.machine)
+        self.machine(self.view(daemon)?.daemon.as_ref()?.machine)
     }
     /// The latest time each daemon applied a configuration, or is at it.
     pub fn runs(&self) -> impl Iterator<Item = Of<'_, sync::Run>> {

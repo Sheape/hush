@@ -3,6 +3,7 @@
 //!
 //! Each feature picks its own key and type: `prefs::get::<Layout>("layout", cx)`.
 
+use futures_util::{FutureExt as _, future::Shared};
 use gpui_kit::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -13,7 +14,7 @@ pub struct Prefs {
     values: BTreeMap<String, Value>,
     /// `None` keeps nothing, for the demo and tests.
     file: Option<PathBuf>,
-    saving: Option<Task<()>>,
+    saving: Option<Shared<Task<()>>>,
 }
 
 impl Global for Prefs {}
@@ -46,6 +47,14 @@ pub fn default_file() -> PathBuf {
 
 pub(crate) fn init(prefs: Prefs, cx: &mut App) {
     cx.set_global(prefs);
+    cx.on_app_quit(|cx| flush(cx)).detach();
+}
+
+pub(crate) fn flush(cx: &App) -> Task<()> {
+    let Some(write) = cx.global::<Prefs>().saving.clone() else {
+        return Task::ready(());
+    };
+    cx.background_spawn(write)
 }
 
 pub fn get<T: DeserializeOwned + Default>(key: &str, cx: &App) -> T {
@@ -66,14 +75,15 @@ pub fn set<T: Serialize>(key: &str, value: &T, cx: &mut App) {
     };
     let json = serde_json::to_vec_pretty(&prefs.values).expect("string keys");
     let previous = prefs.saving.take();
-    prefs.saving = Some(executor.clone().spawn(async move {
+    let saving = executor.spawn(async move {
         if let Some(previous) = previous {
             previous.await; // writes must land in order
         }
         if let Err(error) = write(&file, &json) {
             tracing::warn!("cannot save {}: {error}", file.display());
         }
-    }));
+    });
+    prefs.saving = Some(saving.shared());
 }
 
 /// Replaces the file in one step, so a crash leaves the old one or the new one.
@@ -81,9 +91,15 @@ fn write(file: &std::path::Path, json: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let temporary = file.with_extension("json.new");
-    let mut out = std::fs::File::create(&temporary)?;
-    out.write_all(json)?;
-    out.sync_all()?;
-    std::fs::rename(temporary, file)
+    let temporary = file.with_extension(format!("{}.new", uuid::Uuid::now_v7()));
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut out = options.write(true).create_new(true).open(&temporary)?;
+    out.write_all(json)
+        .and_then(|()| out.sync_all())
+        .and_then(|()| std::fs::rename(&temporary, file))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temporary);
+        })
 }

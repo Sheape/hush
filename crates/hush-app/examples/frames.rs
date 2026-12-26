@@ -1,14 +1,3 @@
-//! What a frame costs while the demo plays:
-//!
-//!     cargo run -p hush-app --features shots --example frames -- [page] [many]
-//!
-//! With `many` there are 4000 threads more.
-//!
-//! Ten agents write at once on the page `busy`. Counts the thread's CPU time, so a busy
-//! machine does not distort it. That includes parsing the app does in the background,
-//! but not the GPU's work. A real window also draws at most once per refresh, while
-//! here every notification draws.
-
 use gpui_kit::{prelude::*, *};
 use hush_app::{demo, nav, probe, shell::Shell, shot::Stage, theme::Appearance};
 use rustix::time::{ClockId, clock_gettime};
@@ -32,27 +21,42 @@ fn main() {
     for _ in 0..100 {
         stage.run(STEP);
     }
-    let mut frames = 0;
-    let mut times: Vec<Duration> = Vec::new();
+    let before = rendered(&mut stage);
+    let mut times = Vec::with_capacity(1200);
     for _ in 0..1200 {
-        let drawn = stage.read(|cx| probe::renders("shell", cx));
         let started = cpu_time();
         stage.run(STEP);
-        let took = cpu_time() - started;
-        let drawn = stage.read(|cx| probe::renders("shell", cx)) - drawn;
-        frames += drawn;
-        if drawn > 0 {
-            times.push(took / drawn as u32);
-        }
+        times.push(cpu_time() - started);
     }
-    times.sort();
-    let at = |share: f32| times[(share * (times.len() - 1) as f32) as usize];
+    let draws = rendered(&mut stage) - before;
+    assert!(draws != 0, "nothing on {page} changed");
+    times.sort_unstable();
+    let total: Duration = times.iter().sum();
+    let at = |percent: usize| times[(times.len() - 1) * percent / 100];
     println!(
-        "{page}: {frames} frames in a minute, median {:.1?}, 95% {:.1?}, worst {:.1?}",
-        at(0.5),
-        at(0.95),
-        at(1.)
+        "{page}: {draws} view renders in a simulated minute, main-thread CPU {total:.2?}, per 50 ms step: median {:.1?}, 95% {:.1?}, worst {:.1?}",
+        at(50),
+        at(95),
+        at(100)
     );
+}
+
+fn rendered(stage: &mut Stage) -> usize {
+    stage.read(|cx| {
+        [
+            "shell",
+            "title_bar",
+            "sidebar",
+            "transcript",
+            "map",
+            "page",
+            "composer",
+            "fleet",
+        ]
+        .iter()
+        .map(|view| probe::renders(view, cx))
+        .sum()
+    })
 }
 
 fn cpu_time() -> Duration {

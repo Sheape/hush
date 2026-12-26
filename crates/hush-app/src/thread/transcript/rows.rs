@@ -1,11 +1,15 @@
 //! Which rows a transcript has, and what must change on screen when it does. No
 //! drawing here: this runs for every update of a transcript of any length.
 
+use super::social::Replies;
 use hush_core::{
     ids::{AgentId, ItemId},
     transcript::{Item, ItemBody, ToolClass, ToolStatus},
 };
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 /// Finished steps in a row that fold into one line. Fewer would hide more than they save.
 const FOLD: u16 = 3;
@@ -23,6 +27,8 @@ pub struct Row {
     pub gap: u8,
     /// Differs when the row has to be drawn again.
     pub print: usize,
+    /// The same for what stands below a message: reactions and replies.
+    pub notes: u64,
 }
 
 /// Rows are in the order of their keys.
@@ -120,28 +126,43 @@ fn print(item: &Item, unfolded: &Unfolded) -> usize {
             let changes = usize::from(call.diff.is_some()) << 4 | call.status as usize;
             (call.title.len() + if full { hidden } else { 0 }) << 5 | changes
         }
-        ItemBody::Plan { steps } => steps
-            .iter()
-            .fold(0, |sum, s| sum * 31 + s.text.len() * 3 + s.state as usize),
+        ItemBody::Plan { steps } => steps.iter().fold(0usize, |sum, s| {
+            sum.wrapping_mul(31)
+                .wrapping_add(s.text.len() * 3 + s.state as usize)
+        }),
         ItemBody::AgentStarted { .. } => 0,
     };
     size << 2 | usize::from(full) << 1 | usize::from(item.streaming)
 }
 
+fn notes(item: &Item, replies: &HashMap<ItemId, Replies>) -> u64 {
+    let given = item.reactions.iter().fold(0, |all, r| all | 1 << *r as u32);
+    let replies = replies.get(&item.id);
+    let (count, by) = replies.map_or((0, 0), |r| (r.count, r.by.len()));
+    given | u64::from(count) << 8 | (by as u64) << 40
+}
+
 /// The rows for `items`, which must be in the order of their ids.
-pub fn rows<'a>(items: impl Iterator<Item = &'a Item>, unfolded: &Unfolded) -> Vec<Row> {
+pub fn rows<'a>(
+    items: impl Iterator<Item = &'a Item>,
+    unfolded: &Unfolded,
+    replies: &HashMap<ItemId, Replies>,
+    previous: usize,
+) -> Vec<Row> {
     let mut rows = Rows {
-        rows: Vec::with_capacity(items.size_hint().0),
+        rows: Vec::with_capacity(previous.max(items.size_hint().0)),
         last: None,
         unfolded,
+        replies,
     };
     let mut run: Vec<&Item> = Vec::new();
     for item in items {
         let goes_on = run.last().is_some_and(|last| last.agent == item.agent);
-        if !can_fold(item) || !goes_on {
+        let folded = can_fold(item);
+        if !folded || !goes_on {
             rows.finish(&mut run);
         }
-        if can_fold(item) {
+        if folded {
             run.push(item);
         } else {
             rows.push(item, false);
@@ -156,6 +177,7 @@ struct Rows<'a> {
     /// Author of the last row, and whether it was a step.
     last: Option<(Author, bool)>,
     unfolded: &'a Unfolded,
+    replies: &'a HashMap<ItemId, Replies>,
 }
 
 impl Rows<'_> {
@@ -188,6 +210,7 @@ impl Rows<'_> {
                 opens,
                 gap,
                 print: 0,
+                notes: 0,
             });
             if open {
                 items.iter().for_each(|item| self.push(item, true));
@@ -207,6 +230,7 @@ impl Rows<'_> {
             opens,
             gap,
             print: print(item, self.unfolded),
+            notes: notes(item, self.replies),
         });
     }
 
@@ -219,7 +243,7 @@ impl Rows<'_> {
         let opens = message || last.is_none_or(|last| last.0 != now.0);
         let gap = match last {
             None => 0,
-            Some(_) if opens => 20,
+            Some(_) if opens => 26,
             Some((_, true)) if now.1 => 2,
             Some(_) => 10,
         };
@@ -273,7 +297,11 @@ pub fn changes(old: &[Row], new: &[Row]) -> Vec<Change> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hush_core::{ids::ThreadId, time::Timestamp, transcript::ToolCall};
+    use hush_core::{
+        ids::ThreadId,
+        time::Timestamp,
+        transcript::{PlanStep, StepState, ToolCall},
+    };
     use proptest::{collection::vec, prelude::*};
     use uuid::Uuid;
 
@@ -309,6 +337,18 @@ mod tests {
             4 => (ItemBody::Reasoning { text }, false),
             5 => (tool(ToolStatus::Running, ToolClass::Command), true),
             6 => (tool(ToolStatus::Failed, ToolClass::Command), false),
+            7 => (
+                ItemBody::Plan {
+                    steps: vec![
+                        PlanStep {
+                            text,
+                            state: StepState::Pending
+                        };
+                        20
+                    ],
+                },
+                false,
+            ),
             _ => (tool(ToolStatus::Ok, ToolClass::Read), false),
         }
     }
@@ -329,6 +369,8 @@ mod tests {
                     at: Timestamp(0),
                     started_at: None,
                     ended_at: None,
+                    reactions: Vec::new(),
+                    reply_to: None,
                     streaming,
                     body,
                 }
@@ -352,7 +394,7 @@ mod tests {
     proptest! {
         #[test]
         fn every_item_is_shown_or_counted_once(items in items(), unfolded in unfolded()) {
-            let rows = rows(items.iter(), &unfolded);
+            let rows = rows(items.iter(), &unfolded, &HashMap::new(), 0);
             prop_assert!(rows.is_sorted_by(|a, b| a.key < b.key));
             let item = |id: ItemId| items.iter().position(|i| i.id == id).unwrap();
             let mut next = 0;
@@ -382,7 +424,7 @@ mod tests {
 
         #[test]
         fn a_face_is_shown_once_per_turn_to_speak(items in items()) {
-            let rows = rows(items.iter(), &Unfolded::default());
+            let rows = rows(items.iter(), &Unfolded::default(), &HashMap::new(), 0);
             let by = |row: &Row| author(items.iter().find(|i| i.id == row.key.item).unwrap());
             for pair in rows.windows(2) {
                 prop_assert!(pair[1].opens || by(&pair[0]) == by(&pair[1]));
@@ -396,8 +438,8 @@ mod tests {
             after in items(),
             folds in (unfolded(), unfolded()),
         ) {
-            let old = rows(before.iter(), &folds.0);
-            let new = rows(after.iter(), &folds.1);
+            let old = rows(before.iter(), &folds.0, &HashMap::new(), 0);
+            let new = rows(after.iter(), &folds.1, &HashMap::new(), old.len());
             let mut list = old.clone();
             for change in changes(&old, &new) {
                 match change {

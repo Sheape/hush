@@ -1,6 +1,6 @@
 //! Delivering messages and what happens when a turn ends.
 //!
-//! Every message goes through the agent's queue, which is stored, so none is lost if
+//! User and agent messages go through the stored queue, so none are lost if
 //! the daemon stops. [`Hub::pump`] decides when the queue moves.
 
 use super::Hub;
@@ -12,6 +12,13 @@ use std::path::{Path, PathBuf};
 /// anything, by starting a turn or by speaking into a running one. A stop for agents that
 /// keep each other busy forever.
 const MAX_UNPROMPTED: u32 = 100;
+
+#[derive(Clone, Copy)]
+pub(super) struct Turn {
+    pub id: TurnId,
+    pub reply_to: Option<ItemId>,
+    pub watch: bool,
+}
 
 impl Hub {
     /// Queue a message and pass it on as soon as the agent can take it.
@@ -59,12 +66,40 @@ impl Hub {
             }
         }
 
-        let messages = self.state.agents[&id].queued.clone();
-        let turn = TurnId::new();
-        let (text, images) = self.compose(&messages);
+        let agent = &self.state.agents[&id];
+        let reply_to = agent.queued[0].reply_to;
+        let turn = Turn {
+            id: TurnId::new(),
+            reply_to,
+            watch: false,
+        };
+        let messages: Vec<_> = agent
+            .queued
+            .iter()
+            .take_while(|m| m.reply_to == reply_to)
+            .cloned()
+            .collect();
+        self.start_turn(id, turn, messages);
+    }
+
+    pub(super) fn start_turn(&mut self, id: AgentId, turn: Turn, messages: Vec<Message>) {
+        let (mut text, images) = self.compose(&messages);
+        if let Some(head) = turn.reply_to {
+            let item = match self.store.item(self.state.agents[&id].thread, head) {
+                Ok(Some(item)) => item,
+                Ok(None) => return self.fail("Missing reply head"),
+                Err(e) => return self.fail(e),
+            };
+            let quote = item.finished_message().unwrap_or_default();
+            let quote = &quote[..quote.floor_char_boundary(4096)];
+            let quote = quote.replace('\n', "\n> ");
+            text = format!("[Reply to this earlier message]\n> {quote}\n\n{text}");
+        }
         self.edit_agent(id, |a| {
             a.checkout = crate::git::checkout(Path::new(&a.cwd));
-            a.queued.clear();
+            if !turn.watch {
+                a.queued.drain(..messages.len());
+            }
             a.status = AgentStatus::Starting;
             a.problem = None;
         });
@@ -120,11 +155,15 @@ impl Hub {
     fn steer(&mut self, id: AgentId) {
         let agent = &self.state.agents[&id];
         let can = self.capabilities(agent.spec.harness).steer;
-        let now = |m: &Message| m.kind == MessageKind::Said && m.images.is_empty();
+        let now = |m: &Message| {
+            m.reply_to.is_none() && m.kind == MessageKind::Said && m.images.is_empty()
+        };
         let Some((turn, commands)) = self
             .live
             .get(&id)
-            .filter(|l| can && !l.stopping)
+            .filter(|l| {
+                can && !l.stopping && l.turn.is_some_and(|t| !t.watch && t.reply_to.is_none())
+            })
             .and_then(|l| Some((l.turn?, l.commands.clone()?)))
         else {
             return;
@@ -144,7 +183,7 @@ impl Hub {
         }
     }
 
-    fn record_prompts(&mut self, id: AgentId, turn: TurnId, messages: Vec<Message>) {
+    fn record_prompts(&mut self, id: AgentId, turn: Turn, messages: Vec<Message>) {
         let bodies = messages
             .into_iter()
             .map(|m| ItemBody::Prompt {
@@ -179,7 +218,7 @@ impl Hub {
         (parts.join("\n\n"), images)
     }
 
-    pub(super) fn turn_failed_to_start(&mut self, id: AgentId, turn: TurnId, why: String) {
+    pub(super) fn turn_failed_to_start(&mut self, id: AgentId, turn: Turn, why: String) {
         let outcome = TurnOutcome::Failed { message: why };
         self.finish(id, turn, outcome, "", false);
     }
@@ -212,7 +251,7 @@ impl Hub {
     pub(super) fn finish(
         &mut self,
         id: AgentId,
-        turn: TurnId,
+        turn: Turn,
         outcome: TurnOutcome,
         reply: &str,
         stopped: bool,
@@ -225,6 +264,9 @@ impl Hub {
                 (AgentStatus::Failed, Some(message))
             }
         };
+        if turn.watch {
+            self.finish_watch(id, status, problem.as_deref(), reply);
+        }
         if let Some(text) = problem.clone() {
             let level = NoticeLevel::Error;
             self.add_item_to(id, Some(turn), ItemBody::Notice { level, text });
@@ -242,7 +284,12 @@ impl Hub {
         let Some(agent) = self.state.agents.get(&id) else {
             return;
         };
-        if let (AgentOrigin::Delegated, Some(parent)) = (agent.origin, agent.parent) {
+        if turn.watch && status == AgentStatus::Stopped {
+            return;
+        }
+        if turn.reply_to.is_some() {
+            self.settle_waits();
+        } else if let (AgentOrigin::Delegated, Some(parent)) = (agent.origin, agent.parent) {
             self.report_result(parent, id, reply);
         } else {
             self.mode_step(id, status, reply);
@@ -287,13 +334,7 @@ impl Hub {
             clip(reply, RESULT_MAX)
         };
         let text = format!("[Agent {name} ({child}) {how}.{place}]\n{body}");
-        let message = Message {
-            id: MessageId::new(),
-            from: Some(child),
-            text,
-            images: vec![],
-            kind: MessageKind::Result,
-        };
+        let message = Message::from_agent(child, MessageKind::Result, text);
         self.edit_agent(parent, |a| {
             // A newer result of the same agent replaces one not read yet.
             a.queued
@@ -311,6 +352,10 @@ impl Hub {
         self.stop_jobs_of(id);
         // The parent first, so that its children's results do not restart it.
         if let Some(live) = self.live.get_mut(&id).filter(|l| l.turn.is_some()) {
+            if live.commands.is_none() && live.turn.is_some_and(|turn| turn.watch) {
+                live.stopping = true;
+                return self.session_lost(id, String::new());
+            }
             if live.stopping {
                 // Asked twice: it does not react, so end its process.
                 self.session_lost(id, String::new());

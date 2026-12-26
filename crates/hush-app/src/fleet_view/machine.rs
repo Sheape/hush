@@ -1,15 +1,13 @@
 //! One machine: who it is, its cores, its memory, and what runs there.
 
 use super::{
-    FleetView,
-    change::confirm_removal,
-    charts,
+    FleetView, charts, disconnect,
     grid::{self, CoreGrid},
     jobs, people,
     totals::{is_online, whole_bytes},
 };
 use crate::{
-    fleet::{DaemonId, Fleet, FleetExt as _, NOT_TOLD, Of, Status},
+    fleet::{DaemonId, Fleet, FleetExt as _, Of, Status},
     theme::ActiveHush as _,
     ui::{
         Chip, ForFingers as _, Markdown, Mascot, MascotKind, Mood, fmt, is_touch, menu_item,
@@ -451,10 +449,6 @@ pub fn unreached(id: DaemonId, cx: &mut Context<FleetView>) -> AnyElement {
         (Some(_), false) => Chip::new("Offline").color(Tone::Waiting.color(cx)),
     };
     let name = address.clone();
-    let mut what = "This app forgets it and its key. Agents there keep running.".to_string();
-    if !pair {
-        what += NOT_TOLD; // one that refuses the key has forgotten this device already
-    }
     v_flex()
         .id(("daemon", u64::from(id.0)))
         .test_support()
@@ -522,12 +516,7 @@ pub fn unreached(id: DaemonId, cx: &mut Context<FleetView>) -> AnyElement {
                         .small()
                         .ghost()
                         .label("Remove")
-                        .on_click(move |_, window, cx| {
-                            confirm_removal(name.clone(), what.clone(), window, cx, move |cx| {
-                                cx.daemons()
-                                    .update(cx, |daemons, cx| daemons.forget(id, cx));
-                            })
-                        }),
+                        .on_click(move |_, window, cx| disconnect(id, &name, window, cx)),
                 ),
         )
         .into_any_element()

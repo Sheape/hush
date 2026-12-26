@@ -3,8 +3,9 @@
 
 use crate::{
     fleet::FleetExt as _,
+    shell::chrome::section,
     theme::ActiveHush as _,
-    ui::{SectionHeader, fmt},
+    ui::fmt,
     usage::{self, Kind, ledger::Sums},
 };
 use gpui_kit::{
@@ -125,7 +126,7 @@ impl Spent {
         };
         v_flex()
             .w_full()
-            .child(SectionHeader::new("This thread"))
+            .child(section("Spent"))
             .child(row("Tokens", fmt::tokens(tokens.total()), cx))
             .when(tokens.total() > 0, |this| {
                 this.child(part("New input", tokens.input + tokens.cache_write))

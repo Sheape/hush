@@ -42,6 +42,7 @@ struct Client {
     caller: Caller,
     pushes: mpsc::Sender<Push>,
     threads: HashSet<ThreadId>,
+    jobs: HashSet<JobId>,
     fleet: bool,
 }
 
@@ -129,7 +130,15 @@ impl Hub {
         let offset = self.log.len() as u64;
         self.log.push_str(text);
         let text = text.into();
-        self.push(&Push::JobOutput { job, offset, text }, |_| true);
+        self.push(&Push::JobOutput { job, offset, text }, |c| {
+            c.jobs.contains(&job)
+        });
+    }
+
+    pub fn following(&self, job: JobId) -> bool {
+        self.clients
+            .values()
+            .any(|client| client.jobs.contains(&job))
     }
 
     /// As if every client had been too slow.
@@ -181,6 +190,7 @@ impl Hub {
             caller,
             pushes,
             threads: HashSet::new(),
+            jobs: HashSet::new(),
             fleet: false,
         };
         self.clients.insert(conn, client);
@@ -236,11 +246,22 @@ impl Hub {
                 }
                 Ok(Response::Done)
             }
-            Request::JobOutput { offset, .. } => Ok(Response::JobOutput {
-                offset,
-                text: self.log[offset as usize..].into(),
-                done: false,
-            }),
+            Request::JobOutput { job, offset } => {
+                if let Some(client) = client {
+                    client.jobs.insert(job);
+                }
+                Ok(Response::JobOutput {
+                    offset,
+                    text: self.log[offset as usize..].into(),
+                    done: false,
+                })
+            }
+            Request::CloseJobOutput { job } => {
+                if let Some(client) = client {
+                    client.jobs.remove(&job);
+                }
+                Ok(Response::Done)
+            }
             Request::UpdateThread { thread, title, .. } => {
                 match self.store.snapshot().unwrap().1.threads.remove(&thread) {
                     Some(mut thread) => {
@@ -513,6 +534,8 @@ pub fn text_event(thread: ThreadId, id: ItemId, text: &str, streaming: bool) -> 
             at: Timestamp(1),
             started_at: None,
             ended_at: None,
+            reactions: Vec::new(),
+            reply_to: None,
             streaming,
             body: ItemBody::Text { text: text.into() },
         },

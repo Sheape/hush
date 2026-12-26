@@ -22,7 +22,78 @@ pub struct Item {
     /// Still being written.
     #[serde(default)]
     pub streaming: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
+    /// The top-level message this turn replies to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ItemId>,
     pub body: ItemBody,
+}
+
+impl Item {
+    pub fn finished_message(&self) -> Option<&str> {
+        match &self.body {
+            ItemBody::Prompt { text, .. } | ItemBody::Text { text } if !self.streaming => {
+                Some(text)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn set_reaction(&mut self, reaction: Reaction, active: bool) -> bool {
+        match (self.reactions.binary_search(&reaction), active) {
+            (Ok(at), false) => {
+                self.reactions.remove(at);
+            }
+            (Err(at), true) => self.reactions.insert(at, reaction),
+            _ => return false,
+        };
+        true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reaction {
+    Like,
+    Love,
+    Laugh,
+    Surprised,
+    Thanks,
+    Watching,
+}
+
+impl Reaction {
+    pub const ALL: [Self; 6] = [
+        Self::Like,
+        Self::Love,
+        Self::Laugh,
+        Self::Surprised,
+        Self::Thanks,
+        Self::Watching,
+    ];
+
+    pub fn emoji(self) -> &'static str {
+        match self {
+            Self::Like => "👍",
+            Self::Love => "❤️",
+            Self::Laugh => "😂",
+            Self::Surprised => "😮",
+            Self::Thanks => "🙏",
+            Self::Watching => "👀",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Like => "Like",
+            Self::Love => "Love",
+            Self::Laugh => "Laugh",
+            Self::Surprised => "Surprised",
+            Self::Thanks => "Thanks",
+            Self::Watching => "Watching",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

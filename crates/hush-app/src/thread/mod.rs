@@ -1,9 +1,15 @@
 //! One thread: its header, its agents, what they said, and its side panel. See
 //! "Thread" in `docs/design/app.md`.
 
+mod echo;
 mod forms;
+mod handoff;
 mod header;
 mod lanes;
+mod machines;
+mod map;
+mod page;
+mod people;
 mod side_panel;
 mod spent;
 mod strip;
@@ -14,7 +20,7 @@ pub use side_panel::SidePanel;
 
 use crate::{
     bind,
-    composer::Composer,
+    composer::{Composer, RoomChanged},
     fleet::{self, Fleet, FleetExt as _, Of, Topic},
     nav::{self, Route, Spot},
     palette::{self, Command},
@@ -26,19 +32,23 @@ use crate::{
         status::{self, Tone},
     },
 };
+use echo::Echo;
 use gpui_kit::{
     assets::IconName,
-    component::{WindowExt as _, button::ButtonVariant, v_flex},
+    component::{ActiveTheme as _, StyledExt as _, WindowExt as _, button::ButtonVariant, v_flex},
     prelude::*,
     *,
 };
+use handoff::{Carried, Ghost, Handoff, Who};
 use hush_core::{
     agent::{Agent, AgentStatus},
-    ids::{AgentId, ThreadId},
+    ids::{AgentId, ItemId, ThreadId},
     orchestration::Orchestration,
 };
 use hush_protocol::Request;
 use lanes::Lanes;
+use map::Map;
+use page::ThreadPage;
 use std::collections::HashMap;
 use strip::Strip;
 use transcript::{GoTo, Transcript};
@@ -56,6 +66,9 @@ actions!(
         JumpToLatest,
         CopyLastAnswer,
         PickMessage,
+        ShowChat,
+        ShowMap,
+        ShowPage,
     ]
 );
 
@@ -72,7 +85,8 @@ pub(crate) fn init(cx: &mut App) {
     });
     act_on::<EditAgent>(cx, |this, window, cx| {
         let lead = cx.fleet().thread(this.thread).map(|t| t.lead);
-        if let Some(agent) = this.focused.read(cx).agent.or(lead) {
+        if let Some(lead) = lead {
+            let agent = this.focused.read(cx).recipient(lead);
             forms::persona(agent, window, cx);
         }
     });
@@ -82,7 +96,11 @@ pub(crate) fn init(cx: &mut App) {
         this.focused
             .update(cx, |focused, cx| focused.select(None, cx));
     });
+    act_on::<ShowChat>(cx, |this, _, cx| this.show(View::Chat, cx));
+    act_on::<ShowMap>(cx, |this, _, cx| this.show(View::Map, cx));
+    act_on::<ShowPage>(cx, |this, _, cx| this.show(View::Page, cx));
     act_on::<JumpToLatest>(cx, |this, _, cx| {
+        this.show(View::Chat, cx);
         for transcript in this.transcripts(cx) {
             transcript.update(cx, |transcript, cx| transcript.jump_to_latest(cx));
         }
@@ -95,11 +113,17 @@ pub(crate) fn init(cx: &mut App) {
         }
     });
     act_on::<PickMessage>(cx, |this, window, cx| {
+        this.show(View::Chat, cx);
         if let Some(transcript) = this.transcripts(cx).first() {
             transcript.update(cx, |transcript, cx| transcript.pick(window, cx));
         }
     });
     transcript::init(cx);
+    handoff::init(cx);
+    page::init(cx);
+    bind("alt-1", ShowChat, None, cx);
+    bind("alt-2", ShowMap, None, cx);
+    bind("alt-3", ShowPage, None, cx);
     bind("secondary-.", StopEverything, None, cx);
     bind("secondary-alt-l", AddLink, None, cx);
     bind("secondary-alt-r", RenameThread, None, cx);
@@ -113,6 +137,15 @@ pub(crate) fn init(cx: &mut App) {
             return Vec::new();
         }
         vec![
+            Command::action("Show the chat", IconName::MessageSquare, ShowChat)
+                .keywords(["conversation", "transcript"]),
+            Command::action("Show the map", IconName::Waypoints, ShowMap).keywords([
+                "agents",
+                "delegation",
+                "graph",
+            ]),
+            Command::action("Show the page", IconName::FileText, ShowPage)
+                .keywords(["document", "notes", "plan"]),
             Command::action(
                 "Stop everything in this thread",
                 IconName::CircleStop,
@@ -179,18 +212,100 @@ pub fn open_agent(agent: AgentId, cx: &mut App) {
     }
 }
 
-/// Which agent of a thread the user is looking at and talking to. The thread view,
-/// its composer and its side panel share one: observe it, and change it with
-/// [`Self::select`].
+/// How the user looks at a thread.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Chat,
+    Map,
+    Page,
+}
+
+/// What of a thread the user is looking at, and whom they talk to. The thread view, its
+/// composer and its side panel share one: observe it, and change it with its methods.
 #[derive(Default)]
 pub struct Focused {
     /// `None` is everyone; the composer then talks to the thread's lead.
     pub agent: Option<AgentId>,
+    pub view: View,
+    /// The message whose side conversation is open beside the chat.
+    pub talk: Option<ItemId>,
+    /// The task that is being handed to someone, in the side panel.
+    pub(crate) hand: Option<Handoff>,
+    carried: Option<WeakEntity<Ghost>>,
+    /// What the composer covers of the lower end of every view.
+    pub room: Pixels,
+    item: Option<ItemId>,
+    /// The latest item when the user left the chat.
+    read_to: Option<ItemId>,
 }
 
 impl Focused {
+    pub(crate) fn new(thread: ThreadId, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::default();
+        this.show_spot(thread, cx);
+        this
+    }
+
+    pub(crate) fn show_spot(&mut self, thread: ThreadId, cx: &mut Context<Self>) {
+        match nav::take_spot(thread, cx) {
+            Some(Spot::Agent(agent)) => self.select(Some(agent), cx),
+            Some(Spot::Item(item)) => {
+                self.agent = None;
+                self.open_item(item, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// Go to something that was said or done.
+    fn open_item(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        self.view = View::Chat;
+        self.item = Some(item);
+        cx.notify();
+    }
+
+    fn show(&mut self, view: View, thread: ThreadId, cx: &mut Context<Self>) {
+        if self.view == view {
+            return;
+        }
+        if self.view == View::Chat {
+            let fleet = cx.fleet();
+            let items = fleet.transcript(thread).map(|t| &t.items[..]);
+            self.read_to = items.and_then(<[_]>::last).map(|item| item.id);
+        }
+        self.view = view;
+        cx.notify();
+    }
+
+    pub(crate) fn talk_about(&mut self, head: Option<ItemId>, cx: &mut Context<Self>) {
+        if self.talk != head {
+            self.talk = head;
+            self.hand = None;
+            cx.notify();
+        }
+    }
+
+    fn resolve(&mut self, lane: Option<AgentId>, owner: AgentId, cx: &mut Context<Self>) -> bool {
+        if lane.is_some() && self.agent != Some(owner) {
+            self.agent = Some(owner);
+            cx.notify();
+        }
+        if lane != self.agent {
+            return false;
+        }
+        self.item = None;
+        true
+    }
+
+    pub(crate) fn recipient(&self, lead: AgentId) -> AgentId {
+        self.agent.unwrap_or(lead)
+    }
+
     pub fn select(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
-        if self.agent != agent {
+        if self.agent != agent || self.item.is_some() || self.hand.is_some() {
+            self.item = None;
+            self.hand = None;
             self.agent = agent;
             cx.notify();
         }
@@ -204,7 +319,14 @@ pub struct ThreadView {
     strip: Entity<Strip>,
     /// Made once the thread is known, which can be after the view.
     talk: Option<Talk>,
+    /// Made when they are first looked at, and kept as they were left.
+    map: Option<Entity<Map>>,
+    page: Option<Entity<ThreadPage>>,
+    echo: Entity<Echo>,
     composer: Entity<Composer>,
+    /// The view that was drawn last, and whether someone was carried over it.
+    shown: View,
+    carrying: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,7 +352,11 @@ impl ThreadView {
             header: cx.new(|cx| Header::new(thread, focused.clone(), cx)),
             strip: cx.new(|cx| Strip::new(thread, focused.clone(), cx)),
             talk: None,
-            composer,
+            map: None,
+            page: None,
+            echo: cx.new(|cx| Echo::new(thread, focused.clone(), cx)),
+            shown: focused.read(cx).view,
+            carrying: false,
             _subscriptions: vec![
                 // Whether the thread is there at all.
                 fleet::on_change([Topic::Threads], cx, |this, _, cx| {
@@ -240,14 +366,51 @@ impl ThreadView {
                 }),
                 cx.observe(&nav::navigator(cx), |_, _, cx| cx.notify()),
                 cx.observe(&focused, |this, focused, cx| {
-                    if let Some(Talk::Together(transcript)) = &this.talk {
-                        let agent = focused.read(cx).agent;
-                        transcript.update(cx, |t, cx| t.show_only(agent, cx));
+                    let focused = focused.read(cx);
+                    if this.shown != focused.view || this.carrying != focused.is_carrying() {
+                        cx.notify();
                     }
                 }),
+                cx.subscribe(&composer, |this, composer, _: &RoomChanged, cx| {
+                    let room = composer.read(cx).room();
+                    this.focused.update(cx, |focused, cx| {
+                        if focused.room != room {
+                            focused.room = room;
+                            cx.notify();
+                        }
+                    });
+                }),
             ],
+            composer,
             focused,
         }
+    }
+
+    fn show(&mut self, view: View, cx: &mut Context<Self>) {
+        // A small screen has only the chat.
+        if !is_touch(cx) {
+            let thread = self.thread;
+            self.focused
+                .update(cx, |focused, cx| focused.show(view, thread, cx));
+        }
+    }
+
+    fn map(&mut self, cx: &mut Context<Self>) -> Entity<Map> {
+        let (thread, focused) = (self.thread, &self.focused);
+        let map = self.map.get_or_insert_with(|| {
+            let focused = focused.clone();
+            cx.new(|cx| Map::new(thread, focused, cx))
+        });
+        map.clone()
+    }
+
+    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<ThreadPage> {
+        let (thread, focused, composer) = (self.thread, &self.focused, &self.composer);
+        let page = self.page.get_or_insert_with(|| {
+            let (focused, composer) = (focused.clone(), composer.clone());
+            cx.new(|cx| ThreadPage::new(thread, focused, composer, window, cx))
+        });
+        page.clone()
     }
 
     /// `None` while the thread is not known, or no longer.
@@ -262,7 +425,8 @@ impl ThreadView {
             self.talk = Some(if lanes {
                 Talk::Lanes(cx.new(|cx| Lanes::new(thread, self.focused.clone(), cx)))
             } else {
-                let transcript = cx.new(|cx| Transcript::new(thread, cx));
+                let transcript =
+                    cx.new(|cx| Transcript::new(thread, self.focused.clone(), None, cx));
                 self._subscriptions
                     .push(cx.subscribe(&transcript, |this, _, GoTo(agent), cx| {
                         let focused = &this.focused;
@@ -277,30 +441,60 @@ impl ThreadView {
         })
     }
 
-    /// Show the item one came for, such as a search hit.
-    fn show_spot(&mut self, cx: &mut Context<Self>) {
-        let item = |spot| match spot {
-            Spot::Item(item) => Some(item),
-            Spot::Agent(_) => None,
-        };
-        let Some(item) = nav::take_spot(self.thread, item, cx) else {
-            return;
-        };
-        match &self.talk {
-            Some(Talk::Together(transcript)) => {
-                let transcript = transcript.clone();
-                self.focused.update(cx, |f, cx| f.select(None, cx));
-                transcript.update(cx, |transcript, cx| {
-                    transcript.show_only(None, cx); // before it looks
-                    transcript.look_for(item, cx);
+    /// Lies over the chat and its composer while someone is carried.
+    fn landing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let primary = cx.theme().primary;
+        let ground = cx.theme().background;
+        let carried = self.focused.read(cx).carried.as_ref();
+        let says = carried.and_then(WeakEntity::upgrade);
+        let says = says.map(|ghost| ghost.read(cx).invitation());
+        let area = div()
+            .id("drop-on-chat")
+            .test_support()
+            .absolute()
+            .inset(px(10.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(20.))
+            .border_2()
+            .border_dashed()
+            .border_color(primary.opacity(0.5))
+            .bg(ground.opacity(0.6))
+            .drag_over::<Carried>(move |style, _, _, _| {
+                style.border_color(primary).bg(ground.opacity(0.8))
+            })
+            .on_drop(cx.listener(Self::land))
+            .children(says.map(|words| {
+                div()
+                    .px(px(18.))
+                    .py(px(9.))
+                    .rounded_full()
+                    .bg(primary)
+                    .text_color(cx.theme().primary_foreground)
+                    .font_semibold()
+                    .child(words)
+            }));
+        deferred(area).with_priority(1)
+    }
+
+    /// Someone was dropped on the chat.
+    fn land(&mut self, carried: &Carried, window: &mut Window, cx: &mut Context<Self>) {
+        match carried.who {
+            Who::Agent(agent) => {
+                self.focused
+                    .update(cx, |focused, cx| focused.select(Some(agent), cx));
+                let composer = self.composer.clone();
+                window.defer(cx, move |window, cx| {
+                    composer.update(cx, |composer, cx| composer.write(window, cx));
                 });
             }
-            Some(Talk::Lanes(lanes)) => {
-                lanes
-                    .clone()
-                    .update(cx, |lanes, cx| lanes.look_for(item, cx));
+            Who::New(_) => {
+                let lead = cx.fleet().thread(self.thread).map(|t| t.lead);
+                if let Some(lead) = lead {
+                    carried.drop_on(lead, cx);
+                }
             }
-            None => {}
         }
     }
 
@@ -315,13 +509,12 @@ impl ThreadView {
 
     /// Look at the next agent, or the one before. Everyone comes before the first.
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let family = family(&cx.fleet(), self.thread);
-        let agents: Vec<AgentId> = family.into_iter().map(|(agent, _)| agent).collect();
+        let agents = family(&cx.fleet(), self.thread);
         let now = self.focused.read(cx).agent;
-        let at = now.and_then(|now| agents.iter().position(|a| *a == now));
+        let at = now.and_then(|now| agents.iter().position(|(id, _)| *id == now));
         let places = agents.len() as isize + 1;
         let next = (at.map_or(0, |at| at as isize + 1) + by).rem_euclid(places);
-        let agent = (next > 0).then(|| agents[next as usize - 1]);
+        let agent = (next > 0).then(|| agents[next as usize - 1].0);
         self.focused
             .update(cx, |focused, cx| focused.select(agent, cx));
     }
@@ -333,18 +526,21 @@ fn family(fleet: &Fleet, thread: ThreadId) -> Vec<(AgentId, usize)> {
         .thread_agents(thread)
         .map(|agent| (agent.id, agent.parent))
         .collect();
-    let known = |id: AgentId| agents.iter().any(|(agent, _)| *agent == id);
+    if agents.iter().all(|(_, parent)| parent.is_none()) {
+        return agents.into_iter().map(|(id, _)| (id, 0)).collect();
+    }
+    let mut children: HashMap<_, _> = agents.iter().map(|(id, _)| (*id, Vec::new())).collect();
     let mut found = Vec::with_capacity(agents.len());
-    let mut open: Vec<(AgentId, usize)> = agents
-        .iter()
-        .rev()
-        .filter(|(_, parent)| parent.is_none_or(|parent| !known(parent)))
-        .map(|(agent, _)| (*agent, 0))
-        .collect();
+    let mut open = Vec::new();
+    for (id, parent) in agents.into_iter().rev() {
+        match parent.and_then(|id| children.get_mut(&id)) {
+            Some(siblings) => siblings.push(id),
+            None => open.push((id, 0)),
+        }
+    }
     while let Some((agent, depth)) = open.pop() {
         found.push((agent, depth));
-        let children = agents.iter().rev().filter(|(_, p)| *p == Some(agent));
-        open.extend(children.map(|(child, _)| (*child, depth + 1)));
+        open.extend(children[&agent].iter().map(|&child| (child, depth + 1)));
     }
     found
 }
@@ -415,28 +611,42 @@ impl Render for ThreadView {
                 .detail("It was deleted, or its machine is not connected.")
                 .into_any_element();
         };
-        self.show_spot(cx);
         let lanes = matches!(self.talk, Some(Talk::Lanes(_)));
+        self.shown = self.focused.read(cx).view;
+        self.carrying = self.focused.read(cx).is_carrying();
+        let view = match self.shown {
+            View::Chat if lanes => talk.into_any_element(), // each lane is cached by itself
+            View::Chat => cached(talk, window),
+            View::Map => cached(self.map(cx), window),
+            View::Page => cached(self.page(window, cx), window),
+        };
         let pane = |height: f32, view: AnyView| {
             let view = cached(view, window);
             div().flex_none().w_full().h(px(height)).child(view)
         };
         v_flex()
             .size_full()
-            // A small screen has it on a page of its own.
-            .when(!is_touch(cx), |this| {
-                this.child(pane(header::HEIGHT, self.header.clone().into()))
+            // A small screen has it on a page of its own, and no panel that lists the agents.
+            .map(|this| match is_touch(cx) {
+                false => this.child(pane(header::HEIGHT, self.header.clone().into())),
+                true if lanes => this, // they say above each column who it is
+                true => this.child(pane(strip::HEIGHT, self.strip.clone().into())),
             })
-            // Lanes say above each column who it is.
-            .when(!lanes, |this| {
-                this.child(pane(strip::HEIGHT, self.strip.clone().into()))
-            })
-            .child(div().flex_1().min_h_0().child(if lanes {
-                talk.into_any_element() // each lane is cached by itself
-            } else {
-                cached(talk, window)
-            }))
-            .child(self.composer.clone()) // as tall as its text, so not cached
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(view)
+                    .when(self.shown == View::Map, |this| {
+                        this.child(deferred(self.echo.clone()))
+                    })
+                    // As tall as its text, so not cached.
+                    .child(self.composer.clone())
+                    .when(self.carrying && self.shown == View::Chat, |this| {
+                        this.child(self.landing(cx))
+                    }),
+            )
             .into_any_element()
     }
 }

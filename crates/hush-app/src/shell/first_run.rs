@@ -54,7 +54,12 @@ impl Missing {
             return Self::daemon(daemons.iter().map(|d| (d.id, d.status())));
         }
         let new_thread = matches!(route, Route::NewThread | Route::NewThreadIn(_));
-        if !new_thread || fleet.projects().any(|project| !project.archived) {
+        // A scratch folder of the assistant is no project of the user's.
+        if !new_thread
+            || fleet
+                .projects()
+                .any(|project| !project.archived && project.workspace.is_none())
+        {
             return None;
         }
         let machines = fleet.machines();

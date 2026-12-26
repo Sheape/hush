@@ -3,12 +3,21 @@
 use crate::{ids::*, orchestration::Orchestration, time::Timestamp};
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceKind {
+    Conversation,
+    Experiment,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
     /// Absolute path on the daemon's machine.
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceKind>,
     /// Whether worktrees can be made of it. Looked at again whenever a turn starts or ends.
     #[serde(default)]
     pub is_git: bool,
@@ -20,6 +29,42 @@ pub struct Project {
     pub created_at: Timestamp,
     #[serde(default)]
     pub archived: bool,
+}
+
+impl Project {
+    pub fn new_workspace(
+        id: ProjectId,
+        path: String,
+        kind: WorkspaceKind,
+        name: &str,
+    ) -> Result<Self, &'static str> {
+        if name.trim().is_empty()
+            || name.chars().any(char::is_control)
+            || name.chars().count() > 200
+        {
+            return Err("Use a name of 1 to 200 characters on one line.");
+        }
+        Ok(Self {
+            id,
+            name: name.trim().into(),
+            path,
+            workspace: Some(kind),
+            is_git: false,
+            trusted: true,
+            created_at: Timestamp::now(),
+            archived: false,
+        })
+    }
+
+    pub fn set_workspace(&mut self, kind: Option<WorkspaceKind>) -> Result<(), &'static str> {
+        use WorkspaceKind::{Conversation, Experiment};
+        match (self.workspace, kind) {
+            (Some(Conversation), Some(Experiment)) | (Some(_), None) => self.workspace = kind,
+            (None, _) => return Err("This is already a project."),
+            _ => return Err("You can only turn a conversation into an experiment."),
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,9 +79,13 @@ pub struct Thread {
     /// Where a pipeline or review loop has got to.
     #[serde(default)]
     pub run: Option<ModeRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch: Option<Box<crate::watch::Watch>>,
     /// Issues and pull requests this is about. The user edits them freely.
     #[serde(default)]
     pub links: Vec<Link>,
+    #[serde(default)]
+    pub page_shared: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     #[serde(default)]

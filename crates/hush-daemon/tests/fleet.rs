@@ -247,6 +247,116 @@ async fn a_long_job_reports_later_and_its_output_can_be_followed() {
     assert_eq!(text, all[offset as usize..]);
 }
 
+#[tokio::test]
+async fn closing_job_output_during_a_read_stays_closed_until_reopened() {
+    use hush_daemon::hub::{Caller, Msg};
+    use tokio::sync::{mpsc, oneshot};
+
+    let world = World::new(caller(AgentTool::FleetStatus)).await;
+    let dir = world.dir.path();
+    let command = "until test -f first; do sleep 0.02; done; echo début; \
+                   until test -f last; do sleep 0.02; done; echo fin";
+    let run = Request::RunJob(RunJob {
+        machine: here(),
+        agent: None,
+        cwd: dir.display().to_string(),
+        argv: vec!["sh".into(), "-c".into(), command.into()],
+        cores: None,
+        fetch: vec![],
+    });
+    let Response::Job { job } = world.call(run).await.unwrap() else {
+        panic!("no job")
+    };
+    let job = job.id;
+    let open = Request::JobOutput { job, offset: 0 };
+    let close = Request::CloseJobOutput { job };
+    let conn = 2;
+    let caller = Caller::User;
+    let connect = || {
+        let (pushes, incoming) = mpsc::channel(32);
+        let (reply, _) = oneshot::channel();
+        world
+            .inbox
+            .send(Msg::Connect {
+                conn,
+                caller,
+                resume: None,
+                pushes,
+                reply,
+            })
+            .unwrap();
+        incoming
+    };
+    let follow = || {
+        let (reply, answer) = oneshot::channel();
+        let request = open.clone();
+        world
+            .inbox
+            .send(Msg::Call {
+                conn,
+                caller,
+                request,
+                reply,
+            })
+            .unwrap();
+        answer
+    };
+    let mut other = connect();
+    follow().await.unwrap().unwrap();
+
+    // On this single-thread runtime no read can report back until the next await.
+    let first = world.ask(open.clone());
+    let second = world.ask(open.clone());
+    world.call(close.clone()).await.unwrap();
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
+    std::fs::write(dir.join("first"), []).unwrap();
+    let output = async {
+        loop {
+            if let Push::JobOutput { offset, text, .. } = other.recv().await.unwrap() {
+                return (offset, text);
+            }
+        }
+    };
+    let first = tokio::time::timeout(PATIENCE, output).await.unwrap();
+    assert_eq!(first, (0, "début\n".into()));
+    world.check_replica().await;
+    assert!(world.seen.lock().unwrap().output.is_empty());
+
+    let old = world.ask(open.clone());
+    let closed = world.ask(close);
+    let reopened = world.ask(open.clone());
+    let late = follow();
+    world.inbox.send(Msg::Disconnect { conn }).unwrap();
+    // Reuse its id so a leaked watch would be visible on the new connection.
+    let mut fresh = connect();
+    late.await.unwrap().unwrap();
+    old.await.unwrap().unwrap();
+    closed.await.unwrap().unwrap();
+    let Response::JobOutput {
+        offset: 0,
+        text,
+        done: false,
+    } = reopened.await.unwrap().unwrap()
+    else {
+        panic!("no output")
+    };
+    assert_eq!(text, "début\n");
+    std::fs::write(dir.join("last"), []).unwrap();
+    world
+        .until("the job to end", |s| {
+            s.jobs[&job].state.is_over().then_some(())
+        })
+        .await;
+    assert_eq!(
+        world.seen.lock().unwrap().output,
+        [(job, text.len() as u64, "fin\n".into())]
+    );
+    while let Ok(push) = fresh.try_recv() {
+        assert!(!matches!(push, Push::JobOutput { .. }));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_needs_the_same_consent_as_any_command() {
     for (permission, answer, expected) in [
@@ -582,6 +692,103 @@ async fn living_on(
     }
     drop(store);
     World::with(dir, full(), script).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refreshed_pick_only_changes_the_reviewed_machine() {
+    let (first, second) = (Machine::new(), Machine::new());
+    let mine = "[mcp_servers.web]\ncommand = \"mine\"\n";
+    for machine in [&first, &second] {
+        machine.install("codex", "#!/bin/sh\necho 'codex-cli 1.0.0'\n");
+        std::fs::create_dir(machine.home.join(".codex")).unwrap();
+        std::fs::write(machine.home.join(".codex/config.toml"), mine).unwrap();
+    }
+    let other = MachineId::new();
+    let link = MachineLink::Ssh {
+        destination: second.name.clone(),
+        port: None,
+    };
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let world = living_on(
+        &first,
+        dir,
+        vec![(other, "other", link)],
+        caller(AgentTool::FleetStatus),
+    )
+    .await;
+    let plan = async |machines| {
+        let configuration = sync::Configuration {
+            manifest:
+                "version = 1\n[mcp.web]\ncommand = \"shared\"\n[instructions]\nfile = \"all.md\"\n"
+                    .into(),
+            instructions: Some("Be brief.\n".into()),
+            skills: vec![],
+        };
+        let request = Request::PlanSync {
+            machines,
+            configuration: Some(configuration),
+        };
+        let Response::SyncPlan(plan) = world.call(request).await.unwrap() else {
+            panic!("no plan")
+        };
+        for part in &plan.machines {
+            assert_eq!(part.error, None);
+            assert_eq!(part.changes.len(), 2, "{part:?}");
+            for change in &part.changes {
+                assert!(
+                    matches!(
+                        change.target.as_str(),
+                        "~/.codex/config.toml" | "~/.codex/AGENTS.md"
+                    ),
+                    "{change:?}"
+                );
+            }
+        }
+        plan
+    };
+    let old = plan(vec![here(), other]).await;
+    let mut picks = sync::Picks::default();
+    picks.set(&old.machines[0], "mcp/codex/web", true);
+    let new = plan(vec![other, here()]).await;
+    picks.refresh(old.machines.iter(), new.machines.iter());
+    let reviewed = picks.review(&new);
+    assert_eq!(reviewed.counts, [(other, 1), (here(), 2)]);
+    assert_eq!(reviewed.kept, 1);
+    let request = |plan| Request::ApplySync {
+        plan,
+        picked: reviewed.picked.clone(),
+    };
+    assert_eq!(
+        world.call(request(old.id)).await.unwrap_err().code,
+        ErrorCode::Outdated
+    );
+    world.call(request(new.id)).await.unwrap();
+    let run = ended(&world).await;
+    for (machine, count) in reviewed.counts {
+        let done = run
+            .steps
+            .iter()
+            .filter(|s| s.machine == machine && s.state == StepState::Done);
+        assert_eq!(done.count(), count, "{run:?}");
+    }
+    let skipped = run
+        .steps
+        .iter()
+        .filter(|s| matches!(s.state, StepState::Skipped { .. }));
+    assert_eq!(
+        skipped
+            .map(|s| (s.machine, s.change.as_str()))
+            .collect::<Vec<_>>(),
+        [(other, "mcp/codex/web")]
+    );
+    let read = |m: &Machine, file: &str| {
+        std::fs::read_to_string(m.home.join(".codex").join(file)).unwrap()
+    };
+    assert!(read(&first, "config.toml").contains("shared"));
+    assert_eq!(read(&second, "config.toml"), mine);
+    for machine in [&first, &second] {
+        assert!(read(machine, "AGENTS.md").contains("Be brief."));
+    }
 }
 
 /// A daemon whose own machine is the fake one, with Claude Code 1.0.0 from an npm that takes

@@ -35,6 +35,7 @@ macro_rules! ids {
 ids! {
     ProjectId,
     ThreadId,
+    AttachmentId,
     /// One agent (lead, lane, teammate or subagent) inside a thread.
     AgentId,
     /// One user-or-agent prompt and everything the harness did with it.

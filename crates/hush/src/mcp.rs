@@ -147,7 +147,11 @@ async fn offered(daemon: &Connection) -> anyhow::Result<(Vec<Value>, String)> {
 /// Failures of a tool are results, so that the model reads them and can react.
 async fn call(daemon: &Connection, params: &Value) -> Result<Value, Value> {
     let name = params["name"].as_str().unwrap_or_default();
-    let mut arguments = params["arguments"].as_object().cloned().unwrap_or_default();
+    let mut arguments = match params.get("arguments") {
+        None => Default::default(),
+        Some(Value::Object(fields)) => fields.clone(),
+        Some(_) => return Err(error(-32602, "Tool arguments must be an object")),
+    };
     arguments.insert("tool".into(), name.into());
     let result = |text: String, is_error: bool| json!({ "content": [{ "type": "text", "text": text }], "isError": is_error });
     let tool = match serde_json::from_value::<AgentTool>(arguments.into()) {

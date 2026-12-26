@@ -7,18 +7,18 @@
 //! | `machine.rs` | one machine, with `people.rs` (agents), `jobs.rs` and `charts.rs` |
 //! | `grid/` | the cores: layout, whose load, painting, claiming |
 //! | `marks.rs` | the colour and pattern of an agent |
-//! | `add.rs`, `change.rs` | adding a machine, renaming and removing one |
+//! | `add.rs`, `machine_actions.rs` | adding a machine, renaming and removing one |
 //!
 //! Readings come once a second from every machine, each in its own time. The page takes
 //! them over together, in one [`FleetView::beat`], so that it draws once and not twelve
 //! times a second.
 
 mod add;
-mod change;
 mod charts;
 pub mod grid;
 mod jobs;
 mod machine;
+mod machine_actions;
 mod marks;
 mod people;
 pub mod totals;
@@ -44,6 +44,7 @@ use hush_core::{
 };
 use hush_net::PairingUrl;
 use hush_protocol::Request;
+pub(crate) use machine_actions::disconnect;
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},

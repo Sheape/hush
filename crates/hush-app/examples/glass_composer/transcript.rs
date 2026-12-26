@@ -240,7 +240,7 @@ impl Render for Thread {
             .size_full()
             .bg(rgb(BASE))
             .text_color(rgb(TEXT))
-            .font_family("Inter")
+            .font_family("IBM Plex Sans")
             .flex()
             .flex_col()
             .child(header)

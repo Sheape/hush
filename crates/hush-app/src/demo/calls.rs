@@ -5,7 +5,7 @@ use hush_core::{
     agent::*,
     event::Event,
     fleet::*,
-    harness::{AuthState, HarnessKind},
+    harness::{AuthState, HarnessKind, Permission},
     ids::*,
     project::*,
     request::Answer,
@@ -13,6 +13,7 @@ use hush_core::{
     time::Timestamp,
     transcript::*,
     usage::*,
+    watch::{Outcome, Reading, Watch, WatchKind},
 };
 use hush_net::client::{Changes, JobLog, Topic, View};
 use hush_protocol::{
@@ -37,6 +38,9 @@ pub fn heard() -> Vec<Request> {
 
 pub(crate) fn answer(view: &mut View, request: Request) -> (Result<Response, Failure>, Changes) {
     HEARD.with_borrow_mut(|heard| {
+        if matches!(request, Request::UploadPageChunk { .. }) {
+            return;
+        }
         heard.push_back(request.clone());
         if heard.len() > 64 {
             heard.pop_front();
@@ -78,6 +82,19 @@ impl Desk<'_> {
     }
 
     fn interrupt(&mut self, id: AgentId) -> Result<(), Failure> {
+        let thread = find(&self.view.state.agents, &id, "agent")?.thread;
+        if self
+            .view
+            .state
+            .threads
+            .get(&thread)
+            .is_some_and(|t| t.lead == id && t.watch.is_some())
+        {
+            self.handle(Request::PauseWatch {
+                thread,
+                paused: true,
+            })?;
+        }
         self.agent(id, |agent| {
             if agent.status.is_active() {
                 agent.status = AgentStatus::Interrupted;
@@ -108,6 +125,7 @@ impl Desk<'_> {
                 let project = Project {
                     id: ProjectId::new(),
                     name: name.unwrap_or(folder),
+                    workspace: None,
                     path,
                     is_git: true,
                     trusted,
@@ -117,6 +135,21 @@ impl Desk<'_> {
                 let id = project.id;
                 self.apply(Event::Project { project });
                 return Ok(Response::Project { project: id });
+            }
+            Request::CreateWorkspace { kind, name } => {
+                let id = ProjectId::new();
+                let path = format!("/demo/hush/workspaces/{id}");
+                let project = Project::new_workspace(id, path, kind, &name)
+                    .map_err(|why| Failure::new(ErrorCode::Invalid, why))?;
+                self.apply(Event::Project { project });
+                return Ok(Response::Project { project: id });
+            }
+            Request::SetWorkspace { project, kind } => {
+                let mut project = find(&state.projects, &project, "project")?.clone();
+                project
+                    .set_workspace(kind)
+                    .map_err(|why| Failure::new(ErrorCode::Conflict, why))?;
+                self.apply(Event::Project { project });
             }
             Request::UpdateProject {
                 project,
@@ -128,6 +161,20 @@ impl Desk<'_> {
                 project.name = name.unwrap_or(project.name);
                 project.trusted = trusted.unwrap_or(project.trusted);
                 project.archived = archived.unwrap_or(project.archived);
+                if project.archived || !project.trusted {
+                    let ids: Vec<_> = state
+                        .threads
+                        .values()
+                        .filter(|t| t.project == project.id && t.watch.is_some())
+                        .map(|t| t.id)
+                        .collect();
+                    for thread in ids {
+                        self.handle(Request::PauseWatch {
+                            thread,
+                            paused: true,
+                        })?;
+                    }
+                }
                 self.apply(Event::Project { project });
             }
             Request::ListFolders { path } => return Ok(folders(path)),
@@ -142,7 +189,8 @@ impl Desk<'_> {
                 orchestration
                     .validate()
                     .map_err(|e| Failure::new(ErrorCode::Invalid, e.0))?;
-                let cwd = find(&state.projects, &project, "project")?.path.clone();
+                let folder = find(&state.projects, &project, "project")?;
+                let cwd = folder.path.clone();
                 let machine = self.view.daemon.as_ref().expect("a demo daemon").machine;
                 let (id, now) = (ThreadId::new(), Timestamp::now());
                 let mut agents: Vec<Agent> = Vec::new();
@@ -169,7 +217,7 @@ impl Desk<'_> {
                         context: None,
                         problem: None,
                         queued: Vec::new(),
-                        checkout: Some(Checkout {
+                        checkout: folder.is_git.then_some(Checkout {
                             branch: Some("main".into()),
                             worktree,
                         }),
@@ -189,12 +237,15 @@ impl Desk<'_> {
                     orchestration,
                     lead,
                     run: None,
+                    watch: None,
                     links: Vec::new(),
+                    page_shared: false,
                     created_at: now,
                     updated_at: now,
                     archived: false,
                 };
                 self.apply(Event::Thread { thread });
+                self.view.state.transcripts.entry(id).or_default();
                 for agent in agents {
                     let id = agent.id;
                     self.apply(Event::Agent { agent });
@@ -212,10 +263,109 @@ impl Desk<'_> {
                 let mut thread = find(&state.threads, &thread, "thread")?.clone();
                 thread.title = title.unwrap_or(thread.title);
                 thread.archived = archived.unwrap_or(thread.archived);
+                if thread.archived
+                    && let Some(watch) = &mut thread.watch
+                {
+                    watch.paused = true;
+                }
                 thread.links = links.unwrap_or(thread.links);
                 self.apply(Event::Thread { thread });
             }
-            Request::DeleteThread { thread } => self.apply(Event::ThreadDeleted { thread }),
+            Request::SetWatch { thread, spec } => {
+                let mut thread = find(&state.threads, &thread, "thread")?.clone();
+                if let Some(spec) = &spec {
+                    spec.validate()
+                        .map_err(|why| Failure::new(ErrorCode::Invalid, why))?;
+                    self.watch_target(&thread)?;
+                } else if thread.watch.is_none() {
+                    return Err(not_found("watch"));
+                }
+                thread.watch =
+                    spec.map(|s| Watch::configure(s, thread.watch.take(), Timestamp::now()));
+                self.apply(Event::Thread { thread });
+            }
+            Request::PauseWatch { thread, paused } => {
+                let mut thread = find(&state.threads, &thread, "thread")?.clone();
+                if !paused {
+                    self.watch_target(&thread)?;
+                }
+                let watch = thread.watch.as_mut().ok_or_else(|| not_found("watch"))?;
+                watch.set_paused(paused, Timestamp::now());
+                self.apply(Event::Thread { thread });
+            }
+            Request::CheckWatch { thread } => {
+                let mut thread = find(&state.threads, &thread, "thread")?.clone();
+                self.watch_target(&thread)?;
+                let watch = thread.watch.as_mut().ok_or_else(|| not_found("watch"))?;
+                let (outcome, text) = match watch.spec.kind {
+                    WatchKind::Change => (Outcome::Quiet, "No change in this demo."),
+                    WatchKind::Report => (Outcome::Report, "Demo report: nothing new."),
+                };
+                let mut prompt = said(thread.lead, thread.id, &watch.spec.instruction);
+                prompt.turn = Some(TurnId::new());
+                let answer = Item {
+                    id: ItemId::new(),
+                    body: ItemBody::Text {
+                        text: if outcome == Outcome::Quiet {
+                            "HUSH_UNCHANGED"
+                        } else {
+                            text
+                        }
+                        .into(),
+                    },
+                    ..prompt.clone()
+                };
+                watch.record(Reading {
+                    at: answer.at,
+                    outcome,
+                    summary: text.into(),
+                });
+                self.apply(Event::Item { item: prompt });
+                self.apply(Event::Item { item: answer });
+                self.apply(Event::Thread { thread });
+            }
+            Request::DeleteThread { thread } => {
+                super::page::delete(self.view, thread);
+                self.apply(Event::ThreadDeleted { thread });
+            }
+            Request::StartPageUpload { thread, .. }
+            | Request::UploadPageChunk { thread, .. }
+            | Request::CancelPageUpload { thread, .. }
+            | Request::ReadPageAttachment { thread, .. }
+            | Request::ReadPageChunk { thread, .. } => {
+                find(&state.threads, &thread, "thread")?;
+                return super::page_media::answer(self.view, thread, request);
+            }
+            Request::SetPageSharing { thread, enabled } => {
+                let mut thread = find(&state.threads, &thread, "thread")?.clone();
+                if enabled {
+                    let project = find(&state.projects, &thread.project, "project")?;
+                    if thread.archived || project.archived || !project.trusted {
+                        return Err(Failure::new(
+                            ErrorCode::Conflict,
+                            "Choose an active thread in a trusted project.",
+                        ));
+                    }
+                }
+                thread.page_shared = enabled;
+                self.apply(Event::Thread { thread });
+            }
+            Request::ReadPage { thread, revision } => {
+                find(&state.threads, &thread, "thread")?;
+                let page = super::page::read(self.view, thread, revision)?;
+                return Ok(Response::Page { page });
+            }
+            Request::SavePage {
+                thread,
+                base,
+                markdown,
+                agent,
+            } => {
+                find(&state.threads, &thread, "thread")?;
+                let page = super::page::save(self.view, thread, base, markdown, agent)?;
+                self.topics.push(Topic::Page(thread));
+                return Ok(Response::Page { page });
+            }
             Request::OpenThread { thread } => {
                 let transcript = state.transcripts.get(&thread).cloned();
                 return Ok(Response::Transcript {
@@ -229,9 +379,67 @@ impl Desk<'_> {
                     complete: true,
                 });
             }
-            Request::CloseThread { .. } | Request::WatchFleet { .. } => {}
+            Request::CloseThread { .. }
+            | Request::CloseJobOutput { .. }
+            | Request::WatchFleet { .. } => {}
             Request::Search { text } => return Ok(self.search(&text)),
 
+            Request::React {
+                thread,
+                item,
+                reaction,
+                active,
+            } => {
+                let mut item = self.message_item(thread, item)?.clone();
+                if item.set_reaction(reaction, active) {
+                    self.apply(Event::Item { item });
+                }
+            }
+            Request::ReplyTo {
+                agent,
+                head,
+                text,
+                images,
+            } => {
+                self.usable(agent)?;
+                let recipient = find(&state.agents, &agent, "agent")?;
+                let thread = recipient.thread;
+                if recipient.origin == AgentOrigin::Native {
+                    return Err(Failure::new(
+                        ErrorCode::Conflict,
+                        "Turn to the parent agent.",
+                    ));
+                }
+                if text.trim().is_empty() && images.is_empty() {
+                    return Err(Failure::new(ErrorCode::Invalid, "Write a message first."));
+                }
+                if self.message_item(thread, head)?.reply_to.is_some() {
+                    return Err(Failure::new(
+                        ErrorCode::Invalid,
+                        "Reply to the original message.",
+                    ));
+                }
+                let mut prompt = said(agent, thread, &text);
+                prompt.reply_to = Some(head);
+                prompt.turn = Some(TurnId::new());
+                let answer = Item {
+                    id: ItemId::new(),
+                    body: ItemBody::Text {
+                        text: "I'll check that against the original request and follow up here."
+                            .into(),
+                    },
+                    ..prompt.clone()
+                };
+                self.apply(Event::Item { item: prompt });
+                self.apply(Event::Item { item: answer });
+            }
+            Request::StartWorker {
+                parent,
+                worker,
+                task,
+            } => {
+                return self.start_worker(parent, worker, task);
+            }
             Request::Send { agent, text, .. } => {
                 self.usable(agent)?;
                 self.say(agent, &text)?;
@@ -351,6 +559,20 @@ impl Desk<'_> {
                 self.apply(Event::Machine { machine });
             }
             Request::RemoveMachine { machine } => self.apply(Event::MachineRemoved { machine }),
+            Request::RemoveWorker(removal) => {
+                let owner = self
+                    .view
+                    .daemon
+                    .as_ref()
+                    .ok_or_else(|| not_found("daemon"))?;
+                removal.validate(owner.machine, state)?;
+                for job in removal.jobs {
+                    self.handle(Request::CancelJob { job })?;
+                }
+                self.apply(Event::MachineRemoved {
+                    machine: removal.machine,
+                });
+            }
             Request::ClaimCores {
                 agent,
                 machine,
@@ -410,6 +632,92 @@ impl Desk<'_> {
         Ok(Response::Done)
     }
 
+    fn start_worker(
+        &mut self,
+        parent: AgentId,
+        mut worker: AgentSpec,
+        task: String,
+    ) -> Result<Response, Failure> {
+        let state = &self.view.state;
+        let lead = find(&state.agents, &parent, "agent")?;
+        let thread = lead.thread;
+        let taken = state.thread_agents(thread).map(|a| a.persona.name.as_str());
+        let id = AgentId::new();
+        let now = Timestamp::now();
+        worker.permission = match (lead.spec.permission, worker.permission) {
+            (Permission::Plan, _) | (_, Permission::Plan) => Permission::Plan,
+            (Permission::Ask, _) | (_, Permission::Ask) => Permission::Ask,
+            (Permission::AcceptEdits, _) | (_, Permission::AcceptEdits) => Permission::AcceptEdits,
+            _ => Permission::Full,
+        };
+        let agent = Agent {
+            id,
+            thread,
+            parent: Some(parent),
+            origin: AgentOrigin::Delegated,
+            persona: Persona::generate(id.as_uuid().as_u128() as u64, taken),
+            role: "Worker".into(),
+            task: Some(
+                task.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(60)
+                    .collect(),
+            ),
+            model_in_use: worker.model.clone(),
+            spec: worker,
+            status: AgentStatus::Working,
+            activity: Some("Thinking".into()),
+            machine: lead.machine,
+            cwd: lead.cwd.clone(),
+            checkout: lead.checkout.clone(),
+            session: None,
+            process: None,
+            context: None,
+            problem: None,
+            queued: vec![],
+            created_at: now,
+            updated_at: now,
+        };
+        self.apply(Event::Agent { agent });
+        self.apply(Event::Item {
+            item: Item {
+                body: ItemBody::AgentStarted { agent: id },
+                ..said(parent, thread, "")
+            },
+        });
+        self.say(id, &task)?;
+        Ok(Response::Worker { agent: id })
+    }
+
+    fn watch_target(&self, t: &Thread) -> Result<(), Failure> {
+        let state = &self.view.state;
+        let project = find(&state.projects, &t.project, "project")?;
+        if !matches!(
+            t.orchestration,
+            hush_core::orchestration::Orchestration::Solo { .. }
+        ) || t.archived
+            || project.archived
+            || !project.trusted
+        {
+            return Err(Failure::new(
+                ErrorCode::Conflict,
+                "Choose a solo thread in a trusted project.",
+            ));
+        }
+        if state
+            .thread_agents(t.id)
+            .any(|a| a.status.is_active() || !a.queued.is_empty())
+        {
+            return Err(Failure::new(
+                ErrorCode::Busy,
+                "Wait for the thread to be ready.",
+            ));
+        }
+        self.usable(t.lead)
+    }
+
     /// A signed-out harness takes no messages.
     fn usable(&self, agent: AgentId) -> Result<(), Failure> {
         let state = &self.view.state;
@@ -424,6 +732,22 @@ impl Desk<'_> {
             )),
             None => Ok(()),
         }
+    }
+
+    fn message_item(&self, thread: ThreadId, id: ItemId) -> Result<&Item, Failure> {
+        let transcript = find(&self.view.state.transcripts, &thread, "thread")?;
+        let at = transcript
+            .items
+            .binary_search_by_key(&id, |item| item.id)
+            .map_err(|_| not_found("message"))?;
+        let item = &transcript.items[at];
+        if item.finished_message().is_none() {
+            return Err(Failure::new(
+                ErrorCode::Invalid,
+                "Choose a finished message.",
+            ));
+        }
+        Ok(item)
     }
 
     fn say(&mut self, agent: AgentId, text: &str) -> Result<(), Failure> {

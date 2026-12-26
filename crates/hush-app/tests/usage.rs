@@ -5,4 +5,3 @@
 mod page;
 #[path = "usage/sums.rs"]
 mod sums;
-mod support;

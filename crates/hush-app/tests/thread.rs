@@ -3,7 +3,6 @@
 
 #[path = "../../hush-net/tests/common/mod.rs"]
 mod common;
-mod support;
 
 use common::Fixture;
 use gpui_kit::{
@@ -21,7 +20,7 @@ use hush_app::{
     ui::fmt,
 };
 use hush_core::{
-    agent::{Agent, AgentStatus},
+    agent::{Agent, AgentOrigin, AgentStatus},
     event::Event,
     harness::HarnessKind,
     ids::*,
@@ -153,6 +152,14 @@ impl Page<'_> {
         self.happens(Event::Item { item });
         self.act(|_, cx| nav::go_to(thread, nav::Spot::Item(id), cx));
     }
+    fn send_to(&mut self, recipient: AgentId, draft: &str) {
+        self.click("composer");
+        self.act(|window, cx| window.input(draft, cx));
+        self.press("enter");
+        let last = self.items().pop().unwrap();
+        assert!(matches!(&last.body, ItemBody::Prompt { text, .. } if text == draft));
+        assert_eq!(last.agent, recipient);
+    }
     fn thread(&mut self) -> Thread {
         let thread = self.thread;
         self.cx
@@ -282,12 +289,7 @@ async fn an_agent_chosen_in_the_strip_filters_and_is_written_to(cx: &mut TestApp
         "others still speak: {shown:?}"
     );
 
-    page.click("composer");
-    page.act(|window, cx| window.input("Only for you", cx));
-    page.press("enter");
-    let last = page.items().pop().unwrap();
-    assert!(matches!(&last.body, ItemBody::Prompt { text, .. } if text == "Only for you"));
-    assert_eq!(last.agent, other.id);
+    page.send_to(other.id, "Only for you");
 
     // Once more shows everyone, and so do the keys.
     page.click(face(other.id));
@@ -314,12 +316,14 @@ async fn an_agent_gets_another_name_and_face(cx: &mut TestAppContext) {
 }
 
 /// The messages of the thread, oldest first.
+/// The messages of the main conversation: replies are read beside it.
 fn messages(items: &[Item]) -> Vec<(ItemId, String)> {
     let text = |item: &Item| match &item.body {
         ItemBody::Text { text } | ItemBody::Prompt { text, .. } => Some((item.id, text.clone())),
         _ => None,
     };
-    items.iter().filter_map(text).collect()
+    let main = items.iter().filter(|item| item.reply_to.is_none());
+    main.filter_map(text).collect()
 }
 
 #[gpui_kit::test]
@@ -401,29 +405,70 @@ async fn a_delegation_opens_the_agent_that_was_started(cx: &mut TestAppContext) 
     assert_eq!(chosen, Some(true));
 }
 
+async fn from_fleet<'a>(name: &str, wide: f32, cx: &'a mut TestAppContext) -> Page<'a> {
+    let thread = cx.update(|cx| {
+        hush_app::init(Prefs::default(), cx);
+        let mut views = demo::views();
+        for transcript in views[0].state.transcripts.values_mut() {
+            transcript.items.clear();
+        }
+        demo::install_views(views, cx);
+        nav::go(Route::Fleet, cx);
+        let Some(Route::Thread(thread)) = demo::route(name, cx) else {
+            panic!("a demo thread")
+        };
+        thread
+    });
+    let window = show(cx, wide, 3000.).await;
+    let mut page = Page { window, thread, cx };
+    page.settle();
+    page
+}
+
 #[gpui_kit::test]
 async fn an_agent_on_the_fleet_page_opens_in_its_thread(cx: &mut TestAppContext) {
-    let mut page = open_sized("thread", 1320., 3000., cx).await; // all of the fleet page
-    page.act(|_, cx| nav::go(Route::Fleet, cx));
+    let mut page = from_fleet("thread", 1320., cx).await;
     let lead = page.thread().lead;
     let agents = page.agents();
     let shown = |window: &mut Window, _: &mut App| {
-        agents.iter().filter(|a| a.id != lead).find_map(|agent| {
+        let mut workers = agents.iter().filter(|a| a.origin == AgentOrigin::Delegated);
+        workers.find_map(|agent| {
             let label = format!("Open the thread of {}", agent.persona.name);
-            // One with cores on two machines has two rows.
-            let rows = window.find_all_by_label(&label);
-            let row = rows
-                .first()
-                .filter(|row| rows.len() == 1 && row.visible())?;
-            Some((agent.id, row.path().last()?.clone()))
+            let row = window.find_all_by_label(&label).into_iter().next()?;
+            // One with cores on two machines has a row in the card of each.
+            let mut above = row.path().iter();
+            let card = above
+                .find(|id| matches!(id, ElementId::NamedInteger(name, _) if name == "machine"))?;
+            let (card, own) = (card.clone(), row.path().last()?.clone());
+            row.visible().then_some((agent.id, card, own))
         })
     };
-    let (agent, row) = page.act(shown).expect("a worker is on the page");
-    page.click(row);
-    let route = page.cx.update(|cx| nav::current(cx));
-    assert_eq!(route, Route::Thread(page.thread));
-    let chosen = page.act(|window, _| window.find(face(agent)).selected());
-    assert_eq!(chosen, Some(true));
+    let (agent, card, row) = page.act(shown).expect("a worker is on the page");
+    let click = |page: &mut Page| {
+        page.act(|window, cx| window.within(card.clone()).click(row.clone(), cx));
+    };
+    let thread = page.thread;
+    click(&mut page);
+    assert_eq!(page.cx.update(|cx| nav::current(cx)), Route::Thread(thread));
+    assert!(!page.shows("transcript"));
+    page.happens(said(thread, lead, "Lead's answer".into()));
+    page.happens(said(thread, agent, "Worker's answer".into()));
+    let items = page.items();
+    let (first, second) = (items[0].id, items[1].id);
+    assert!(page.shows(of("message", second)));
+    assert!(!page.shows(of("message", first)));
+    page.send_to(agent, "For the worker");
+
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(first), cx));
+    assert!(page.shows(of("message", first)));
+    assert!(page.shows(of("message", second)));
+    page.send_to(lead, "For the lead");
+
+    page.act(|_, cx| nav::go(Route::Fleet, cx));
+    click(&mut page);
+    assert!(page.shows(of("message", second)));
+    assert!(!page.shows(of("message", first)));
+    page.send_to(agent, "Back to the worker");
 }
 
 #[gpui_kit::test]
@@ -668,6 +713,8 @@ fn called(
         at: Timestamp::now(),
         started_at: None,
         ended_at: None,
+        reactions: Vec::new(),
+        reply_to: None,
         streaming: status == ToolStatus::Running,
         body: ItemBody::Tool(call),
     }
@@ -833,12 +880,12 @@ async fn a_finished_tool_says_how_long_it_took(cx: &mut TestAppContext) {
 async fn going_back_to_the_latest_leaves_the_row_below_alone(cx: &mut TestAppContext) {
     let mut page = open("thread", 1320., cx).await;
     // Up from the end until the button covers the middle of a row that unfolds.
-    let covered = (0..60).find_map(|_| {
+    let covered = (0..160).find_map(|_| {
         page.scroll(10.);
         page.act(|window, _| {
             let button = window.try_find(to_latest())?.bounds();
             let rows = window.elements().into_iter();
-            let mut rows = rows.filter(|row| button.contains(&row.bounds().center()));
+            let mut rows = rows.filter(|row| row.bounds().contains(&button.center()));
             rows.find(|row| row.expanded() == Some(false))
                 .and_then(|row| row.path().last().cloned())
         })
@@ -853,11 +900,8 @@ async fn going_back_to_the_latest_leaves_the_row_below_alone(cx: &mut TestAppCon
 #[gpui_kit::test]
 async fn reading_on_from_the_top_skips_nothing(cx: &mut TestAppContext) {
     let mut page = open("thread", 1320., cx).await;
-    let said = page.items().into_iter().filter_map(|item| {
-        let message = matches!(item.body, ItemBody::Text { .. } | ItemBody::Prompt { .. });
-        message.then_some(item.id)
-    });
-    let mut left: Vec<ItemId> = said.collect();
+    let said = messages(&page.items()).into_iter();
+    let mut left: Vec<ItemId> = said.map(|(id, _)| id).collect();
     page.scroll(100_000.);
     for _ in 0..80 {
         page.unfold();
@@ -886,6 +930,56 @@ async fn a_search_hit_is_shown_even_inside_a_folded_run(cx: &mut TestAppContext)
         page.act(|_, cx| nav::go_to(thread, hit(id), cx));
         assert!(page.shows(of("tool", id)));
     }
+}
+
+#[gpui_kit::test]
+async fn a_message_opens_above_the_composer_in_a_narrow_window(cx: &mut TestAppContext) {
+    let mut page = open("thread", 820., cx).await;
+    let thread = page.thread;
+    let all = messages(&page.items());
+    for (id, _) in &all {
+        // Each time as if nothing had been looked at yet.
+        page.act(|_, cx| nav::go(Route::Fleet, cx));
+        page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(*id), cx));
+        assert!(page.shows(of("message", *id)), "{id:?}");
+        let (message, over) = page.act(|window, _| {
+            // The approval stands above the composer.
+            let over = window.try_find("requests").or(window.try_find("composer"));
+            let message = window.find(of("message", *id)).bounds();
+            (message, over.expect("a composer").bounds())
+        });
+        assert!(
+            message.top() + px(20.) < over.top(),
+            "{id:?}: {message:?} under {over:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+async fn a_lane_follows_the_destination_before_messages_arrive(cx: &mut TestAppContext) {
+    let mut page = from_fleet("lanes", 640., cx).await;
+    let thread = page.thread;
+    let lead = page.thread().lead;
+    let agents = page.agents();
+    let last = agents.last().unwrap().id;
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Agent(last), cx));
+    page.happens(said(thread, lead, "First lane".into()));
+    page.happens(said(thread, last, "Last lane".into()));
+    let items = page.items();
+    assert!(page.shows(of("message", items[1].id)));
+    assert!(!page.shows(of("message", items[0].id)));
+    page.send_to(last, "For this lane");
+
+    let middle = agents[1].id;
+    let Event::Item { item } = said(thread, middle, "The search result".into()) else {
+        unreachable!()
+    };
+    let hit = item.id;
+    page.act(|_, cx| nav::go_to(thread, nav::Spot::Item(hit), cx));
+    page.happens(Event::Item { item });
+    assert!(page.shows(of("message", hit)));
+    assert!(!page.shows(of("message", items[1].id)));
+    page.send_to(middle, "For the search result");
 }
 
 #[gpui_kit::test]
@@ -1041,7 +1135,6 @@ async fn nothing_repaints_while_nothing_happens(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
     };
-    support::far_from_the_minute(15);
     run(page.cx, 5);
     let before = count(page.cx);
     run(page.cx, 30);
@@ -1065,6 +1158,8 @@ fn said(thread: ThreadId, agent: AgentId, text: String) -> Event {
         at: Timestamp::now(),
         started_at: None,
         ended_at: None,
+        reactions: Vec::new(),
+        reply_to: None,
         streaming: false,
         body: ItemBody::Text { text },
     };

@@ -1,8 +1,6 @@
 //! Writing to agents, answering them and starting threads, on made-up daemons and
 //! without a window on screen.
 
-mod support;
-
 use futures_util::FutureExt as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, ElementId, Image, ImageFormat,
@@ -30,7 +28,7 @@ use hush_core::{
     harness::{AuthState, Effort, HarnessKind, HarnessStatus, Permission},
     ids::*,
     orchestration::Orchestration,
-    project::{ModeRun, Project, Thread},
+    project::{Project, Thread},
     request::*,
     time::Timestamp,
 };
@@ -571,12 +569,9 @@ fn questions_are_answered_together_and_secrets_are_kept_nowhere() {
 }
 
 fn said(text: &str, from: Option<AgentId>) -> Message {
-    Message {
-        id: MessageId::new(),
-        from,
-        text: text.into(),
-        images: Vec::new(),
-        kind: MessageKind::Said,
+    match from {
+        Some(id) => Message::from_agent(id, MessageKind::Said, text.into()),
+        None => Message::user(text, vec![]),
     }
 }
 
@@ -669,25 +664,25 @@ fn what_starts_a_pipeline_comes_back_as_it_was_written() {
     let mut desk = Desk::new();
     let thread = desk.thread("pipeline");
     let it: Thread = desk.read(|cx| cx.fleet().thread(thread).unwrap().it.clone());
-    let run = ModeRun {
-        request: "Make tea".into(),
-        stage: 0,
-        round: 0,
-    };
-    let it = Thread {
-        run: Some(run),
-        ..it
-    };
-    desk.happen(Event::Thread { thread: it });
-    let step = Message {
-        kind: MessageKind::Step,
-        images: vec!["/data/images/cup.png".into()],
-        ..said("Write a plan.\n\nThe user's request:\nMake tea", None)
-    };
+    let lead = it.lead;
+    let step = Message::first_step(
+        "Make tea\nwith milk".into(),
+        vec!["/data/images/cup.png".into()],
+        Some("Instructions for the harness".into()),
+    );
+    let id = step.id;
     desk.queue(thread, vec![step]);
+    desk.happen(Event::Thread {
+        thread: Thread { run: None, ..it },
+    });
+    desk.draw();
     desk.click(("take-back", 0_usize));
-    assert_eq!(desk.draft(thread), "Make tea");
+    assert_eq!(taken_back(), [(lead, id)]);
+    assert_eq!(desk.draft(thread), "Make tea\nwith milk");
     assert!(desk.shows("prompt-problem"), "its picture is gone");
+    desk.write(" and sugar");
+    desk.press("enter");
+    assert_eq!(sent(), [(lead, "Make tea\nwith milk and sugar".into(), 0)]);
 }
 
 #[test]
@@ -913,7 +908,6 @@ fn pictures_are_pasted_removed_and_sent() {
 
 #[test]
 fn a_blinking_caret_and_other_threads_repaint_nothing_else() {
-    support::far_from_the_minute(20);
     let mut desk = Desk::new();
     desk.thread("solo"); // nobody works there
     let seconds = |desk: &mut Desk, seconds| {

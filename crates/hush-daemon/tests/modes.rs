@@ -1690,60 +1690,108 @@ async fn only_the_users_own_messages_can_be_taken_back() {
     assert_eq!(world.prompts(lead).await.len(), 2, "the result was lost");
 }
 
-/// The first stage is busy with a chat when its run is asked for and called off again.
 #[tokio::test(flavor = "multi_thread")]
-async fn taking_back_the_request_ends_the_run_it_would_have_started() {
-    let (go_on, fail) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let world = World::new(script({
-        let (go_on, fail) = (go_on.clone(), fail.clone());
-        move |turn| {
-            let (go_on, fail) = (go_on.clone(), fail.clone());
-            async move {
-                if turn.prompt == "chat" {
-                    go_on.notified().await;
-                } else if turn.prompt.starts_with("Do") {
-                    fail.notified().await;
-                    return Failed {
-                        message: "no disk".into(),
-                    };
-                }
-                Completed
-            }
-        }
-    }))
-    .await;
+async fn taking_back_the_request_ends_only_the_run_it_would_have_started() {
     let stage = |name: &str| Stage {
         name: name.into(),
         instructions: name.into(),
         agent: claude(),
     };
-    let stages = vec![stage("Plan"), stage("Do")];
-    let thread = world
-        .thread(Orchestration::Pipeline { stages }, "tea")
+    let pipeline = Orchestration::Pipeline {
+        stages: vec![stage("Plan"), stage("Do")],
+    };
+    let review = Orchestration::ReviewLoop {
+        author: claude(),
+        reviewer: codex(),
+        max_rounds: 1,
+    };
+    for mode in [pipeline, review] {
+        let fail = Arc::new(Notify::new());
+        let world = World::new(script({
+            let fail = fail.clone();
+            move |turn| {
+                let fail = fail.clone();
+                async move {
+                    if turn.number == 1 {
+                        fail.notified().await;
+                        return Failed {
+                            message: "no disk".into(),
+                        };
+                    }
+                    turn.say(&turn.prompt).await;
+                    Completed
+                }
+            }
+        }))
         .await;
-    let lead = world.state().threads[&thread].lead;
-    let second = |s: &State| (s.threads[&thread].run.as_ref()?.stage == 1).then_some(());
-    world.until("the second stage", second).await;
-    world.send(lead, "chat").await;
-    fail.notify_one();
-    let over = |s: &State| s.threads[&thread].run.is_none().then_some(());
-    world.until("the run to fail", over).await;
+        let thread = world.thread(mode, "tea").await;
+        let (lead, second) = world
+            .until("the second agent at work", |s| {
+                let lead = s.threads.get(&thread)?.lead;
+                s.thread_agents(thread)
+                    .find(|a| a.id != lead && a.status == AgentStatus::Working)
+                    .map(|a| (lead, a.id))
+            })
+            .await;
 
-    world.send(lead, "coffee").await;
-    let waits = |s: &State| s.agents[&lead].queued.first().map(|m| m.id);
-    let message = world.until("the new request", waits).await;
-    assert!(world.state().threads[&thread].run.is_some());
-    world
-        .call(Request::RemoveQueued {
+        // Reopen the lead for a chat and hold it there so Stop cannot finish the turn.
+        let held = world.starts.lock().await;
+        world
+            .call(Request::SetAgent {
+                agent: lead,
+                model: Setting::Keep,
+                effort: Setting::Keep,
+                permission: Some(Permission::Ask),
+            })
+            .await
+            .unwrap();
+        world.send(lead, "chat").await;
+        fail.notify_one();
+        world
+            .until("the run to fail", |s| {
+                s.threads[&thread].run.is_none().then_some(())
+            })
+            .await;
+
+        let request = "Make coffee\nwith milk";
+        world.send(lead, request).await;
+        world.check_replica().await;
+        let first = world.state().agents[&lead].queued[0].clone();
+        assert_eq!(first.user_text(), Some(request));
+        world.call(Request::StopThread { thread }).await.unwrap();
+        world.check_replica().await;
+        let state = world.state();
+        assert!(state.threads[&thread].run.is_none());
+        let stopped = &state.agents[&lead].queued[0];
+        assert_eq!(stopped.id, first.id);
+        let draft = stopped.user_text().unwrap();
+        assert_eq!(draft, request);
+
+        let remove = |message| Request::RemoveQueued {
             agent: lead,
             message,
-        })
-        .await
-        .unwrap();
-    go_on.notify_one();
-    world.settled().await;
-    let told = world.prompts(lead).await;
-    assert!(!told.iter().any(|p| p.contains("coffee")), "{told:?}");
+        };
+        world.send(lead, request).await;
+        world.call(remove(stopped.id)).await.unwrap();
+        world.check_replica().await;
+        assert!(world.state().threads[&thread].run.is_some());
+        let current = world.state().agents[&lead].queued[0].id;
+        world.call(remove(current)).await.unwrap();
+        world.check_replica().await;
+        assert!(world.state().threads[&thread].run.is_none());
+
+        let edited = format!("{draft} and sugar");
+        world.send(lead, &edited).await;
+        drop(held);
+        world.settled().await;
+        let told = world.prompts(lead).await;
+        assert_eq!(told.len(), 3);
+        assert_eq!(told[2], told[0].replace("tea", &edited));
+        assert!(said(&world, thread).await.contains(&told[2]));
+        let next = world.prompts(second).await;
+        assert_eq!(next.len(), 2);
+        assert!(next[1].contains(&edited));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

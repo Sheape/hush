@@ -91,6 +91,8 @@ pub struct Group {
     pub daemon: DaemonId,
     pub name: SharedString,
     pub archived: bool,
+    /// Made for a conversation of the assistant, which is where it is shown.
+    pub scratch: bool,
     /// Those that need the user first, then those at work, then newest activity.
     pub threads: Vec<Line>,
 }
@@ -167,6 +169,7 @@ impl Outline {
                 daemon: project.daemon,
                 name: project.name.clone().into(),
                 archived: project.archived,
+                scratch: project.workspace.is_some(),
                 threads: Vec::new(),
             };
             part.insert(project.id, group);
@@ -184,6 +187,7 @@ impl Outline {
                 daemon: thread.daemon,
                 name: project.map_or("Unknown project".into(), |p| p.name.clone().into()),
                 archived: false,
+                scratch: false,
                 threads: Vec::new(),
             });
             group.threads.push(line);
@@ -193,6 +197,11 @@ impl Outline {
             archived: ordered(archived, held.map(|held| &held.archived)),
             places: places(fleet, daemons),
         }
+    }
+
+    /// Those of the rail.
+    pub fn folders(&self) -> impl Iterator<Item = &Group> {
+        self.projects.iter().filter(|group| !group.scratch)
     }
 
     pub fn place(&self, daemon: DaemonId) -> Option<&Place> {

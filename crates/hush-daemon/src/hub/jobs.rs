@@ -30,17 +30,38 @@ use tokio::sync::mpsc;
 #[derive(Default)]
 pub(super) struct Jobs {
     running: HashMap<JobId, Running>,
+    next_read: u64,
     /// Jobs of agents that may only act with the user's consent.
     pub asked: HashMap<RequestId, Asked>,
     /// Agents whose jobs the user no longer wants to be asked about, until hush restarts.
     allowed: HashSet<AgentId>,
 }
 
+impl Jobs {
+    pub(super) fn close_output(&mut self, conn: ConnId, job: JobId) {
+        if let Some(running) = self.running.get_mut(&job) {
+            running.watchers.remove(&conn);
+        }
+    }
+
+    pub(super) fn disconnect(&mut self, conn: ConnId) {
+        for running in self.running.values_mut() {
+            running.watchers.remove(&conn);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Watch {
+    Reading(u64),
+    Live,
+}
+
 struct Running {
     handle: Option<JobHandle>,
     /// Bytes of output so far.
     written: u64,
-    watchers: HashSet<ConnId>,
+    watchers: HashMap<ConnId, Watch>,
     waiting: Option<Waiting>,
     /// The agent was stopped, so the result must not wake it.
     quiet: bool,
@@ -142,7 +163,7 @@ impl Hub {
         let running = Running {
             handle: Some(handle),
             written: 0,
-            watchers: HashSet::new(),
+            watchers: HashMap::new(),
             waiting: None,
             quiet: false,
         };
@@ -176,17 +197,31 @@ impl Hub {
         };
         if !news.text.is_empty() {
             running.written = news.offset + news.text.len() as u64;
-            for conn in running.watchers.clone() {
-                let (offset, text) = (news.offset, news.text.clone());
-                self.push_to(
-                    conn,
-                    Push::JobOutput {
-                        job: id,
-                        offset,
-                        text,
+            let mut text = news.text;
+            let mut left = running.watchers.len();
+            running.watchers.retain(|conn, watch| {
+                left -= 1;
+                let Some(client) = self.clients.get(conn) else {
+                    return false;
+                };
+                if *watch != Watch::Live {
+                    return true;
+                }
+                let Ok(slot) = client.pushes.try_reserve() else {
+                    self.clients.remove(conn);
+                    return false;
+                };
+                slot.send(Push::JobOutput {
+                    job: id,
+                    offset: news.offset,
+                    text: if left == 0 {
+                        std::mem::take(&mut text)
+                    } else {
+                        text.clone()
                     },
-                );
-            }
+                });
+                true
+            });
         }
         let (Some(state), Some(job)) = (news.state, self.state.jobs.get(&id)) else {
             return;
@@ -215,13 +250,7 @@ impl Hub {
 
     /// Send an agent something hush found out for it.
     fn tell(&mut self, agent: AgentId, text: String) {
-        let message = Message {
-            id: MessageId::new(),
-            from: Some(agent),
-            text,
-            images: vec![],
-            kind: MessageKind::Result,
-        };
+        let message = Message::from_agent(agent, MessageKind::Result, text);
         self.deliver(agent, message);
     }
 
@@ -260,26 +289,47 @@ impl Hub {
             let why = "That job is no longer kept.";
             return drop(reply.send(Err(Failure::new(ErrorCode::NotFound, why))));
         }
+        if reply.is_closed() || !self.clients.contains_key(&conn) {
+            return;
+        }
         let path = self.log_path(id);
-        let end = self.jobs.running.get(&id).map(|r| r.written);
+        self.jobs.next_read += 1;
+        let reading = Watch::Reading(self.jobs.next_read);
+        let end = self.jobs.running.get_mut(&id).map(|running| {
+            running.watchers.insert(conn, reading);
+            running.written
+        });
         let read = move || {
             let failed = |e| Failure::new(ErrorCode::Failed, format!("{}: {e}", path.display()));
             read_log(&path, offset, end).map_err(failed)
         };
         self.spawn_blocking(read, move |hub, read| {
-            let running = hub.jobs.running.get_mut(&id);
-            if running.as_ref().map(|r| r.written) != end {
-                // More came meanwhile. What is pushed from now on must follow on the answer.
-                return hub.job_output(conn, id, offset, reply);
-            }
-            let done = running.is_none();
-            if let Some(running) = running {
-                running.watchers.insert(conn);
-            }
+            let done = end.is_none();
             let answer =
                 read.flatten()
                     .map(|(offset, text)| Response::JobOutput { offset, text, done });
-            let _ = reply.send(answer);
+            let running = hub.jobs.running.get_mut(&id);
+            // A close or another open may have overtaken this read.
+            if running
+                .as_ref()
+                .is_some_and(|r| r.watchers.get(&conn) != Some(&reading))
+            {
+                return drop(reply.send(answer));
+            }
+            if running.as_ref().map(|r| r.written) != end {
+                // More came meanwhile. What is pushed from now on must follow on the answer.
+                hub.jobs.close_output(conn, id);
+                return hub.job_output(conn, id, offset, reply);
+            }
+            let success = answer.is_ok();
+            let sent = reply.send(answer);
+            if let Some(running) = running {
+                if success && sent.is_ok() && hub.clients.contains_key(&conn) {
+                    running.watchers.insert(conn, Watch::Live);
+                } else {
+                    running.watchers.remove(&conn);
+                }
+            }
         });
     }
 
@@ -596,18 +646,20 @@ async fn follow(mut events: mpsc::Receiver<JobEvent>, mut log: File, report: imp
             text.clear();
         }
         let over = state.as_ref().is_some_and(JobState::is_over);
-        let offset = written;
-        written += text.len() as u64;
-        report(News {
-            offset,
-            text,
-            state,
-            tail: if over {
-                std::mem::take(&mut tail)
-            } else {
-                String::new()
-            },
-        });
+        if !text.is_empty() || state.is_some() {
+            let offset = written;
+            written += text.len() as u64;
+            report(News {
+                offset,
+                text,
+                state,
+                tail: if over {
+                    std::mem::take(&mut tail)
+                } else {
+                    String::new()
+                },
+            });
+        }
         if over {
             return;
         }
@@ -630,5 +682,8 @@ fn read_log(path: &Path, offset: u64, end: Option<u64>) -> io::Result<(u64, Stri
     let inside = |b: &&u8| **b & 0b1100_0000 == 0b1000_0000;
     let skip = bytes.iter().take(3).take_while(inside).count();
     start += skip as u64;
-    Ok((start, String::from_utf8_lossy(&bytes[skip..]).into_owned()))
+    bytes.drain(..skip);
+    let text = String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+    Ok((start, text))
 }

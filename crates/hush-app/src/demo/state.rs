@@ -9,6 +9,9 @@ use hush_protocol::DaemonRun;
 use std::collections::VecDeque;
 use uuid::Uuid;
 
+mod showcase;
+pub(super) use showcase::populate as showcase;
+
 pub const ORCHESTRATOR: &str = "Stream texture uploads without stalling the frame";
 pub const LANES: &str = "Three designs for the asset cache";
 pub const TEAM: &str = "Move sessions to the new store";
@@ -22,7 +25,7 @@ const MINUTE: i64 = 60 * SECOND;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
-/// The Mac's daemon, which also knows the other machines, and the Linux box's own.
+/// The Mac's daemon with an SSH worker, and the Linux box's own daemon.
 pub fn views() -> Vec<View> {
     let mut ids = Ids(0);
     let machines = [ids.next(), ids.next(), ids.next()].map(MachineId::from);
@@ -102,6 +105,7 @@ impl Builder<'_> {
             id,
             name: name.into(),
             path: path.into(),
+            workspace: None,
             is_git: true,
             trusted,
             created_at: self.ago(40 * DAY),
@@ -126,7 +130,9 @@ impl Builder<'_> {
             orchestration,
             lead: self.ids.next().into(), // replaced by the first agent
             run: None,
+            watch: None,
             links: Vec::new(),
+            page_shared: false,
             created_at: self.ago(updated + 3 * HOUR),
             updated_at: self.ago(updated),
             archived: false,
@@ -236,6 +242,8 @@ impl Builder<'_> {
             at: self.ago(ago),
             started_at: None,
             ended_at: took.map(|took| self.ago((ago - took).max(0))),
+            reactions: Vec::new(),
+            reply_to: None,
             streaming,
             body,
         };
@@ -648,13 +656,10 @@ fn mac(ids: &mut Ids, machines: [MachineId; 3]) -> View {
         machine: machines[0],
         state: State::default(),
     };
-    let all = HarnessKind::ALL;
-    for (kind, id) in machines.into_iter().enumerate() {
-        let harnesses = [&all[..], &all[..4], &[]][kind];
-        b.state
-            .machines
-            .insert(id, machine(id, kind, kind == 0, harnesses));
-    }
+    let mac = machine(machines[0], 0, true, &HarnessKind::ALL);
+    let worker = machine(machines[2], 2, false, &[]);
+    b.state.machines.insert(mac.id, mac);
+    b.state.machines.insert(worker.id, worker);
 
     let engine = b.project("lanternfish", "/Users/robin/code/lanternfish", true);
     let api = b.project("tidepool-api", "/Users/robin/code/tidepool-api", true);
@@ -721,7 +726,7 @@ fn mac(ids: &mut Ids, machines: [MachineId; 3]) -> View {
         &["$14.20 credit"],
         26 * MINUTE,
     );
-    b.finish(&machines)
+    b.finish(&[machines[0], machines[2]])
 }
 
 fn linux(ids: &mut Ids, machines: [MachineId; 3]) -> View {
@@ -1067,6 +1072,30 @@ fn texture_streaming(b: &mut Builder, project: ProjectId, machines: &[MachineId;
         "The guide now has a page on the streaming budget, with the table of defaults:\n\n\
          ```toml\n[streaming]\nbudget_mb = 8   # per frame\npool_mb = 512\nfirst_mip = 5   # always resident\n```",
     );
+    b.prompt(
+        docs,
+        30 * MINUTE,
+        "What happens if I lower the frame budget?",
+    );
+    b.says(
+        docs,
+        30 * MINUTE,
+        "You get smaller uploads each frame. The level is playable just as soon, but the \
+         textures stay blurry a little longer.",
+    );
+    let turn = b.ids.next().into();
+    let transcript = b
+        .state
+        .transcripts
+        .get_mut(&thread)
+        .expect("texture thread");
+    if let [.., head, question, answer] = transcript.items.as_mut_slice() {
+        head.reactions.push(Reaction::Like);
+        for item in [question, answer] {
+            item.turn = Some(turn);
+            item.reply_to = Some(head.id);
+        }
+    }
     b.message(
         docs,
         lead,
@@ -1163,6 +1192,8 @@ fn texture_streaming(b: &mut Builder, project: ProjectId, machines: &[MachineId;
     b.state.agents.get_mut(&lead).expect("cast").queued = vec![Message {
         id: Uuid::nil().into(),
         from: None,
+        authored: None,
+        reply_to: None,
         text: "Also check the cavern level, it has the odd texture sizes.".into(),
         images: Vec::new(),
         kind: MessageKind::Said,
@@ -1727,6 +1758,8 @@ pub(super) fn said(agent: AgentId, thread: ThreadId, text: &str) -> Item {
         at: Timestamp::now(),
         started_at: None,
         ended_at: None,
+        reactions: Vec::new(),
+        reply_to: None,
         streaming: false,
         body: ItemBody::Prompt {
             text: text.into(),

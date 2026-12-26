@@ -16,6 +16,7 @@ use hush_app::{
     shell::Shell,
 };
 use hush_core::{
+    event::Event,
     fleet::{CoreRequest, JobState, Machine, MachineLink},
     ids::{AgentId, JobId, MachineId},
 };
@@ -295,6 +296,146 @@ async fn removing_a_machine_asks_first(cx: &mut TestAppContext) {
     assert_eq!(count(&mut page), 1);
 }
 
+/// Both daemons have a different running job on basalt.
+fn paired_worker() -> (Vec<View>, MachineId, JobId) {
+    let mut views = demo::views();
+    let machine = views[1].daemon.as_ref().unwrap().machine;
+    let mut worker = views[1].state.machines[&machine].clone();
+    worker.link = MachineLink::Ssh {
+        destination: "build@basalt".into(),
+        port: None,
+    };
+    views[0].state.machines.insert(machine, worker);
+    let job = views[0]
+        .state
+        .jobs
+        .values_mut()
+        .find(|j| !j.state.is_over())
+        .unwrap();
+    job.machine = machine;
+    let id = job.id;
+    (views, machine, id)
+}
+
+#[gpui_kit::test]
+async fn disconnect_survives_a_change_of_display_owner(cx: &mut TestAppContext) {
+    let (views, machine, job) = paired_worker();
+    let mut page = open(views, cx).await;
+    let paired = page.act(|_, cx| cx.fleet().machine(machine).unwrap().daemon);
+    assert_ne!(paired, DaemonId::LOCAL);
+    page.menu(machine, "up enter");
+    page.act(|_, cx| demo::lose(paired, Some("No connection."), cx));
+    assert_eq!(
+        page.act(|_, cx| cx.fleet().machine(machine).unwrap().daemon),
+        DaemonId::LOCAL
+    );
+    page.click("ok");
+    assert!(page.dialog(), "it now needs an offline warning");
+    assert!(page.act(|_, cx| cx.daemons().read(cx).get(paired).is_some()));
+    page.click("ok");
+    assert!(!page.dialog());
+    assert!(page.act(|_, cx| cx.daemons().read(cx).get(paired).is_none()));
+    assert!(matches!(
+        page.machine("basalt").link,
+        MachineLink::Ssh { .. }
+    ));
+    assert_eq!(page.running_job(machine), job);
+    assert!(!demo::heard().iter().any(|r| matches!(
+        r,
+        Request::RemoveMachine { .. } | Request::RemoveWorker(_) | Request::CancelJob { .. }
+    )));
+}
+
+#[gpui_kit::test]
+async fn settings_disconnects_only_the_pairing(cx: &mut TestAppContext) {
+    let (views, machine, job) = paired_worker();
+    let mut page = open(views, cx).await;
+    let paired = DaemonId::nth(1);
+    page.act(|_, cx| {
+        demo::lose(paired, Some("No connection."), cx);
+        nav::go(Route::Settings, cx);
+    });
+    page.click("disconnect-1");
+    page.click("ok");
+    assert!(page.act(|_, cx| cx.daemons().read(cx).get(paired).is_none()));
+    assert!(matches!(
+        page.machine("basalt").link,
+        MachineLink::Ssh { .. }
+    ));
+    assert_eq!(page.running_job(machine), job);
+}
+
+#[gpui_kit::test]
+async fn removing_a_worker_rechecks_job_ids_and_keeps_the_pairing(cx: &mut TestAppContext) {
+    let (views, machine, original) = paired_worker();
+    let mut replacement = views[0].state.jobs[&original].clone();
+    let other = views[1]
+        .state
+        .jobs
+        .values()
+        .find(|j| !j.state.is_over())
+        .unwrap()
+        .id;
+    let mut page = open(views, cx).await;
+    let paired = DaemonId::nth(1);
+    page.act(|_, cx| demo::lose(paired, Some("No connection."), cx));
+    page.menu(machine, "up enter");
+    let new_job = JobId::new();
+    replacement.id = new_job;
+    page.act(|_, cx| {
+        demo::happen(DaemonId::LOCAL, Event::JobRemoved { job: original }, cx);
+        demo::happen(DaemonId::LOCAL, Event::Job { job: replacement }, cx);
+        demo::lose(paired, None, cx);
+    });
+    page.click("ok");
+    assert!(page.dialog(), "same count but a different job");
+    assert!(page.act(|_, cx| {
+        cx.fleet()
+            .jobs()
+            .any(|j| j.id == new_job && !j.state.is_over())
+    }));
+    page.click("ok");
+    assert!(!page.dialog());
+    page.act(|_, cx| {
+        let fleet = cx.fleet();
+        assert!(fleet.known_to(DaemonId::LOCAL).all(|m| m.id != machine));
+        assert_eq!(fleet.machine(machine).unwrap().daemon, paired);
+        assert_eq!(
+            fleet.jobs().find(|j| j.id == new_job).unwrap().state,
+            JobState::Cancelled
+        );
+        assert_eq!(
+            fleet.jobs().find(|j| j.id == other).unwrap().state,
+            JobState::Running
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn a_new_ssh_link_cannot_replace_the_one_being_removed(cx: &mut TestAppContext) {
+    let mut page = open(demo::views(), cx).await;
+    let mut worker = page.machine("cirrus");
+    let job = page.running_job(worker.id);
+    page.menu(worker.id, "up enter");
+    worker.link = MachineLink::Ssh {
+        destination: "other@cirrus".into(),
+        port: None,
+    };
+    page.act(|_, cx| {
+        demo::happen(
+            DaemonId::LOCAL,
+            Event::Machine {
+                machine: worker.clone(),
+            },
+            cx,
+        )
+    });
+    page.click("ok");
+    assert!(!page.dialog());
+    assert_eq!(page.machine("cirrus").link, worker.link);
+    assert_eq!(page.running_job(worker.id), job);
+}
+
 #[gpui_kit::test]
 async fn a_job_shows_its_output_and_is_cancelled_after_asking(cx: &mut TestAppContext) {
     let mut page = open(demo::views(), cx).await;
@@ -398,10 +539,7 @@ async fn every_machine_of_a_large_fleet_is_reached(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn an_unreachable_daemon_can_be_tried_again(cx: &mut TestAppContext) {
-    let mut views = demo::views();
-    // Only its own daemon knows basalt.
-    views[0].state.machines.retain(|_, m| m.name != "basalt");
-    let mut page = open(views, cx).await;
+    let mut page = open(demo::views(), cx).await;
     let basalt = page.machine("basalt").id;
     let daemon = page.act(|_, cx| cx.fleet().machine(basalt).unwrap().daemon);
     assert_ne!(daemon, DaemonId::LOCAL);

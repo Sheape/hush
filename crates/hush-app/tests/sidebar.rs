@@ -1,8 +1,6 @@
 //! The sidebar, the window around it, the palette and notifications, on made-up data.
 //! Import kit types by name: `use gpui_kit::*` shadows Rust's `#[test]`.
 
-mod support;
-
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Pixels, Point, Size, TestAppContext,
     VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
@@ -144,6 +142,17 @@ impl<'a> Desk<'a> {
         }
     }
 
+    /// Opens the project of `page` in the rail.
+    fn open_project_of(&mut self, page: &str) -> gpui_kit::SharedString {
+        let thread = self.thread(page);
+        let project = self
+            .cx
+            .update(|cx| cx.fleet().thread(thread).unwrap().project);
+        let row = gpui_kit::SharedString::from(format!("project-{project}"));
+        self.click(row.clone());
+        row
+    }
+
     /// The threads in view from top to bottom.
     fn listed(&mut self) -> Vec<ThreadId> {
         let titles = self.act(|window, _| window.find_all("title"));
@@ -236,6 +245,7 @@ async fn the_layout_and_folded_projects_survive_a_restart(cx: &mut TestAppContex
 async fn rows_stay_under_the_pointer_and_sort_when_it_leaves(cx: &mut TestAppContext) {
     let mut desk = Desk::open(cx).await;
     let done = desk.thread("review");
+    desk.open_project_of("review");
     let before = desk.listed();
     assert_ne!(before[0], done);
 
@@ -256,6 +266,7 @@ async fn rows_stay_under_the_pointer_and_sort_when_it_leaves(cx: &mut TestAppCon
 async fn a_pointer_left_on_the_list_does_not_stop_it_for_good(cx: &mut TestAppContext) {
     let mut desk = Desk::open(cx).await;
     let done = desk.thread("review");
+    desk.open_project_of("review");
     let before = desk.listed();
     desk.act(|window, cx| window.hover(row(done), cx));
     desk.turn(done, AgentStatus::Waiting);
@@ -269,14 +280,24 @@ async fn the_keyboard_moves_folds_and_opens(cx: &mut TestAppContext) {
     desk.go("usage");
     desk.press("secondary-0");
     let all = desk.listed();
+    assert!(!all.is_empty());
     desk.press("left"); // the first row is a project
-    let folded = desk.listed();
-    assert!(folded.len() < all.len() || folded[0] != all[0]);
+    assert!(desk.listed().is_empty());
     desk.press("right");
     assert_eq!(desk.listed(), all);
-    desk.press("down");
+    desk.press("right"); // into the project
     desk.press("enter");
     assert_eq!(desk.route(), Route::Thread(all[0]));
+
+    desk.press("secondary-0");
+    desk.press("left"); // back to its project
+    desk.press("down");
+    desk.press("right");
+    let others = desk.listed();
+    assert!(others.iter().all(|thread| !all.contains(thread)));
+    assert_eq!(desk.route(), Route::Thread(all[0]), "looking is not going");
+    desk.press("enter");
+    assert_eq!(desk.route(), Route::Thread(others[0]));
 }
 
 #[gpui_kit::test]
@@ -284,9 +305,14 @@ async fn archived_threads_wait_behind_a_toggle(cx: &mut TestAppContext) {
     let mut desk = Desk::open(cx).await;
     let thread = desk.thread("review");
     desk.go("review");
-    assert!(!desk.shows("archive"));
+    let current = desk.listed().len();
     desk.press("secondary-0");
     desk.press("e");
+    assert_eq!(desk.listed().len(), current - 1);
+    assert!(!desk.listed().contains(&thread));
+    desk.click("archive");
+    assert!(desk.listed().contains(&thread));
+    desk.click("archive");
     assert!(!desk.listed().contains(&thread));
     let archived = |desk: &mut Desk| {
         let archived = |cx: &mut App| cx.fleet().thread(thread).unwrap().archived;
@@ -339,7 +365,125 @@ async fn searching_filters_titles_at_once_and_then_finds_messages(cx: &mut TestA
 
     desk.press("secondary-p");
     desk.press("escape");
-    assert!(desk.listed().len() > 5);
+    let listed = desk.listed();
+    assert!(listed.len() > 1 && listed.contains(&review));
+}
+
+#[gpui_kit::test]
+async fn a_project_is_left_and_found_again_at_the_same_thread(cx: &mut TestAppContext) {
+    let mut desk = Desk::open(cx).await;
+    desk.go("review");
+    let review = desk.thread("review");
+    let first = desk.listed();
+    assert!(first.contains(&review));
+    let home = desk.open_project_of("review");
+    desk.open_project_of("thread");
+    assert!(!desk.listed().contains(&review));
+    desk.click(home);
+    assert_eq!(desk.route(), Route::Thread(review));
+    assert_eq!(desk.listed(), first);
+}
+
+#[gpui_kit::test]
+async fn a_narrow_window_shows_the_projects_over_the_page(cx: &mut TestAppContext) {
+    let mut desk = Desk::with(demo::views(), SMALL, None, cx).await;
+    desk.go("thread");
+    assert!(!desk.shows("sidebar"));
+    desk.press("secondary-b");
+    let rail = desk.find("rail-drawer").expect("the rail is over the page");
+    assert_eq!(rail.bounds().left(), px(0.));
+    desk.press("escape");
+    assert!(!desk.shows("rail-drawer"));
+    desk.press("secondary-p");
+    desk.type_text("retry upl");
+    desk.press("enter");
+    let review = desk.thread("review");
+    assert_eq!(desk.route(), Route::Thread(review));
+    assert!(!desk.shows("rail-drawer"), "it leaves with what was chosen");
+}
+
+#[gpui_kit::test]
+async fn nothing_overlaps_in_the_title_bar_of_a_small_window(cx: &mut TestAppContext) {
+    // A tiling window manager does not care for the least size the window asks for.
+    for width in [390., 600., 720., 900., 1100., 1240.] {
+        let mut desk = Desk::with(demo::views(), size(px(width), px(520.)), None, cx).await;
+        desk.go("review");
+        let ids = [
+            "scope-assistant",
+            "scope-projects",
+            "breadcrumb",
+            "open-inbox",
+            "open-watchlists",
+            "open-experiments",
+            "title-waiting",
+            "title-limits",
+            "title-machines",
+            "palette",
+            "title-more",
+            "toggle-side-panel",
+        ];
+        let shown: Vec<_> = ids
+            .into_iter()
+            .filter_map(|id| Some((id, desk.find(id)?.bounds())))
+            .collect();
+        for pair in shown.windows(2) {
+            let ((left, a), (right, b)) = (&pair[0], &pair[1]);
+            assert!(a.right() <= b.left(), "{left} and {right} at {width}");
+        }
+        let (last, place) = shown.last().unwrap();
+        assert_eq!(*last, "toggle-side-panel");
+        assert!(place.right() <= px(width), "{last} at {width}");
+    }
+}
+
+#[gpui_kit::test]
+async fn panels_first_shown_later_have_their_usual_width(cx: &mut TestAppContext) {
+    let width = |desk: &mut Desk, id| f32::from(desk.find(id).unwrap().bounds().size.width);
+    let mut desk = Desk::open(cx).await;
+    desk.go("review");
+    let (rail, side) = (width(&mut desk, "sidebar"), width(&mut desk, "side-panel"));
+    assert!(
+        (rail - 212.).abs() < 2. && (side - 312.).abs() < 2.,
+        "{rail} {side}"
+    );
+    for page in ["usage", "team"] {
+        desk.go(page);
+    }
+    assert_eq!(width(&mut desk, "sidebar"), rail);
+    assert_eq!(width(&mut desk, "side-panel"), side);
+}
+
+/// Closed with its panel, it can be opened again.
+async fn side_talk_opens(size: Size<Pixels>, panel: &'static str, cx: &mut TestAppContext) {
+    let mut desk = Desk::with(demo::views(), size, None, cx).await;
+    let thread = desk.thread("thread");
+    let head = desk.cx.update(|cx| {
+        let fleet = cx.fleet();
+        let items = &fleet.transcript(thread).unwrap().items;
+        items.iter().find_map(|item| item.reply_to).unwrap()
+    });
+    desk.go("thread");
+    desk.act(|_, cx| nav::go_to(thread, nav::Spot::Item(head), cx));
+    if desk.shows("side-panel") {
+        desk.press("secondary-alt-b");
+    }
+    for _ in 0..2 {
+        assert!(!desk.shows("side-talk") && !desk.shows("side-panel"));
+        desk.click((gpui_kit::ElementId::from("replies"), head.to_string()));
+        assert!(desk.shows("side-talk") && desk.shows(panel));
+        desk.press("secondary-alt-b");
+    }
+    assert!(!desk.shows("side-talk") && !desk.shows("side-panel"));
+}
+
+#[gpui_kit::test]
+async fn a_side_talk_brings_its_panel_along(cx: &mut TestAppContext) {
+    side_talk_opens(LARGE, "side-talk", cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_side_talk_opens_over_a_narrow_page(cx: &mut TestAppContext) {
+    side_talk_opens(size(px(820.), px(860.)), "drawer", cx).await;
 }
 
 #[gpui_kit::test]
@@ -374,7 +518,6 @@ async fn threads_of_a_machine_that_went_away_stay_readable(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 async fn thousands_of_threads_draw_only_what_is_in_view(cx: &mut TestAppContext) {
-    support::far_from_the_minute(20);
     let mut desk = Desk::with(demo::many(40, 100), LARGE, None, cx).await;
     assert!(desk.listed().len() < 40);
     let renders = |desk: &mut Desk| desk.cx.update(|cx| probe::renders("sidebar", cx));

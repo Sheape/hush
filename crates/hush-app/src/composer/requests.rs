@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 /// Lines shown besides the open request, in a small window and in others.
 const LINES: [usize; 2] = [1, 3];
-const SMALL: Pixels = px(640.);
+pub(super) const SMALL: Pixels = px(640.);
 
 /// The last request was answered from the keyboard, which has nowhere to go now.
 pub struct Cleared;
@@ -34,6 +34,7 @@ pub struct Requests {
     open: Option<RequestId>,
     scroll: ScrollHandle,
     /// Something above or in the open request changed, so bring it back into view.
+    room: Pixels,
     reveal: bool,
     _answers: BTreeMap<RequestId, Subscription>,
     _changes: Subscription,
@@ -48,6 +49,7 @@ impl Requests {
             cards: Vec::new(),
             open: None,
             scroll: ScrollHandle::new(),
+            room: Pixels::MAX,
             reveal: false,
             _answers: BTreeMap::new(),
             _changes: cx.subscribe_in(&cx.daemons(), window, |this, _, changed, window, cx| {
@@ -83,8 +85,9 @@ impl Requests {
             .is_some_and(|card| card.read(cx).has_focus(window, cx));
         for request in waiting {
             let id = request.id;
+            let room = self.room;
             let card = known.remove(&id).unwrap_or_else(|| {
-                let card = cx.new(|cx| Card::new(request, window, cx));
+                let card = cx.new(|cx| Card::new(request, room, window, cx));
                 self._answers
                     .insert(id, cx.subscribe(&card, |_, _, Answered, cx| cx.notify()));
                 card
@@ -139,6 +142,19 @@ impl Requests {
         }
     }
 
+    /// The open request may be as tall as `room`.
+    pub fn fit(&mut self, room: Pixels, cx: &mut Context<Self>) {
+        if self.room == room {
+            return;
+        }
+        self.room = room;
+        self.reveal = true;
+        cx.notify();
+        for (_, card) in &self.cards {
+            card.update(cx, |card, cx| card.fit(room, cx));
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cards.is_empty()
     }
@@ -162,7 +178,7 @@ impl Requests {
                 .map(|q| q.text.clone())
                 .unwrap_or_default(),
         };
-        let (hover, ring) = (cx.theme().list_hover, cx.theme().ring);
+        let (hover, ring) = (cx.hush().raise, cx.theme().ring);
         Some(
             h_flex()
                 .id(ElementId::Uuid(id.as_uuid()))
@@ -172,9 +188,10 @@ impl Requests {
                 .tab_index(0)
                 .h(px(28.))
                 .for_fingers(cx)
-                .px_2()
+                .px_3()
                 .gap_2()
-                .rounded(cx.theme().radius)
+                .rounded(px(14.))
+                .bg(cx.hush().card)
                 .border_1()
                 .border_color(transparent_black())
                 .cursor_pointer()
@@ -233,18 +250,28 @@ impl Render for Requests {
             self.scroll
                 .scroll_to_item(lines.len() + usize::from(hidden > 0));
         }
+        // Or the words behind would show between the requests and the field.
+        let shade = BoxShadow::new(px(0.), px(8.), cx.theme().background)
+            .blur_radius(px(12.))
+            .spread_radius(px(6.));
         // In a small window the requests scroll, and the message below stays in reach.
         v_flex()
             .id("requests")
             .w_full()
             .min_h_0()
+            .rounded(px(20.))
+            .shadow(vec![shade])
+            // They float over the transcript, which must not hear their clicks.
+            .block_mouse_except_scroll()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .gap_1()
             .when(hidden > 0, |this| {
                 this.child(
                     div()
-                        .px_2()
+                        .px_3()
+                        .rounded(px(14.))
+                        .bg(cx.hush().card)
                         .text_xs()
                         .text_color(cx.hush().faint)
                         .child(format!("{} more after these", fmt::count(hidden as u64))),

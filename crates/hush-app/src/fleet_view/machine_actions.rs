@@ -2,7 +2,7 @@
 
 use super::FleetView;
 use crate::{
-    fleet::{DaemonId, FleetExt as _, NOT_TOLD},
+    fleet::{DaemonId, FleetExt as _, Removal},
     ui::{Answers as _, ForFingers as _},
 };
 use gpui_kit::{
@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use hush_core::{fleet::MachineLink, ids::MachineId};
+use hush_core::ids::MachineId;
 use hush_protocol::Request;
 
 struct Rename {
@@ -92,72 +92,70 @@ impl FleetView {
         name.update(cx, |name, cx| name.focus(window, cx));
     }
 
-    /// Ask, then have its daemon forget it, or disconnect from the daemon it runs.
     pub(super) fn remove(&mut self, id: MachineId, window: &mut Window, cx: &mut Context<Self>) {
-        let (name, daemon, ssh, jobs) = {
-            let fleet = cx.fleet();
-            let Some(machine) = fleet.machine(id) else {
-                return;
-            };
-            let jobs = fleet
-                .jobs()
-                .filter(|j| j.machine == id && !j.state.is_over());
-            let ssh = matches!(machine.link, MachineLink::Ssh { .. });
-            (machine.name.clone(), machine.daemon, ssh, jobs.count())
-        };
-        let mut what = match (ssh, jobs) {
-            (true, 0) => "hush stops measuring it and agents can no longer build there. Nothing \
-                          on the machine itself changes."
-                .to_string(),
-            (true, 1) => "The job that runs there is cancelled. Nothing else on the machine \
-                          changes."
-                .to_string(),
-            (true, n) => format!(
-                "The {n} jobs that run there are cancelled. Nothing else on the machine changes."
-            ),
-            (false, _) => "This app disconnects from its daemon and forgets its key. Agents \
-                           there keep running. To see them again, pair it again."
-                .to_string(),
-        };
-        let told = cx
-            .daemons()
-            .read(cx)
-            .get(daemon)
-            .is_some_and(|d| d.is_online());
-        if !ssh && !told {
-            what += NOT_TOLD;
+        if let Some((name, removal)) = Removal::machine(id, cx) {
+            confirm_removal(name, removal, "Remove", false, window, cx);
         }
-        confirm_removal(name, what, window, cx, move |cx| {
-            if ssh {
-                cx.send(daemon, Request::RemoveMachine { machine: id });
-            } else {
-                cx.daemons()
-                    .update(cx, |daemons, cx| daemons.forget(daemon, cx));
-                // Another daemon may know it too.
-                let other = cx.fleet().machine(id).map(|m| m.daemon);
-                if let Some(other) = other {
-                    cx.send(other, Request::RemoveMachine { machine: id });
-                }
-            }
-        });
     }
 }
 
-pub(super) fn confirm_removal(
+pub(crate) fn disconnect(daemon: DaemonId, name: &str, window: &mut Window, cx: &mut App) {
+    if let Some(removal) = Removal::pairing(daemon, cx) {
+        confirm_removal(name.to_owned(), removal, "Disconnect", false, window, cx);
+    }
+}
+
+fn confirm_removal(
     name: String,
-    what: String,
+    removal: Removal,
+    action: &'static str,
+    changed: bool,
     window: &mut Window,
     cx: &mut App,
-    act: impl Fn(&mut App) + Clone + 'static,
 ) {
+    let mut what = String::new();
+    match &removal {
+        Removal::Pairing { online, .. } => {
+            if changed {
+                what += "The connection changed. ";
+            }
+            what += "This app forgets its key and stops showing its threads. Agents and jobs \
+                     keep running. To see them again, pair it again.";
+            if !online {
+                what += " It cannot be reached now, so also remove this device there with \
+                         `hush devices`.";
+            }
+        }
+        Removal::Worker { worker, .. } => {
+            if changed {
+                what += "The jobs changed. ";
+            }
+            let port = worker.port.map(|p| format!(":{p}")).unwrap_or_default();
+            let impact = match worker.jobs.len() {
+                0 => "stops monitoring and builds over this link".to_string(),
+                1 => "cancels the job running over this link".to_string(),
+                n => format!("cancels the {n} jobs running over this link"),
+            };
+            what += &format!(
+                "Removing the SSH worker at {}{port} {impact}. Nothing else on the machine changes.",
+                worker.destination
+            );
+        }
+    }
     window.open_alert_dialog(cx, move |alert, _, cx| {
-        let act = act.clone();
+        let removal = removal.clone();
+        let name = name.clone();
         alert
-            .title(format!("Remove {name}?"))
+            .title(format!("{action} {name}?"))
             .description(what.clone())
-            .answers("Cancel", "Remove", ButtonVariant::Danger, cx)
-            .on_ok(move |_, _, cx| {
-                act(cx);
+            .answers("Cancel", action, ButtonVariant::Danger, cx)
+            .on_ok(move |_, window, cx| {
+                if let Some(updated) = removal.confirm(cx) {
+                    let name = name.clone();
+                    window.defer(cx, move |window, cx| {
+                        confirm_removal(name, updated, action, true, window, cx)
+                    });
+                }
                 true
             })
     });

@@ -98,6 +98,30 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM log WHERE EXISTS (SELECT 1 FROM nameless);
     DROP TABLE nameless;
     ",
+    // 3
+    "
+    CREATE TABLE pages (
+        thread     TEXT NOT NULL,
+        revision   INTEGER NOT NULL,
+        agent      TEXT,
+        updated_at INTEGER NOT NULL,
+        markdown   TEXT NOT NULL,
+        PRIMARY KEY (thread, revision)
+    ) STRICT;
+    ",
+    // 4: a NULL attachment is an unfinished upload, an expiry of zero awaits unlinking.
+    "
+    CREATE TABLE page_media (
+        id         TEXT PRIMARY KEY,
+        thread     TEXT NOT NULL,
+        len        INTEGER NOT NULL,
+        attachment TEXT,
+        revision   INTEGER,
+        expires    INTEGER
+    ) STRICT;
+    CREATE INDEX media_by_thread ON page_media (thread, revision);
+    CREATE INDEX media_by_expiry ON page_media (expires) WHERE expires IS NOT NULL;
+    ",
 ];
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {

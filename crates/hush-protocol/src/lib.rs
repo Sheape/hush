@@ -14,18 +14,23 @@
 //! an event, a harness or a status, makes the whole greeting unreadable to an older
 //! client, and it should say that it needs an update instead.
 
+pub mod page;
+mod page_media;
 pub mod sync;
 pub mod usage;
 
 use hush_core::{
+    agent::AgentSpec,
     event::{Event, Sequenced},
     fleet::{CoreClass, CoreRequest, CoreSet, Job, MachineLink, MachineSample},
     harness::{Effort, HarnessKind, Permission},
     ids::*,
     orchestration::{Orchestration, TaskState},
-    project::Link,
+    project::{Link, WorkspaceKind},
     request::Answer,
     state::{State, Transcript},
+    transcript::Reaction,
+    watch::WatchSpec,
 };
 use serde::{Deserialize, Serialize};
 
@@ -141,6 +146,9 @@ pub struct Reply {
 #[serde(tag = "push", rename_all = "snake_case")]
 pub enum Push {
     Event(Sequenced),
+    PageChanged {
+        thread: ThreadId,
+    },
     /// Streaming text. Not sequenced: a client that detects a gap reopens the thread.
     Delta {
         event: Event,
@@ -218,6 +226,14 @@ pub enum Request {
         name: Option<String>,
         trusted: bool,
     },
+    CreateWorkspace {
+        kind: WorkspaceKind,
+        name: String,
+    },
+    SetWorkspace {
+        project: ProjectId,
+        kind: Option<WorkspaceKind>,
+    },
     UpdateProject {
         project: ProjectId,
         name: Option<String>,
@@ -248,6 +264,17 @@ pub enum Request {
         #[serde(default)]
         links: Option<Vec<Link>>,
     },
+    SetWatch {
+        thread: ThreadId,
+        spec: Option<WatchSpec>,
+    },
+    PauseWatch {
+        thread: ThreadId,
+        paused: bool,
+    },
+    CheckWatch {
+        thread: ThreadId,
+    },
     DeleteThread {
         thread: ThreadId,
     },
@@ -262,14 +289,74 @@ pub enum Request {
         thread: ThreadId,
         before: ItemId,
     },
+    StartPageUpload {
+        thread: ThreadId,
+        name: String,
+        len: u64,
+    },
+    /// Consecutive chunks, standard base64. The last returns the attachment.
+    UploadPageChunk {
+        thread: ThreadId,
+        id: AttachmentId,
+        offset: u64,
+        data: String,
+    },
+    CancelPageUpload {
+        thread: ThreadId,
+        id: AttachmentId,
+    },
+    ReadPageAttachment {
+        thread: ThreadId,
+        id: AttachmentId,
+    },
+    ReadPageChunk {
+        thread: ThreadId,
+        id: AttachmentId,
+        offset: u64,
+    },
+    SetPageSharing {
+        thread: ThreadId,
+        enabled: bool,
+    },
+    ReadPage {
+        thread: ThreadId,
+        /// The latest when omitted.
+        revision: Option<u64>,
+    },
+    SavePage {
+        thread: ThreadId,
+        /// Must still be the latest revision, or zero for the first save.
+        base: u64,
+        markdown: String,
+        /// Only for an agent response the user accepted.
+        agent: Option<AgentId>,
+    },
     Search {
         text: String,
     },
 
     // Agents.
+    StartWorker {
+        parent: AgentId,
+        worker: AgentSpec,
+        task: String,
+    },
     /// Starts a turn, steers a running one, or queues, whichever the harness allows.
     Send {
         agent: AgentId,
+        text: String,
+        #[serde(default)]
+        images: Vec<ImageUpload>,
+    },
+    React {
+        thread: ThreadId,
+        item: ItemId,
+        reaction: Reaction,
+        active: bool,
+    },
+    ReplyTo {
+        agent: AgentId,
+        head: ItemId,
         text: String,
         #[serde(default)]
         images: Vec<ImageUpload>,
@@ -323,9 +410,11 @@ pub enum Request {
         name: Option<String>,
         accepts_jobs: Option<bool>,
     },
+    /// For older clients. New clients must not fall back to this unchecked request.
     RemoveMachine {
         machine: MachineId,
     },
+    RemoveWorker(WorkerRemoval),
     ClaimCores {
         agent: AgentId,
         machine: MachineId,
@@ -343,6 +432,10 @@ pub enum Request {
     JobOutput {
         job: JobId,
         offset: u64,
+    },
+    /// Stop pushing this job's output without cancelling the job.
+    CloseJobOutput {
+        job: JobId,
     },
 
     // Usage.
@@ -419,6 +512,45 @@ impl<T> Setting<T> {
     }
 }
 
+/// The SSH link and the exact jobs the user agreed to cancel on its owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerRemoval {
+    pub owner: MachineId,
+    pub machine: MachineId,
+    pub destination: String,
+    pub port: Option<u16>,
+    pub jobs: std::collections::BTreeSet<JobId>,
+}
+
+impl WorkerRemoval {
+    pub fn capture(owner: MachineId, machine: MachineId, state: &State) -> Option<Self> {
+        let MachineLink::Ssh { destination, port } = &state.machines.get(&machine)?.link else {
+            return None;
+        };
+        let affected = state
+            .jobs
+            .values()
+            .filter(|j| j.machine == machine && !j.state.is_over());
+        Some(Self {
+            owner,
+            machine,
+            destination: destination.clone(),
+            port: *port,
+            jobs: affected.map(|j| j.id).collect(),
+        })
+    }
+
+    pub fn validate(&self, owner: MachineId, state: &State) -> Result<(), Failure> {
+        if Self::capture(owner, self.machine, state).as_ref() != Some(self) {
+            return Err(Failure::new(
+                ErrorCode::Outdated,
+                "The worker or its jobs changed. Review the removal again.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunJob {
     pub machine: MachineId,
@@ -441,6 +573,8 @@ pub struct RunJob {
 pub enum AgentTool {
     /// The tools this agent may use, asked once by the bridge at start-up.
     Offered,
+    ReadPage(ReadPage),
+    EditPage(EditPage),
     SpawnAgent {
         task: String,
         title: Option<String>,
@@ -510,6 +644,21 @@ pub enum AgentTool {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPage {
+    #[serde(default)]
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditPage {
+    pub base: u64,
+    pub passage: String,
+    pub replacement: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageUpload {
     pub mime: String,
     pub base64: String,
@@ -525,10 +674,25 @@ pub enum Response {
     Thread {
         thread: ThreadId,
     },
+    Worker {
+        agent: AgentId,
+    },
     Transcript {
         transcript: Transcript,
         /** Nothing older exists. */
         complete: bool,
+    },
+    PageUpload {
+        id: AttachmentId,
+    },
+    PageAttachment {
+        attachment: page::Attachment,
+    },
+    PageChunk {
+        data: String,
+    },
+    Page {
+        page: page::Page,
     },
     Folders {
         path: String,
