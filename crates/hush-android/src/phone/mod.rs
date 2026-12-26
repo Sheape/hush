@@ -17,7 +17,7 @@ use hush_app::{
     sidebar::Sidebar,
     theme::ActiveHush as _,
     toast,
-    ui::ForFingers as _,
+    ui::{ForFingers as _, keyboard_visible},
 };
 use std::time::Duration;
 use thread::ThreadScreen;
@@ -32,9 +32,6 @@ const TABS: [(Route, &str, IconName); 4] = [
 /// Someone who only looked something up elsewhere comes back to the page as it was.
 /// After this long nobody looks, and daemons need not send what it shows.
 const AWAY: Duration = Duration::from_secs(20);
-
-/// Android has no bar of its own that is as high as this.
-const KEYBOARD: Pixels = px(120.);
 
 pub struct Phone {
     /// The list of threads. It stays, for its place and its search.
@@ -270,7 +267,7 @@ impl Render for Phone {
         };
         let new_thread = matches!(route, Route::NewThread | Route::NewThreadIn(_));
         let safe = window.insets().effective();
-        let typing = safe.bottom > KEYBOARD;
+        let typing = keyboard_visible(window);
         if std::mem::replace(&mut self.typing, typing) && !typing {
             // The keyboard comes only when a field gets the focus, so one that the user
             // put away needs the field to lose it.

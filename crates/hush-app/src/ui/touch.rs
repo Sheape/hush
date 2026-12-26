@@ -34,6 +34,10 @@ pub fn is_touch(cx: &App) -> bool {
     cx.has_global::<Touch>()
 }
 
+pub fn keyboard_visible(window: &Window) -> bool {
+    window.insets().effective().bottom > px(120.)
+}
+
 /// What a page leaves free at its sides.
 pub fn margin(cx: &App) -> Rems {
     match is_touch(cx) {

@@ -33,5 +33,6 @@ pub use meter::Meter;
 pub use parts::{Chip, SectionHeader, hairline};
 pub use time::{Ago, Elapsed};
 pub use touch::{
-    Answers, FINGER, ForFingers, Touch, copy_button, is_touch, margin, menu_item, switch,
+    Answers, FINGER, ForFingers, Touch, copy_button, is_touch, keyboard_visible, margin, menu_item,
+    switch,
 };
